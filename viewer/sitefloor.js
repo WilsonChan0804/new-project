@@ -557,7 +557,7 @@ function floorEnts() {
       { const pw = FC.placedWalls(q); if (pw.polys.length) for (const w of pw.polys) pl(w.m === "blk" ? "A-WALL-BLK" : "A-WALL-RC", w.pts.map((p) => fromLeg(L, p))); else for (const w of pw.rects) rect(w.m === "blk" ? "A-WALL-BLK" : "A-WALL-RC", L, w.x0, w.y0, w.x1, w.y1); }
       const loc = (q.doors || []).length ? FC.placedWalls(q, { x: 0, y: 0 }).rects : [];
       for (const d0 of q.doors || []) { const { d } = FC.doorOnWall(d0, loc, q.wt || 0.15), H = [q.x + d.H[0], q.y + d.H[1]], O = [q.x + d.O[0], q.y + d.O[1]], w = Math.hypot(O[0] - H[0], O[1] - H[1]); E.push({ t: "line", l: "A-DOOR", p: [Y(fromLeg(L, H)), Y(fromLeg(L, [H[0] + d.sn[0] * w, H[1] + d.sn[1] * w]))] }); }
-      for (const fx of q.fixtures || []) { const rq = fx.rot === 90 || fx.rot === 270, w = rq ? fx.h : fx.w, h = rq ? fx.w : fx.h, cx = q.x + fx.x + fx.w / 2, cy = q.y + fx.y + fx.h / 2; rect("A-FURN", L, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2); }
+      for (const fx of q.fixtures || []) { const w = +fx.w, h = +fx.h, cx = q.x + fx.x + fx.w / 2, cy = q.y + fx.y + fx.h / 2; rect("A-FURN", L, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2); }
       txt("A-AREA-IDEN", fromLeg(L, [q.x + q.w / 2, q.y + q.h / 2]), 0.25, `${q.name || "Unit"} · ${(q.fig && q.fig.saleable || 0).toFixed(1)} m2`, ang);
     }
     for (const w of FC.coreWallRects(lr.core, lr.coreWall || r.coreWall || 0.25)) rect("A-WALL-CORE", L, w.x0, w.y0, w.x1, w.y1);

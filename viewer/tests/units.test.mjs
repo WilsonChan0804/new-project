@@ -320,5 +320,29 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
     ok(t.doors.every((d) => t.rooms.some((r) => r.id === d.room)) && t.doors.filter((d) => d.entry).length === 1, `${k}: its doors on its rooms, one entrance`);
   }
 }
+
+// the layout checks: none on the reference plans; each fires on a broken unit
+{
+  for (const k of Object.keys(TEMPLATES).filter((q) => TEMPLATES[q].ref)) { const c = U.layoutChecks(JSON.parse(JSON.stringify(TEMPLATES[k]))); ok(c.length === 0, `${k}: no layout checks ` + c.map((x) => x.msg).join("; ")); }
+  const base = () => ({ wall: 0.15, party: 0.2, part: 0.1, facade: "s", partySides: ["n"], xFace: 1, rooms: [R("l", "LD", 0, 0, 4, 3), R("b", "BATH", 4, 0, 1.6, 2), R("h", "LOBBY", 4, 2, 1.6, 1)],
+    doors: [{ room: "h", side: "n", at: 0.4, w: 0.9, entry: true }], windows: [{ room: "l", side: "s", at: 1, w: 1.5 }], extras: [],
+    fixtures: [{ kind: "wc", x: 4.1, y: 0.1, w: 0.4, h: 0.65, rot: 0 }, { kind: "basin", x: 4.9, y: 0.1, w: 0.55, h: 0.45, rot: 0 }, { kind: "shower", x: 4.1, y: 1.05, w: 0.9, h: 0.9, rot: 0 }] });
+  const msgs = (u) => U.layoutChecks(u).map((x) => x.msg).join(" | ");
+  // the entrance on the party wall at the top of the lobby... the lobby is not on the outline there: put it on the living room's north wall
+  let u = base(); u.doors = [{ room: "l", side: "n", at: 1, w: 0.9, entry: true }];
+  ok(/No way into b:/.test(msgs(u)), "a bath with no door: no way into it - " + msgs(u));
+  u.doors.push({ room: "b", side: "s", at: 0.1, w: 0.7, hinge: "start", swing: "in" });
+  ok(/swings into the WC|swings into the shower/.test(msgs(u)) || /stands in front/.test(msgs(u)), "the bath door swinging in over the shower: flagged - " + msgs(u));
+  ok(!/No way into b:/.test(msgs(u)), "with its door: reached through the lobby");
+  u = base(); u.doors.push({ room: "b", side: "s", at: 0.1, w: 0.7, type: "sliding" });
+  u.fixtures.push({ kind: "wardrobe", x: 3.6, y: 0.3, w: 0.6, h: 1.0, rot: 90 });
+  ok(/wardrobe crosses a wall/.test(msgs(u)), "a wardrobe across the wall into the bath: flagged - " + msgs(u));
+  u = base(); u.doors.push({ room: "b", side: "s", at: 0.1, w: 0.7, type: "sliding" }); u.fixtures = u.fixtures.filter((f) => f.kind !== "wc");
+  ok(/b: no WC/.test(msgs(u)), "a bath with no WC: flagged");
+  u = base(); u.doors.push({ room: "l", side: "w", at: 1, w: 0.8, hinge: "start", swing: "in" });
+  ok(/external wall with no balcony/.test(msgs(u)), "a door out through an external wall with nothing outside: flagged");
+  u = base(); u.zones = [{ kind: "OKIT", x: 0, y: 0, w: 1.6, h: 1 }];
+  ok(/no counter of 1.2 m/.test(msgs(u)), "an open kitchen with no counter: flagged");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

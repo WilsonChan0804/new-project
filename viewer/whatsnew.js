@@ -6,6 +6,16 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-11", date: "30 Nov 2026",
+    items: [
+      "**Reference plans** on 3 · Units: the office's unit plans (Unit_Plans DWG) as templates - a studio of 254 ft², a 1-bedroom of 295 ft², 2-bedrooms of 399, 416 and 457 ft² and 3-bedrooms of 543, 587 and 620 ft² - under *Reference plans (office DWG)* in **+ From a template**. Each is traced to the wall centrelines and within 1% of the drawing's saleable-area outline, its fittings and furniture as drawn.",
+      "Each was **corrected to be usable**: doors that swung into wardrobes, fridges or across a hall now clear them; bathrooms have the WC and basin side by side on one wall with the shower at the end, and a sliding door where a swinging one hit the WC; balcony doors clear of the sofa. Under the unit's name, *Corrected from the reference* lists what was changed.",
+      "**Layout checks** in Unit areas: a door swinging into a fitting, a wall or another door; a fitting within 600 mm in front of a door; a door on a party wall or out through an external wall with nothing outside; a room with no way in; a bathroom without its WC, basin and shower or bath, or with no room in front of the WC (600) or basin (550); a kitchen without a 1.2 m counter; fittings overlapping, set into a wall or across one. Each card has **Show**, which picks the door or fitting on the plan.",
+      "**The curtain wall's GFA line** stops at its doors: an openable panel is not exempt, so the line steps out to the wall's outside face there (a window in it stays exempt). Areas are shown to 3 decimal places (balcony, UP, A/C platform, the areas panel, the brochure and the schedule).",
+      "Fixed: a turned fitting's handles and its outline in the floor DXF used its size the wrong way round; a curtain wall now counts as a room's window; the generated bathrooms' WC faces into the room.",
+    ],
+  },
+  {
     version: "2027-04-10", date: "27 Nov 2026",
     items: [
       "**Flats trimmed to fit** on 4 · Floors: where the plate's edge slopes, or at a corridor junction, a flat that does not fit whole at the end of its run is cut to fit - its rooms clipped to the plate (less half its wall) - when it loses no more than the share set in **Core and corridor** (*Trim flats to fit by up to 15 %*; 0: never), each room keeping half its area and its least width at least.",

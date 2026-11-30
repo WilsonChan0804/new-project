@@ -42,6 +42,7 @@ export function init(ctx) {
   P.addEventListener("change", onChange);
   P.addEventListener("click", onClick);
   P.addEventListener("contextmenu", onTabMenu);
+  const RR = $("#st-uright"); if (RR) RR.addEventListener("click", (ev) => { const b = ev.target.closest("[data-lcshow]"); if (b) lcShow(+b.dataset.lcshow); });
   P.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches("input")) ev.target.blur(); });
   document.addEventListener("keydown", (ev) => {
     if (!ON || !(ev.ctrlKey || ev.metaKey) || ev.target.closest("input,select,textarea")) return;
@@ -340,7 +341,8 @@ async function onClick(ev) {
 
 /* a fitting's box on the plan (turned 90 or 270: its width and depth swap about its middle) */
 function fixBox(x) {
-  const rot = ((+x.rot || 0) % 360 + 360) % 360, q = rot === 90 || rot === 270, bw = q ? +x.h : +x.w, bh = q ? +x.w : +x.h, cx = +x.x + x.w / 2, cy = +x.y + x.h / 2;
+  // w and h are the fitting's size on the plan whichever way it is turned (its drawing is turned inside that box)
+  const rot = ((+x.rot || 0) % 360 + 360) % 360, q = rot === 90 || rot === 270, bw = +x.w, bh = +x.h, cx = +x.x + x.w / 2, cy = +x.y + x.h / 2;
   return { x0: cx - bw / 2, x1: cx + bw / 2, y0: cy - bh / 2, y1: cy + bh / 2, q };
 }
 /* right-click a unit's tab: open, rename, duplicate, mirror, save to the library, remove */
@@ -906,6 +908,21 @@ async function unitsXlsx() {
 
 /* the results on the right: the saleable area large, GFA / concessions / usable, the parts by area, the warnings, how
    the areas are measured */
+/* the layout checks (doors, getting in, the bath, the kitchen, the fittings): an amber card each, Show picks what it is about */
+let LASTLC = [];
+function lcHtml(u) {
+  LASTLC = U.layoutChecks(u);
+  if (!LASTLC.length) return `<section class="un-okcard" title="Doors and their swings, getting into every room, the bathroom's fittings and clear spaces, the kitchen counter, fittings overlapping or across walls">✓ Layout: doors, rooms, bath and kitchen usable</section>`;
+  const KL = { door: "Door", access: "Getting in", bath: "Bathroom", kitchen: "Kitchen", fit: "Fitting" };
+  return `<div class="un-lchead">Layout · ${LASTLC.length} to look at</div>` + LASTLC.map((c, i) => `<section class="un-warncard un-lc"><b>▲</b><span><small>${KL[c.k] || ""}</small>${esc(c.msg)}</span>${c.ref ? `<button type="button" class="linkbtn" data-lcshow="${i}">Show</button>` : ""}</section>`).join("");
+}
+function lcShow(i) {
+  const c = LASTLC[i]; if (!c || !c.ref) return;
+  if (c.ref.t === "room") { SEL = null; SELR = c.ref.id; render(); }
+  else { SEL = { t: c.ref.t, i: c.ref.i }; SELR = null; drawPlan(); }
+  const el = c.ref.t === "door" ? document.querySelector(`#st-uplan [data-di="${c.ref.i}"]`) : c.ref.t === "fix" ? document.querySelector(`#st-uplan .un-fix[data-fi="${c.ref.i}"]`) : null;
+  if (el) { el.classList.add("un-flash"); setTimeout(() => el.classList.remove("un-flash"), 1600); }
+}
 function areasHtml(u, f) {
   const conc = f.balEx + f.upEx + f.acpFree + f.acpCapEx + f.cwEx + f.pcEx, within = f.enclosed;
   const rows = [["Within the line", within, within, Math.max(0, f.enclosed - f.cwEx - f.pcEx), "#ebcb86"], ["Balcony", f.bal, f.bal, f.bal - f.balEx, "#8fbf8f"], ["Utility platform", f.up, f.up, f.up - f.upEx, "#8faedc"], ["A/C platform", f.acp, null, null, "#b5b1aa"]].filter((r) => r[1] > 1e-6 || r[0] === "Within the line");
@@ -920,6 +937,7 @@ function areasHtml(u, f) {
         <tr class="tot"><td>Total</td><td>${f3(sum(1))}</td><td>${f3(sum(2))}</td><td>${f3(f.gfa)}</td></tr></tbody></table>
     </section>
     ${f.warn.map((w) => `<section class="un-warncard"><b>▲</b><span>${esc(w)}</span></section>`).join("") || `<section class="un-okcard">✓ No warnings</section>`}
+    ${lcHtml(u)}
     <section class="st-card un-how"><details><summary>How the areas are measured</summary>
       <p><b>Saleable area</b> (First-hand Sales Ordinance s.8): to the outside of external walls and the middle of party walls, partitions included; balcony and utility platform added; A/C platform, pipe duct and features not.</p>
       <p><b>Concessions</b>: balcony ${esc(U.RULES.bal.src)}; utility platform ${esc(U.RULES.up.src)}; A/C platform ${esc(U.RULES.acp.src)}.</p>
@@ -1706,7 +1724,7 @@ function wirePlan() {
       if (c === "w") B.x0 = Math.min(B.x1 - 0.2, s1(B.x0 + dx, xs)); if (c === "e") B.x1 = Math.max(B.x0 + 0.2, s1(B.x1 + dx, xs));
       if (c === "n") B.y0 = Math.min(B.y1 - 0.2, s1(B.y0 + dy, ys)); if (c === "s") B.y1 = Math.max(B.y0 + 0.2, s1(B.y1 + dy, ys));
       const bw = +(B.x1 - B.x0).toFixed(3), bh = +(B.y1 - B.y0).toFixed(3), cx = (B.x0 + B.x1) / 2, cy = (B.y0 + B.y1) / 2;
-      x.w = B.q ? bh : bw; x.h = B.q ? bw : bh; x.x = +(cx - x.w / 2).toFixed(3); x.y = +(cy - x.h / 2).toFixed(3);
+      x.w = bw; x.h = bh; x.x = +(cx - x.w / 2).toFixed(3); x.y = +(cy - x.h / 2).toFixed(3);
     }
     else if (drag.kind === "zone" || drag.kind === "zh") {
       // a zone: moved or a corner pulled, to the wall lines near (0.25 m) or the 50 mm grid; no room changes

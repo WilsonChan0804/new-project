@@ -101,7 +101,7 @@ const STUDIO = fromRows(Object.assign({}, base, {
   ],
   extras: [{ kind: "up", w: 1.5, d: 1.0 }, { kind: "acp", w: 1.0, d: 0.6 }],
 }));
-STUDIO.doors = [{ room: "r1", side: "n", at: 0.3, w: 0.75 }, { room: "r2", side: "n", at: 0.6, w: 0.9, entry: true }];
+STUDIO.doors = [{ room: "r1", side: "s", at: 0.3, w: 0.75 }, { room: "r2", side: "n", at: 0.6, w: 0.9, entry: true }];
 STUDIO.src = "a compact studio";
 
 const finish = (t) => { t.windows = genWindows(t); t.fixtures = genFixtures(t); zoneKitchens(t); return t; };

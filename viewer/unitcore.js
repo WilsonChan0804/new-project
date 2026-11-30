@@ -563,7 +563,7 @@ export function genFixtures(u) {
     if (r.kind === "BATH" || r.kind === "ENS") {
       if (Math.max(w, h) >= 2.0) out.push(long ? { kind: "bath", x: x + 0.1, y: y + 0.1, w: 1.5, h: 0.7, rot: 0 } : { kind: "bath", x: x + 0.1, y: y + 0.1, w: 0.7, h: 1.5, rot: 0 });
       else out.push({ kind: "shower", x: x + 0.1, y: y + 0.1, w: 0.9, h: 0.9, rot: 0 });
-      out.push({ kind: "wc", x: x + w - 0.55, y: y + h - 0.75, w: 0.4, h: 0.65, rot: 0 });
+      out.push({ kind: "wc", x: x + w - 0.55, y: y + h - 0.75, w: 0.4, h: 0.65, rot: 180 });   // its cistern on the far wall, facing into the room
       out.push({ kind: "basin", x: x + w - 0.6, y: y + 0.1, w: 0.5, h: 0.4, rot: 0 });
     }
     if (r.kind === "OKIT" || r.kind === "KIT")
@@ -1030,3 +1030,143 @@ function polyOutline(E, offOf) {
 }
 /* how far left the next segment turns from this one (radians, -pi..pi) */
 function turn(a, b) { const d1 = [-a.ny, a.nx], d2 = [-b.ny, b.nx]; return Math.atan2(d1[0] * d2[1] - d1[1] * d2[0], d1[0] * d2[0] + d1[1] * d2[1]); }
+
+/* ---------- can the plan be lived in: the doors, getting in, the bathroom, the kitchen, the fittings
+   -> [{k: "door" | "access" | "bath" | "kitchen" | "fit", msg, ref: {t: "door" | "fix" | "room", i | id}}] */
+const inPolyP = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+const FXNAME = { wc: "WC", wm: "washing machine", tv: "TV unit", shoe: "shoe cabinet", dining: "dining table", dining6: "dining table", sofa2: "sofa", bed1: "bed", bedq: "bed" };
+export const fixName = (f) => FXNAME[f.kind] || String(f.kind || "fitting");
+/* where a fitting's front is (the side away from the wall it stands on), from its turn */
+const frontOf = (f) => ({ 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] })[((n(f.rot) % 360) + 360) % 360] || [0, 1];
+export function layoutChecks(u) {
+  const out = [], rooms = u.rooms || [], fx = u.fixtures || [], doors = u.doors || [];
+  if (!rooms.length) return out;
+  const E = edges(u), RP = rooms.map((r) => ({ r, P: ptsOf(r) }));
+  const roomAtP = (x, y) => { const q = RP.find((o) => inPolyP(o.P, x, y)); return q ? q.r : null; };
+  const lab = (r) => (r && (r.name || (KINDS[r.kind] || {}).label)) || "a room";
+  const tE = (e) => (e.kind === "ext" ? extWallT(u, e) : e.t != null ? e.t : e.kind === "party" ? n(u.party, 0.15) : n(u.part, 0.075));
+  const solid = E.filter((e) => !(e.kind === "part" && isOpen(u, e)));
+  // the wall bands: a point inside a solid wall (its own thickness, less a hair)
+  const inWall = (x, y, skip) => solid.some((e) => {
+    if (e === skip) return false;
+    const L = e.len || 1e-9, dx = (e.x2 - e.x1) / L, dy = (e.y2 - e.y1) / L, al = (x - e.x1) * dx + (y - e.y1) * dy, of = Math.abs((x - e.x1) * -dy + (y - e.y1) * dx);
+    const [s0, s1] = solidPart(u, e);
+    return al > s0 + 0.01 && al < s1 - 0.01 && of < tE(e) / 2 - 0.01;
+  });
+  const samp = (x, y, w, h, k = 7) => { const P = []; for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) P.push([x + w * (i + 0.5) / k, y + h * (j + 0.5) / k]); return P; };
+  const boxPts = (f, k) => samp(n(f.x), n(f.y), n(f.w), n(f.h), k);
+  const area = (f) => n(f.w) * n(f.h);
+  const segOn = (e, a, b) => { const L = e.len || 1e-9, dx = (e.x2 - e.x1) / L, dy = (e.y2 - e.y1) / L, off = (P) => (P[0] - e.x1) * -dy + (P[1] - e.y1) * dx, al = (P) => (P[0] - e.x1) * dx + (P[1] - e.y1) * dy;
+    if (Math.abs(off(a)) > 1e-3 || Math.abs(off(b)) > 1e-3) return 0; return Math.min(L, Math.max(al(a), al(b))) - Math.max(0, Math.min(al(a), al(b))); };
+  const D = doors.map((d, i) => {
+    const r = rooms.find((q) => q.id === d.room); if (!r) return null;
+    const [a, b, inn] = openSeg(r, d, 0.8);
+    let e = null, best = 0.05; for (const q of E) { const s = segOn(q, a, b); if (s > best) { best = s; e = q; } }
+    const t = e ? tE(e) : 0.1, typ = d.type || "hinged", sg = d.swing === "out" ? -1 : 1, sn = [inn[0] * sg, inn[1] * sg], w = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const leaf = (H, O, R) => ({ H: [H[0] + sn[0] * t / 2, H[1] + sn[1] * t / 2], U: [(O[0] - H[0]) / (w || 1), (O[1] - H[1]) / (w || 1)], R });
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const leaves = typ === "hinged" ? [d.hinge === "end" ? leaf(b, a, w) : leaf(a, b, w)] : typ === "door2" ? [leaf(a, mid, w / 2), leaf(b, mid, w / 2)].map((l) => Object.assign(l, { U: [l.U[0] * 2, l.U[1] * 2] })) : [];
+    const name = d.entry ? "The entrance door" : `The door to ${lab(r)}`;
+    return { d, i, r, a, b, inn, e, t, w, sn, leaves, name, typ };
+  }).filter(Boolean);
+  const inLeaf = (L, x, y) => { const v = [x - L.H[0], y - L.H[1]]; return Math.hypot(v[0], v[1]) <= L.R && v[0] * L.U[0] + v[1] * L.U[1] >= 0 && v[0] * L.sn0 + v[1] * L.sn1 >= 0; };
+  for (const o of D) for (const L of o.leaves) { L.sn0 = o.sn[0]; L.sn1 = o.sn[1]; }
+  // the doors
+  if (!D.some((o) => o.d.entry)) out.push({ k: "door", msg: "No entrance door: mark one door as the entrance", ref: null });
+  const hit = new Set();
+  for (const o of D) {
+    // where it is: not on a party wall, not out through an external wall with nothing outside it
+    if (o.e && o.e.kind === "party" && !o.d.entry) out.push({ k: "door", msg: `${o.name} is on a party wall`, ref: { t: "door", i: o.i } });
+    if (o.e && o.e.kind === "ext" && !o.d.entry && !byOutdoor(u, o.e)) out.push({ k: "door", msg: `${o.name} opens through an external wall with no balcony or platform outside`, ref: { t: "door", i: o.i } });
+    // its swing: over a fitting, into a wall
+    for (const L of o.leaves) {
+      fx.forEach((f, fi) => {
+        const P = boxPts(f, 8), c = P.filter((p) => inLeaf(L, p[0], p[1])).length;
+        if (c / P.length * area(f) > 0.02) { hit.add(o.i + ":" + fi); out.push({ k: "door", msg: `${o.name} swings into the ${fixName(f)}`, ref: { t: "door", i: o.i } }); }
+      });
+      const B = samp(L.H[0] - L.R, L.H[1] - L.R, 2 * L.R, 2 * L.R, 14).filter((p) => inLeaf(L, p[0], p[1]));
+      const cell = (2 * L.R / 14) ** 2;
+      if (B.filter((p) => inWall(p[0], p[1], o.e)).length * cell > 0.02) out.push({ k: "door", msg: `${o.name} swings into a wall`, ref: { t: "door", i: o.i } });
+      o.B = (o.B || []).concat(B.map((p) => [p[0], p[1], cell]));
+    }
+    // the space in front of it, 600 each side: no fitting standing there
+    if (o.typ !== "panel") {
+      const ex = (s) => { const k0 = o.t / 2, k1 = o.t / 2 + 0.6; return [o.a, o.b].flatMap((p) => [[p[0] + o.inn[0] * s * k0, p[1] + o.inn[1] * s * k0], [p[0] + o.inn[0] * s * k1, p[1] + o.inn[1] * s * k1]]); };
+      for (const s of [1, -1]) {
+        const Q = ex(s), xs = Q.map((p) => p[0]), ys = Q.map((p) => p[1]), X0 = Math.min(...xs), Y0 = Math.min(...ys), X1 = Math.max(...xs), Y1 = Math.max(...ys);
+        fx.forEach((f, fi) => {
+          if (hit.has(o.i + ":" + fi)) return;
+          const ov = Math.max(0, Math.min(X1, n(f.x) + n(f.w)) - Math.max(X0, n(f.x))) * Math.max(0, Math.min(Y1, n(f.y) + n(f.h)) - Math.max(Y0, n(f.y)));
+          if (ov > 0.03) out.push({ k: "door", msg: `The ${fixName(f)} stands in front of ${o.name.replace(/^The /, "the ")} (600 mm clear)`, ref: { t: "fix", i: fi } });
+        });
+      }
+    }
+  }
+  // two doors swinging into each other
+  for (let p = 0; p < D.length; p++) for (let q = p + 1; q < D.length; q++) {
+    if (!D[p].B || !D[q].B) continue;
+    const ov = D[p].B.filter(([x, y, c]) => D[q].leaves.some((L) => inLeaf(L, x, y))).reduce((s, b) => s + b[2], 0);
+    if (ov > 0.03) out.push({ k: "door", msg: `${D[p].name} and ${D[q].name.replace(/^The /, "the ")} swing into each other`, ref: { t: "door", i: D[q].i } });
+  }
+  // getting in: every room reached from the entrance through doors and open walls
+  const ent = D.find((o) => o.d.entry);
+  if (ent) {
+    const adj = new Map(rooms.map((r) => [r.id, new Set()])), link = (a, b) => { if (adj.has(a) && adj.has(b)) { adj.get(a).add(b); adj.get(b).add(a); } };
+    for (const a of rooms) for (const b of rooms) if (a !== b && spaceOf(a) === spaceOf(b)) link(a.id, b.id);
+    for (const e of E) if (e.kind === "part" && isOpen(u, e)) link(e.a, e.b);
+    for (const o of D) if (o.e && o.e.kind === "part") link(o.e.a, o.e.b);
+    const seen = new Set([ent.r.id]), st = [ent.r.id];
+    while (st.length) for (const m of adj.get(st.pop()) || []) if (!seen.has(m)) { seen.add(m); st.push(m); }
+    const told = new Set();
+    for (const r of rooms) if (!seen.has(r.id) && !told.has(spaceOf(r))) { told.add(spaceOf(r)); out.push({ k: "access", msg: `No way into ${lab(r)}: no door from the rest of the flat`, ref: { t: "room", id: r.id } }); }
+  }
+  // what stands in each room (by its middle)
+  const spaceAt = (f) => { const r = roomAtP(n(f.x) + n(f.w) / 2, n(f.y) + n(f.h) / 2); return r ? spaceOf(r) : null; };
+  const inSpace = (sp, x, y) => { const r = roomAtP(x, y); return !!r && spaceOf(r) === sp; };
+  // the bathroom: a WC, a basin and a shower or bath, room in front of the WC (600) and the basin (550)
+  const baths = [...new Set(rooms.filter((r) => r.kind === "BATH" || r.kind === "ENS").map(spaceOf))];
+  for (const sp of baths) {
+    const r0 = rooms.find((r) => spaceOf(r) === sp), here = fx.map((f, i) => [f, i]).filter(([f]) => spaceAt(f) === sp), has = (k) => here.some(([f]) => k.includes(f.kind));
+    const miss = [["WC", ["wc"]], ["basin", ["basin"]], ["shower or bath", ["shower", "bath"]]].filter(([, k]) => !has(k)).map(([l]) => l);
+    if (miss.length) out.push({ k: "bath", msg: `${lab(r0)}: no ${miss.join(", no ")}`, ref: { t: "room", id: r0.id } });
+    for (const [f, i] of here) {
+      const dep = f.kind === "wc" ? 0.6 : f.kind === "basin" ? 0.55 : 0; if (!dep) continue;
+      const [fxd, fyd] = frontOf(f), x = n(f.x), y = n(f.y), w = n(f.w), h = n(f.h);
+      const Z = fxd ? [fxd > 0 ? x + w : x - dep, y, dep, h] : [x, fyd > 0 ? y + h : y - dep, w, dep];
+      const P = samp(...Z, 6), inside = P.filter((p) => inSpace(sp, p[0], p[1]) && !inWall(p[0], p[1])).length / P.length;
+      const other = fx.find((g, gi) => gi !== i && !["wc", "basin"].includes(g.kind) && Math.max(0, Math.min(Z[0] + Z[2], n(g.x) + n(g.w)) - Math.max(Z[0], n(g.x))) * Math.max(0, Math.min(Z[1] + Z[3], n(g.y) + n(g.h)) - Math.max(Z[1], n(g.y))) > 0.03);
+      if (inside < 0.85) out.push({ k: "bath", msg: `${lab(r0)}: no room in front of the ${fixName(f)} (${dep * 1000} mm)`, ref: { t: "fix", i } });
+      else if (other) out.push({ k: "bath", msg: `${lab(r0)}: the ${fixName(other)} is in the ${fixName(f)}'s clear space (${dep * 1000} mm)`, ref: { t: "fix", i } });
+    }
+  }
+  // the kitchen: a counter of at least 1.2 m (it has the sink and hob), or a sink and a hob placed
+  const kits = [...rooms.filter((r) => r.kind === "KIT" || r.kind === "OKIT").map((r) => ({ P: ptsOf(r), name: lab(r), ref: { t: "room", id: r.id } })),
+    ...(u.zones || []).filter((z) => z.kind === "OKIT" || z.kind === "KIT").map((z) => ({ P: ptsOf({ x: n(z.x) - 0.05, y: n(z.y) - 0.05, w: n(z.w) + 0.1, h: n(z.h) + 0.1 }), name: (KINDS[z.kind] || {}).label, ref: null }))];
+  for (const K of kits) {
+    const here = fx.filter((f) => inPolyP(K.P, n(f.x) + n(f.w) / 2, n(f.y) + n(f.h) / 2)), run = here.filter((f) => f.kind === "counter").reduce((s, f) => s + Math.max(n(f.w), n(f.h)), 0);
+    if (run < 1.2 - 1e-9 && !(here.some((f) => f.kind === "sink") && here.some((f) => f.kind === "hob"))) out.push({ k: "kitchen", msg: `${K.name}: no counter of 1.2 m with a sink and hob (${run ? run.toFixed(2) + " m" : "none"})`, ref: K.ref });
+  }
+  // the fittings: two in one place, one across a wall or out of the flat
+  const onTop = (a, b) => (a.kind === "counter" && ["sink", "hob", "counter"].includes(b.kind)) || (b.kind === "counter" && ["sink", "hob"].includes(a.kind));
+  for (let i = 0; i < fx.length; i++) for (let j = i + 1; j < fx.length; j++) {
+    const a = fx[i], b = fx[j]; if (onTop(a, b)) continue;
+    const ov = Math.max(0, Math.min(n(a.x) + n(a.w), n(b.x) + n(b.w)) - Math.max(n(a.x), n(b.x))) * Math.max(0, Math.min(n(a.y) + n(a.h), n(b.y) + n(b.h)) - Math.max(n(a.y), n(b.y)));
+    if (ov > 0.02) out.push({ k: "fit", msg: `The ${fixName(a)} and the ${fixName(b)} overlap`, ref: { t: "fix", i: j } });
+  }
+  const X = expandBays(u.extras || []);
+  fx.forEach((f, i) => {
+    const P = samp(n(f.x) + 0.02, n(f.y) + 0.02, Math.max(0, n(f.w) - 0.04), Math.max(0, n(f.h) - 0.04), 6), cell = area(f) / P.length;
+    const sps = new Map(); let outside = 0, wall = 0;
+    for (const [x, y] of P) {
+      const r = roomAtP(x, y);
+      if (!r) { if (!X.some((e) => x > n(e.x) && x < n(e.x) + n(e.w) && y > n(e.y) && y < n(e.y) + n(e.h))) outside++; continue; }
+      sps.set(spaceOf(r), (sps.get(spaceOf(r)) || 0) + 1);
+      if (inWall(x, y)) wall++;
+    }
+    const counts = [...sps.values()].sort((p, q) => q - p);
+    if (outside * cell > 0.03) out.push({ k: "fit", msg: `The ${fixName(f)} is outside the flat`, ref: { t: "fix", i } });
+    else if (counts.length > 1 && counts[1] * cell > 0.03) out.push({ k: "fit", msg: `The ${fixName(f)} crosses a wall into another room`, ref: { t: "fix", i } });
+    else if (wall * cell > 0.02) out.push({ k: "fit", msg: `The ${fixName(f)} is set into a wall`, ref: { t: "fix", i } });
+  });
+  return out;
+}
