@@ -292,5 +292,19 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   const nw = JSON.parse(JSON.stringify(tz)); nw.rooms[1].pts = [[3, 0], [4.2, 0], [4.2, 4], [3, 4]]; nw.rooms[1].w = 1.2;
   ok(U.figures(nw).warn.some((w) => /under 1\.9/.test(w)), "a polygon bedroom 1.2 m across warns");
 }
+// a curtain wall's GFA: exempt but at its doors (openable panels), where the line steps out to the outer face
+{
+  const cwU = { wall: 0.2, party: 0.2, part: 0.1, facade: "s", partySides: [], facadeType: "rc", extras: [], rooms: [R("a", "LD", 0, 0, 4, 5)], walls: { "a:s": { f: "cw" } } };
+  const f0 = U.figures(cwU);
+  const withDoor = Object.assign({}, cwU, { doors: [{ room: "a", side: "s", at: 1, w: 1.5, type: "sliding2" }] });
+  const f1d = U.figures(withDoor), t = 0.15;
+  ok(near(f0.cwEx, 4 * t / 2, 1e-3) && near(f1d.cwEx, (4 - 1.5) * t / 2, 1e-3), `the exempt projection: 4 m of curtain wall ${f0.cwEx}, less the 1.5 m door ${f1d.cwEx}`);
+  ok(near(f1d.gfa - f0.gfa, 1.5 * t / 2, 1e-3), `GFA larger by the door's 1.5 × ${t / 2} (${(f1d.gfa - f0.gfa).toFixed(4)})`);
+  const ring = f1d.ringG.rings[0], ys = [...new Set(ring.map((q) => q[1].toFixed(4)))];
+  ok(f1d.ringG.rings.length === 1 && ys.length === 3 && ring.some((q) => near(q[1], 5 + t / 2, 1e-6)) && ring.some((q) => near(q[1], 5, 1e-6)), "the GFA line steps out at the door: " + ys.join(", "));
+  ok(near(f1d.gfaRing, f0.gfaRing + 1.5 * t / 2, 1e-3), "the line's own area agrees");
+  const winOnly = Object.assign({}, cwU, { windows: [{ room: "a", side: "s", at: 1, w: 1.5 }] });
+  ok(near(U.figures(winOnly).cwEx, f0.cwEx, 1e-9), "a window on the curtain wall stays exempt");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

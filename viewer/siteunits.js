@@ -169,10 +169,10 @@ function render() {
     const rooms = u.rooms.map((r, i) => `<div class="un-room${SELR === r.id ? " sel" : ""}" data-rid="${esc(r.id)}">
         <select data-rk="${i}"${dis}>${kindOpt(r.kind)}</select><input class="un-nm" data-rn="${i}" value="${esc(r.name || "")}" placeholder="name"${dis}>${can ? `<button type="button" class="ghost st-ib un-x" data-rdel="${i}" title="Remove the room">×</button>` : ""}
         ${U.isPoly(r) ? `<span class="un-pedges">${U.ptsOf(r).map((_, k) => `<label title="Edge ${k + 1}, wall centre to centre: its far corner moves along it"><small>${k + 1}</small>${num(`data-pel="${esc(r.id)}:${k}"`, U.edgeOf(r, k).len)}</label>`).join("")}</span>
-        <small class="un-area">${f2(U.roomArea(r))} m² · polygon · ${U.ptsOf(r).length} corners · edges in ${uL()}</small></div>` : ""}${U.isPoly(r) ? "" : `<span class="un-g4">${(() => { const c = CL.boxes[i], F = (k, l, ttl, v) => `<label title="${ttl}"><small>${l}</small>${num(`data-r${k}="${i}"`, v)}</label>`;
+        <small class="un-area">${f3(U.roomArea(r))} m² · polygon · ${U.ptsOf(r).length} corners · edges in ${uL()}</small></div>` : ""}${U.isPoly(r) ? "" : `<span class="un-g4">${(() => { const c = CL.boxes[i], F = (k, l, ttl, v) => `<label title="${ttl}"><small>${l}</small>${num(`data-r${k}="${i}"`, v)}</label>`;
           return F("x", "x", "Its inside face from the unit's inside corner: moves its west wall (the room beside it follows; its east wall stays)", RP(c.x0) - RP(CL.x0)) + F("y", "y", "Its inside face from the unit's inside corner: moves its north wall (the room beside it follows)", RP(c.y0) - RP(CL.y0))
             + F("w", "w", "Its clear width inside the walls: moves its east wall (the room beside it follows)", RP(c.x1) - RP(c.x0)) + F("h", "d", "Its clear depth inside the walls: moves its south wall (the room beside it follows)", RP(c.y1) - RP(c.y0)); })()}</span>
-        <small class="un-area" title="To the wall centre lines (as the GFA)">${f2(r.w * r.h)} m² · ${uL()}${can ? ` · <button type="button" class="linkbtn" data-rpoly="${esc(r.id)}" title="Make it a polygon: then drag its corners, add corners on its edges">Make a polygon</button>` : ""}</small></div>`}`).join("");
+        <small class="un-area" title="To the wall centre lines (as the GFA)">${f3(r.w * r.h)} m² · ${uL()}${can ? ` · <button type="button" class="linkbtn" data-rpoly="${esc(r.id)}" title="Make it a polygon: then drag its corners, add corners on its edges">Make a polygon</button>` : ""}</small></div>`}`).join("");
     const doors = (u.doors || []).map((d, i) => `<div class="un-room">
         <select data-dr="${i}"${dis}>${u.rooms.map((r) => `<option value="${esc(r.id)}"${r.id === d.room ? " selected" : ""}>${esc(r.name || (U.KINDS[r.kind] || {}).label)}</option>`).join("")}</select>
         <select data-ds="${i}"${dis}>${Object.entries(SIDES).map(([k, v]) => `<option value="${k}"${k === d.side ? " selected" : ""}>${v} wall</option>`).join("")}</select>
@@ -534,7 +534,7 @@ function drawPlan() {
       const PX = sx(p.x), PY = sy(p.y), pw = p.w * SC, ph = p.h * SC;
       if (e.kind === "bay" && k > 0) g += (e.h >= e.w) ? `<line x1="${PX}" y1="${PY}" x2="${PX + pw}" y2="${PY}" stroke="#3c4650" stroke-width="0.8" stroke-dasharray="3 2" pointer-events="none" />` : `<line x1="${PX}" y1="${PY}" x2="${PX}" y2="${PY + ph}" stroke="#3c4650" stroke-width="0.8" stroke-dasharray="3 2" pointer-events="none" />`;
       const kk = U.EXTRAS[p.kind] || {};
-      if (pw > 22 && ph > 14) { const lg = LANG(); g += (lg === "en" ? "" : `<text x="${PX + pw / 2}" y="${PY + ph / 2 - 1}" text-anchor="middle" font-size="${Math.min(11, pw / 5)}" fill="#3c4650" pointer-events="none">${esc(kk.zh || "")}${lg === "zh" ? " " + f2(p.w * p.h) : ""}</text>`) + (lg === "zh" ? "" : `<text x="${PX + pw / 2}" y="${PY + ph / 2 + (lg === "en" ? 3 : 10)}" text-anchor="middle" font-size="${Math.min(10, pw / 6)}" fill="#3c4650" pointer-events="none">${esc(kk.ab || "")} ${f2(p.w * p.h)}</text>`); }
+      if (pw > 22 && ph > 14) { const lg = LANG(); g += (lg === "en" ? "" : `<text x="${PX + pw / 2}" y="${PY + ph / 2 - 1}" text-anchor="middle" font-size="${Math.min(11, pw / 5)}" fill="#3c4650" pointer-events="none">${esc(kk.zh || "")}${lg === "zh" ? " " + f3(p.w * p.h) : ""}</text>`) + (lg === "zh" ? "" : `<text x="${PX + pw / 2}" y="${PY + ph / 2 + (lg === "en" ? 3 : 10)}" text-anchor="middle" font-size="${Math.min(10, pw / 6)}" fill="#3c4650" pointer-events="none">${esc(kk.ab || "")} ${f3(p.w * p.h)}</text>`); }
     });
   }
   // the rooms: pale like the office's plans; a space (living / dining with its foyer) as one
@@ -787,7 +787,7 @@ function drawPlan() {
     const cen = U.isPoly(big) ? U.polyCentroid(U.ptsOf(big)) : [big.x + big.w / 2, big.y + big.h / 2];
     const X = sx(cen[0]), Y = sy(cen[1]), w = (U.isPoly(big) ? Math.min(big.w, U.minWidth(U.ptsOf(big)) * 1.4) : big.w) * SC, fs = Math.max(7, Math.min(12, w / 7, SC * 0.28)), lv = near && near.has(r.id);
     const no = r.name && /\d/.test(r.name) ? r.name.match(/\d+/)[0] : "";
-    const small = big.h * SC < fs * 4.2, size = parts.length > 1 || U.isPoly(r) ? f2(parts.reduce((s2, q) => s2 + U.roomArea(q), 0)) + " m²" : (() => { const c = clearBox(r, GEOR); return `${fLab(c.x0, c.x1)} × ${fLab(c.y0, c.y1)}`; })();
+    const small = big.h * SC < fs * 4.2, size = parts.length > 1 || U.isPoly(r) ? f3(parts.reduce((s2, q) => s2 + U.roomArea(q), 0)) + " m²" : (() => { const c = clearBox(r, GEOR); return `${fLab(c.x0, c.x1)} × ${fLab(c.y0, c.y1)}`; })();
     const lg = LANG(), t1 = lg === "en" ? `${k.ab || ""}${no}` : `${k.zh || ""}${no ? " " + no : ""}`, two = lg === "both";
     g += `<text x="${X}" y="${small ? Y + fs / 3 : Y - 4}" text-anchor="middle" font-size="${fs}" fill="#1f2a36" pointer-events="none">${esc(t1)}</text>` + (small && !lv ? "" : (two ? `<text x="${X}" y="${Y + fs}" text-anchor="middle" font-size="${fs - 1}" fill="#1f2a36" pointer-events="none">${esc(k.ab)}${no}</text>` : "") + `
       <text x="${X}" y="${Y + fs * (two ? 2 : 1) + 2}" text-anchor="middle" font-size="${lv ? fs : fs - 3}" font-weight="${lv ? 700 : 400}" fill="${lv ? "#b4520a" : "#5b6b7b"}" pointer-events="none">${size}</text>`);
@@ -800,8 +800,8 @@ function drawPlan() {
     if (AL === "saleable" || AL === "both") g += ring(f.ringS, "#c62828", "9 3 2 3") + exs2.map((e) => `<rect x="${sx(e.x)}" y="${sy(e.y)}" width="${e.w * SC}" height="${e.h * SC}" fill="none" stroke="#c62828" stroke-width="1.2" stroke-dasharray="9 3 2 3" pointer-events="none" />`).join("");
     if (AL === "gfa" || AL === "both") g += ring(f.ringG, "#1565c0", "6 3");
     const lines = [];
-    if (AL === "saleable" || AL === "both") lines.push([`#c62828`, `Saleable ${f2(f.saleable)} m² = within the line ${f2(f.ringArea)} + balcony ${f2(f.bal)} + UP ${f2(f.up)}`]);
-    if (AL === "gfa" || AL === "both") lines.push([`#1565c0`, `GFA ${f2(f.gfa)} m² = within the line ${f2(f.gfaRing)}${f.pcEx ? "" : ""} + balcony ${f2(f.bal - f.balEx)} + UP ${f2(f.up - f.upEx)} (not exempt)${Math.abs(f.gfa - (f.gfaRing + f.bal - f.balEx + f.up - f.upEx)) > 0.02 ? ` · corners ${f2(f.gfa - (f.gfaRing + f.bal - f.balEx + f.up - f.upEx))}` : ""}`]);
+    if (AL === "saleable" || AL === "both") lines.push([`#c62828`, `Saleable ${f3(f.saleable)} m² = within the line ${f3(f.ringArea)} + balcony ${f3(f.bal)} + UP ${f3(f.up)}`]);
+    if (AL === "gfa" || AL === "both") lines.push([`#1565c0`, `GFA ${f3(f.gfa)} m² = within the line ${f3(f.gfaRing)}${f.pcEx ? "" : ""} + balcony ${f3(f.bal - f.balEx)} + UP ${f3(f.up - f.upEx)} (not exempt)${Math.abs(f.gfa - (f.gfaRing + f.bal - f.balEx + f.up - f.upEx)) > 0.02 ? ` · corners ${f3(f.gfa - (f.gfaRing + f.bal - f.balEx + f.up - f.upEx))}` : ""}`]);
     lines.forEach(([c, t2], k) => { g += `<text x="14" y="${bh - 46 + k * 15}" font-size="11.5" fill="${c}" font-weight="600">${esc(t2)}</text>`; });
   }
   // the selected polygon room: drag a corner (the rooms meeting there with it), + adds one, right-click takes one out
@@ -904,14 +904,14 @@ function areasHtml(u, f) {
   const conc = f.balEx + f.upEx + f.acpFree + f.acpCapEx + f.cwEx + f.pcEx, within = f.enclosed;
   const rows = [["Within the line", within, within, Math.max(0, f.enclosed - f.cwEx - f.pcEx), "#ebcb86"], ["Balcony", f.bal, f.bal, f.bal - f.balEx, "#8fbf8f"], ["Utility platform", f.up, f.up, f.up - f.upEx, "#8faedc"], ["A/C platform", f.acp, null, null, "#b5b1aa"]].filter((r) => r[1] > 1e-6 || r[0] === "Within the line");
   const tot = rows.reduce((a, r) => a + r[1], 0) || 1, sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
-  const c = (v) => (v == null ? "—" : f2(v));
+  const c = (v) => (v == null ? "—" : f3(v));
   return `<section class="st-card un-areas">
-      <div class="un-sa"><small>Saleable area</small><div><b>${f.saleableFt}</b> <i>ft²</i><span>${f1(f.saleable)} m²</span></div><small class="muted">Includes ${f.up ? `UP ${f2(f.up)} m²` : "no UP"} · balcony ${f2(f.bal)} m²</small></div>
-      <div class="un-kpis"><div><small>Unit GFA</small><b>${f1(f.gfa)}</b><span>m²</span></div><div><small>Concessions</small><b>${f2(conc)}</b><span>${f.capped ? `${f2(f.capped)} under the 10% cap` : "under the 10% cap"}</span></div><div><small>Usable</small><b>${f1(f.internal)}</b><span>${f.efficiency ? Math.round(f.efficiency * 100) + "% of GFA" : "m²"}</span></div></div>
-      <div class="un-bar2" title="The parts by area">${rows.map((r) => `<i style="width:${(r[1] / tot * 100).toFixed(1)}%;background:${r[4]}" title="${esc(r[0])} ${f2(r[1])} m²"></i>`).join("")}</div>
+      <div class="un-sa"><small>Saleable area</small><div><b>${f.saleableFt}</b> <i>ft²</i><span>${f3(f.saleable)} m²</span></div><small class="muted">Includes ${f.up ? `UP ${f3(f.up)} m²` : "no UP"} · balcony ${f3(f.bal)} m²</small></div>
+      <div class="un-kpis"><div><small>Unit GFA</small><b>${f3(f.gfa)}</b><span>m²</span></div><div><small>Concessions</small><b>${f3(conc)}</b><span>${f.capped ? `${f3(f.capped)} under the 10% cap` : "under the 10% cap"}</span></div><div><small>Usable</small><b>${f1(f.internal)}</b><span>${f.efficiency ? Math.round(f.efficiency * 100) + "% of GFA" : "m²"}</span></div></div>
+      <div class="un-bar2" title="The parts by area">${rows.map((r) => `<i style="width:${(r[1] / tot * 100).toFixed(1)}%;background:${r[4]}" title="${esc(r[0])} ${f3(r[1])} m²"></i>`).join("")}</div>
       <table class="un-parts-t"><thead><tr><th>Part</th><th>m²</th><th>Saleable</th><th>GFA</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr><td><i class="sw" style="background:${r[4]}"></i>${esc(r[0])}</td><td>${f2(r[1])}</td><td>${c(r[2])}</td><td>${c(r[3])}</td></tr>`).join("")}
-        <tr class="tot"><td>Total</td><td>${f2(sum(1))}</td><td>${f2(sum(2))}</td><td>${f2(f.gfa)}</td></tr></tbody></table>
+        ${rows.map((r) => `<tr><td><i class="sw" style="background:${r[4]}"></i>${esc(r[0])}</td><td>${f3(r[1])}</td><td>${c(r[2])}</td><td>${c(r[3])}</td></tr>`).join("")}
+        <tr class="tot"><td>Total</td><td>${f3(sum(1))}</td><td>${f3(sum(2))}</td><td>${f3(f.gfa)}</td></tr></tbody></table>
     </section>
     ${f.warn.map((w) => `<section class="un-warncard"><b>▲</b><span>${esc(w)}</span></section>`).join("") || `<section class="un-okcard">✓ No warnings</section>`}
     <section class="st-card un-how"><details><summary>How the areas are measured</summary>
@@ -1360,7 +1360,7 @@ function roomPreview(d) {
   const X = OX + (x0 - BX) * SC, Y = OY + (y0 - BY) * SC;
   const ok = ROOMK === "OKIT" || ROOMK === "KIT" ? w >= 0.3 && h >= 0.3 : U.addRoom(cur(), { x: x0, y: y0, w, h }, ROOMK);
   g.innerHTML = `<rect x="${X}" y="${Y}" width="${w * SC}" height="${h * SC}" fill="${ok ? "rgba(242,128,34,.18)" : "rgba(200,40,40,.15)"}" stroke="${ok ? "#f28022" : "#c62828"}" stroke-width="1.5" stroke-dasharray="6 3" />
-    <text x="${X + w * SC / 2}" y="${Y + h * SC / 2}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="700" fill="#b4520a">${fL(w)} × ${fL(h)} ${uL()} · ${f2(w * h)} m²</text>`;
+    <text x="${X + w * SC / 2}" y="${Y + h * SC / 2}" text-anchor="middle" dominant-baseline="middle" font-size="12" font-weight="700" fill="#b4520a">${fL(w)} × ${fL(h)} ${uL()} · ${f3(w * h)} m²</text>`;
 }
 
 /* along a room's side or edge from its start, and that side's length */

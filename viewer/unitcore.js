@@ -138,6 +138,37 @@ export function edges(u) {
   });
 }
 
+/* the doors on a curtain-wall edge, as spans along it from its start [[s0, s1], ...] (merged) */
+export function cwDoorCuts(u, e) {
+  const L = e.len || Math.hypot(e.x2 - e.x1, e.y2 - e.y1) || 1e-9, dx = (e.x2 - e.x1) / L, dy = (e.y2 - e.y1) / L, out = [];
+  for (const d of u.doors || []) {
+    const r = (u.rooms || []).find((q) => q.id === d.room); if (!r) continue;
+    const [a, b] = openSeg(r, d, 0.8), off = (P) => (P[0] - e.x1) * -dy + (P[1] - e.y1) * dx, al = (P) => (P[0] - e.x1) * dx + (P[1] - e.y1) * dy;
+    if (Math.abs(off(a)) > 1e-4 || Math.abs(off(b)) > 1e-4) continue;
+    const s0 = Math.max(0, Math.min(al(a), al(b))), s1 = Math.min(L, Math.max(al(a), al(b)));
+    if (s1 - s0 > 1e-6) out.push([s0, s1]);
+  }
+  out.sort((p, q) => p[0] - q[0]);
+  const m = []; for (const c of out) { const l = m[m.length - 1]; if (l && c[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], c[1]); else m.push(c.slice()); }
+  return m;
+}
+/* the edges with each curtain wall cut at its doors (the pieces at a door marked cwDoor); null when no curtain wall has a door */
+function splitCwDoors(u, E) {
+  const facOf = (e) => ((u.walls || {})[e.key] || {}).f || u.facadeType || "rc";
+  let any = false;
+  const out = [];
+  for (const e of E) {
+    if (e.kind !== "ext" || facOf(e) !== "cw") { out.push(e); continue; }
+    const cuts = cwDoorCuts(u, e); if (!cuts.length) { out.push(e); continue; }
+    any = true;
+    const L = e.len || 1e-9, P = (s) => [+(e.x1 + (e.x2 - e.x1) * s / L).toFixed(5), +(e.y1 + (e.y2 - e.y1) * s / L).toFixed(5)];
+    let at = 0;
+    const piece = (a, b, door) => { if (b - a < 1e-6) return; const A = P(a), B = P(b); out.push(Object.assign({}, e, { x1: A[0], y1: A[1], x2: B[0], y2: B[1], len: b - a, cwDoor: door })); };
+    for (const [s0, s1] of cuts) { piece(at, s0, false); piece(s0, s1, true); at = s1; }
+    piece(at, L, false);
+  }
+  return any ? out : null;
+}
 /* an open kitchen and the living room share no wall */
 /* a partition's solid part: walls[key] = {s, e}, metres from its start
    (its lower x or y) - the rest of the line open; [s, e] in metres */
@@ -180,10 +211,12 @@ export function outline(u, mode = "saleable", E0) {
     if (e.kind === "party") return gParty === "outer" ? (e.t != null ? e.t : n(u.party, 0.15)) / 2 : 0;
     const t = e.t != null ? e.t : FACADES[facOf(e)] && FACADES[facOf(e)].t != null ? FACADES[facOf(e)].t : wall, f = facOf(e);
     const base = gExt === "centre" ? 0 : gExt === "inner" ? -t / 2 : t / 2;
-    if (mode === "gfa" && f === "cw") return Math.min(0, base);
+    if (mode === "gfa" && f === "cw" && !e.cwDoor) return Math.min(0, base);
     if (mode === "gfa" && f === "pc") return gExt === "outer" ? t / 2 - Math.min(t, FACADES.pc.max) : base;
     return base;
   };
+  // the GFA line: a curtain wall is exempt but its openable panels (its doors) are not - the line steps out to its outer face there
+  if (mode === "gfa") { const E2 = splitCwDoors(u, E); if (E2) return polyOutline(E2, offOf); }
   if (hasPoly(u)) return polyOutline(E, offOf);
   // the boundary in unit pieces, each directed with the inside on its left (y down: outward normal = (dy, -dx))
   const segs = [];
@@ -275,7 +308,8 @@ export function figures(u0) {
   const ringS = outline(u, "saleable", E), ringG = outline(u, "gfa", E);
   const enclosed = ringS.rings.length ? ringS.area : area + extOut + 4 * (wall / 2) ** 2 * (extL > 0 ? 1 : 0);
   // façade concessions: a curtain wall's projection beyond the structure is not GFA (outside the cap); a precast wall's thickness up to 150 mm is exempt (under the cap)
-  const cwEx = E.filter((e) => e.kind === "ext" && e.facade === "cw").reduce((s2, e) => s2 + e.len * e.t / 2, 0);
+  // a curtain wall's projection exempt, less its doors (openable panels: not exempt)
+  const cwEx = E.filter((e) => e.kind === "ext" && e.facade === "cw").reduce((s2, e) => s2 + (e.len - cwDoorCuts(u, e).reduce((a, [p, q]) => a + q - p, 0)) * e.t / 2, 0);
   const pcEx = E.filter((e) => e.kind === "ext" && e.facade === "pc").reduce((s2, e) => s2 + e.len * Math.min(e.t, FACADES.pc.max), 0);
   // inside the walls: each wall at its own thickness where it has one
   const tOf = (e) => (e.t != null ? e.t : e.kind === "ext" ? wall : e.kind === "party" ? party : pt);
