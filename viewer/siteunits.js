@@ -7,6 +7,7 @@
 import * as U from "./unitcore.js";
 import { unitType as fcUnitType } from "./floorcore.js";
 import { TEMPLATES } from "./unittables.js";
+import { FIXLIB, FIXGROUPS } from "./fixlib.js";
 import { api, headers } from "./nav.js";
 import { toast } from "./tasks-util.js";
 import * as PZ from "./planzoom.js";
@@ -439,13 +440,12 @@ export function keepArea(e, changed) {
   }
   return e;
 }
-const FIXK = { bath: "Bath tub", shower: "Shower", wc: "WC", basin: "Basin", counter: "Kitchen counter (sink + hob)", sink: "Sink", hob: "Hob", fridge: "Fridge", wm: "Washing machine",
-  bed1: "Single bed 0.9 × 1.9", bed: "Double bed 1.5 × 1.9", bedq: "Queen bed 1.5 × 2.0", wardrobe: "Wardrobe 0.6 deep", sofa2: "Sofa, 2 seats", sofa: "Sofa, 3 seats", dining: "Dining for 4", dining6: "Dining for 6", desk: "Desk", tv: "TV cabinet", shoe: "Shoe cabinet" };
-/* the furniture (the rest are fittings), each kind's size and how it is drawn */
-const FURN = new Set(["bed1", "bed", "bedq", "wardrobe", "sofa2", "sofa", "dining", "dining6", "desk", "tv", "shoe"]);
-const FIXSZ = { bath: [1.5, 0.7], shower: [0.9, 0.9], wc: [0.4, 0.65], basin: [0.5, 0.4], counter: [1.8, 0.6], sink: [0.6, 0.5], hob: [0.6, 0.5], fridge: [0.6, 0.65], wm: [0.6, 0.6], wardrobe: [1.2, 0.6], bed1: [0.9, 1.9], bed: [1.5, 1.9], bedq: [1.5, 2.0], sofa2: [1.5, 0.85], sofa: [1.8, 0.85], dining: [1.2, 0.8], dining6: [1.8, 0.9], desk: [1.0, 0.55], tv: [1.8, 0.4], shoe: [0.9, 0.35] };
-const DRAWAS = { bed1: "bed", bedq: "bed", sofa2: "sofa", dining6: "dining" };
-const fixOpts = (cur2) => `<optgroup label="Fittings">${Object.entries(FIXK).filter(([k]) => !FURN.has(k)).map(([k, v]) => `<option value="${k}"${cur2 === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</optgroup><optgroup label="Furniture">${Object.entries(FIXK).filter(([k]) => FURN.has(k)).map(([k, v]) => `<option value="${k}"${cur2 === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</optgroup>`;
+/* the fittings and furniture (fixlib.js): each kind's name, size and group; drawn as another kind where it is one */
+const FIXK = Object.fromEntries(FIXLIB.map((x) => [x.k, x.label]));
+const FURN = new Set(FIXLIB.filter((x) => x.f).map((x) => x.k));
+const FIXSZ = Object.fromEntries(FIXLIB.map((x) => [x.k, x.sz]));
+const DRAWAS = { bed1: "bed", bedq: "bed", bedss: "bed", bedd: "bed", bedk: "bed", sofa2: "sofa", dining2: "dining", dining6: "dining", dining8: "dining", wcwall: "wc", tray: "shower", wd: "wm", dryer: "wm" };
+const fixOpts = (cur2) => FIXGROUPS.map((g) => `<optgroup label="${g}">${FIXLIB.filter((x) => x.g === g).map((x) => `<option value="${x.k}"${cur2 === x.k ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</optgroup>`).join("");
 
 /* small drawings for the pickers: a unit's plan (rooms, balcony / UP / A/C dashed, its fittings), a fitting or a piece of furniture */
 export function unitThumb(u, W = 88, H = 66) {
@@ -1206,7 +1206,7 @@ function fixture0(x, sx, sy, sel, i, k0) {
     case "sink": d = R(0, 0, W, H) + `<rect x="${W * 0.1}" y="${H * 0.15}" width="${W * 0.8}" height="${H * 0.7}" rx="3" fill="none" stroke="${st}" stroke-width="${th}" />` + Ci(W / 2, H / 2, m * 0.07) + Ln(W / 2, 0, W / 2, H * 0.15); break;
     case "hob": d = R(0, 0, W, H) + Ci(W * 0.3, H / 2, m * 0.25) + Ci(W * 0.3, H / 2, m * 0.12) + Ci(W * 0.72, H / 2, m * 0.2) + Ci(W * 0.72, H / 2, m * 0.09); break;
     case "fridge": d = R(0, 0, W, H) + Ln(0, H * 0.12, W, H * 0.12) + `<text x="${W / 2}" y="${H * 0.62}" text-anchor="middle" font-size="${Math.max(5, m * 0.28)}" fill="${st}">REF</text>`; break;
-    case "wm": d = R(0, 0, W, H) + Ci(W / 2, H / 2, m * 0.34) + Ci(W / 2, H / 2, m * 0.2) + `<text x="${W / 2}" y="${H * 0.95}" text-anchor="middle" font-size="${Math.max(4, m * 0.14)}" fill="${st}">W/M</text>`; break;
+    case "wm": d = R(0, 0, W, H) + Ci(W / 2, H / 2, m * 0.34) + Ci(W / 2, H / 2, m * 0.2) + `<text x="${W / 2}" y="${H * 0.95}" text-anchor="middle" font-size="${Math.max(4, m * 0.14)}" fill="${st}">${{ wd: "W/D", dryer: "D" }[x.kind] || "W/M"}</text>` + (x.kind === "wd" ? Ln(0, H * 0.08, W, H * 0.08) : ""); break;
     case "wardrobe": {
       d = `<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="${st}" stroke-width="${sw}" />` + Ln(0, H / 2, W, H / 2, th, "3 2");
       const n2 = Math.max(2, Math.round(W / (0.12 * SC_)));
@@ -1218,12 +1218,65 @@ function fixture0(x, sx, sy, sel, i, k0) {
       const dbl = W > 1.2 * SC_;
       d = R(0, 0, W, H) + (dbl ? R(W * 0.06, H * 0.04, W * 0.4, H * 0.14) + R(W * 0.54, H * 0.04, W * 0.4, H * 0.14) : R(W * 0.12, H * 0.04, W * 0.76, H * 0.14));
       d += Ln(0, H * 0.22, W, H * 0.22) + `<path d="M ${W * 0.55} ${H * 0.22} L ${W} ${H * 0.22} L ${W} ${H * 0.5} Z" fill="#fff" stroke="${st}" stroke-width="${th}" />` + Ln(W * 0.55, H * 0.22, W, H * 0.5);
+      if (x.kind === "bunk") d += Ln(0, 0, W, H, th, "4 3") + Ln(W, 0, 0, H, th, "4 3");
       break;
     }
     case "sofa": d = R(0, 0, W, H) + R(0, 0, W, H * 0.25) + R(0, H * 0.25, W * 0.1, H * 0.75) + R(W * 0.9, H * 0.25, W * 0.1, H * 0.75) + Ln(W / 2, H * 0.25, W / 2, H); break;
+    case "armchair": d = R(0, 0, W, H) + R(0, 0, W, H * 0.25) + R(0, H * 0.25, W * 0.16, H * 0.75) + R(W * 0.84, H * 0.25, W * 0.16, H * 0.75); break;
+    case "sofal": {
+      // an L-shaped sofa: its back along the top and down the right, a seat each way
+      const dp = Math.min(0.9 * SC_, W * 0.45, H * 0.6), bk = dp * 0.25;
+      d = `<path d="M 0 0 H ${W} V ${H} H ${W - dp} V ${dp} H 0 Z" fill="#fff" stroke="${st}" stroke-width="${sw}" />` + `<path d="M 0 ${bk} H ${W - bk} V ${H}" fill="none" stroke="${st}" stroke-width="${th}" />` + R(0, bk, dp * 0.18, dp - bk) + R(W - dp, H - dp * 0.18, dp - bk, dp * 0.18) + Ln((W - dp) / 2, bk, (W - dp) / 2, dp) + Ln(W - dp, dp, W - bk, dp);
+      break;
+    }
+    case "coffee": d = `<rect x="0" y="0" width="${W}" height="${H}" rx="${m * 0.15}" fill="#fff" stroke="${st}" stroke-width="${sw}" />` + `<rect x="${W * 0.08}" y="${H * 0.15}" width="${W * 0.84}" height="${H * 0.7}" rx="${m * 0.1}" fill="none" stroke="${st}" stroke-width="${th}" />`; break;
+    case "side": d = `<circle cx="${W / 2}" cy="${H / 2}" r="${m / 2}" fill="#fff" stroke="${st}" stroke-width="${sw}" />` + Ci(W / 2, H / 2, m * 0.3); break;
+    case "bedside": d = R(0, 0, W, H) + Ci(W / 2, H / 2, m * 0.28) + Ln(W / 2 - m * 0.2, H / 2, W / 2 + m * 0.2, H / 2) + Ln(W / 2, H / 2 - m * 0.2, W / 2, H / 2 + m * 0.2); break;
+    case "books": { d = R(0, 0, W, H); const n2 = Math.max(2, Math.round(W / (0.3 * SC_))); for (let k = 1; k < n2; k++) d += Ln(W * k / n2, 0, W * k / n2, H); d += Ln(0, H * 0.85, W, H * 0.85, th, "3 2"); break; }
+    case "console": d = R(0, 0, W, H) + Ln(W * 0.05, H * 0.5, W * 0.95, H * 0.5, th, "3 2"); break;
+    case "rug": d = `<rect x="0" y="0" width="${W}" height="${H}" rx="${m * 0.04}" fill="none" stroke="${st}" stroke-width="${th}" stroke-dasharray="5 3" />` + `<rect x="${W * 0.06}" y="${H * 0.08}" width="${W * 0.88}" height="${H * 0.84}" fill="none" stroke="${st}" stroke-width="${th * 0.7}" stroke-dasharray="2 3" />`; break;
+    case "plant": { d = `<circle cx="${W / 2}" cy="${H / 2}" r="${m * 0.22}" fill="#fff" stroke="${st}" stroke-width="${sw}" />`; for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2; d += `<ellipse cx="${W / 2 + Math.cos(a) * m * 0.3}" cy="${H / 2 + Math.sin(a) * m * 0.3}" rx="${m * 0.2}" ry="${m * 0.09}" transform="rotate(${a * 180 / Math.PI} ${W / 2 + Math.cos(a) * m * 0.3} ${H / 2 + Math.sin(a) * m * 0.3})" fill="none" stroke="${st}" stroke-width="${th}" />`; } break; }
+    case "dinr4": {
+      // a round table, a chair at each quarter
+      const r0 = Math.min(W, H) * 0.32, cw = Math.min(0.42 * SC_, m * 0.38), ch = cw * 0.9;
+      for (const [cx2, cy2, q] of [[W / 2, H / 2 - r0, 0], [W / 2, H / 2 + r0, 0], [W / 2 - r0, H / 2, 1], [W / 2 + r0, H / 2, 1]]) d += q ? R(cx2 - ch / 2 - (cx2 < W / 2 ? ch * 0.4 : -ch * 0.4), cy2 - cw / 2, ch, cw) : R(cx2 - cw / 2, cy2 - ch / 2 - (cy2 < H / 2 ? ch * 0.4 : -ch * 0.4), cw, ch);
+      d += `<circle cx="${W / 2}" cy="${H / 2}" r="${r0}" fill="#fff" stroke="${st}" stroke-width="${sw}" />`;
+      break;
+    }
+    case "island": { d = R(0, 0, W, H * 0.7); const n2 = Math.max(2, Math.round(W / (0.5 * SC_))); for (let k = 0; k < n2; k++) d += `<circle cx="${W * (k + 0.5) / n2}" cy="${H * 0.86}" r="${Math.min(H * 0.13, 0.18 * SC_)}" fill="#fff" stroke="${st}" stroke-width="${sw}" />`; break; }
+    case "baltable": d = R(0, H * 0.15, W * 0.28, H * 0.7) + R(W * 0.72, H * 0.15, W * 0.28, H * 0.7) + `<circle cx="${W / 2}" cy="${H / 2}" r="${Math.min(W * 0.2, H * 0.42)}" fill="#fff" stroke="${st}" stroke-width="${sw}" />`; break;
+    case "acu": { d = R(0, 0, W, H) + Ci(W * 0.35, H / 2, m * 0.4); for (let k = 1; k < 4; k++) d += Ln(W * (0.62 + k * 0.08), H * 0.15, W * (0.62 + k * 0.08), H * 0.85); break; }
+    case "deskc": {
+      // a corner desk: its two tops along the top and the left, a chair in the corner
+      const dp = Math.min(0.6 * SC_, W * 0.45, H * 0.45);
+      d = `<path d="M 0 0 H ${W} V ${dp} H ${dp} V ${H} H 0 Z" fill="#fff" stroke="${st}" stroke-width="${sw}" />` + `<rect x="${dp + dp * 0.2}" y="${dp + dp * 0.2}" width="${dp * 0.75}" height="${dp * 0.75}" rx="4" fill="#fff" stroke="${st}" stroke-width="${th}" />`;
+      break;
+    }
+    case "dresser": d = R(0, 0, W, H) + Ln(W * 0.1, H * 0.1, W * 0.9, H * 0.1, th * 1.4) + `<circle cx="${W / 2}" cy="${H * 1.05}" r="${Math.min(H * 0.35, 0.2 * SC_)}" fill="#fff" stroke="${st}" stroke-width="${th}" />`; break;
+    case "wardrobes": {
+      // a sliding wardrobe: two leaves overlapping in the middle, the rail behind
+      d = `<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="${st}" stroke-width="${sw}" />` + Ln(0, H * 0.72, W * 0.55, H * 0.72, th * 1.6) + Ln(W * 0.45, H * 0.84, W, H * 0.84, th * 1.6) + Ln(0, H * 0.35, W, H * 0.35, th, "3 2");
+      const n2 = Math.max(2, Math.round(W / (0.12 * SC_))); for (let k = 1; k < n2; k++) d += Ln(W * k / n2, H * 0.15, W * k / n2, H * 0.55, 0.35);
+      break;
+    }
+    case "vanity2": d = R(0, 0, W, H) + [0.27, 0.73].map((q) => `<ellipse cx="${W * q}" cy="${H * 0.55}" rx="${W * 0.16}" ry="${H * 0.3}" fill="none" stroke="${st}" stroke-width="${th}" />` + Ci(W * q, H * 0.14, m * 0.06)).join(""); break;
+    case "towel": d = R(0, 0, W, H) + Ln(W * 0.05, H / 2, W * 0.95, H / 2, th * 1.5); break;
+    case "counterl": {
+      // an L-shaped counter: its long run along the top with the sink, the return down the left with the hob
+      const dp = Math.min(0.6 * SC_, W * 0.45, H * 0.45);
+      d = `<path d="M 0 0 H ${W} V ${dp} H ${dp} V ${H} H 0 Z" fill="#fff" stroke="${st}" stroke-width="${sw}" />` + `<path d="M ${W} ${dp * 0.9} H ${dp * 0.9} V ${H}" fill="none" stroke="${st}" stroke-width="${th}" stroke-dasharray="4 2" />`;
+      const sw2 = Math.min((W - dp) * 0.5, 0.55 * SC_), sx2 = dp + (W - dp - sw2) * 0.55;
+      d += `<rect x="${sx2}" y="${dp * 0.15}" width="${sw2}" height="${dp * 0.7}" rx="3" fill="#fff" stroke="${st}" stroke-width="${th}" />` + Ci(sx2 + sw2 / 2, dp / 2, dp * 0.08);
+      const r1 = dp * 0.17, hy = dp + (H - dp) * 0.5; d += Ci(dp / 2, hy - r1 * 1.15, r1) + Ci(dp / 2, hy + r1 * 1.15, r1 * 0.8);
+      break;
+    }
+    case "hood": d = `<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="${st}" stroke-width="${th}" stroke-dasharray="4 3" />` + Ln(0, 0, W, H, th, "4 3") + Ln(W, 0, 0, H, th, "4 3"); break;
+    case "fridge2": d = R(0, 0, W, H) + Ln(0, H * 0.12, W, H * 0.12) + Ln(W / 2, H * 0.12, W / 2, H) + `<text x="${W / 2}" y="${H * 0.62}" text-anchor="middle" font-size="${Math.max(5, m * 0.24)}" fill="${st}">REF</text>`; break;
+    case "oven": d = R(0, 0, W, H) + `<rect x="${W * 0.12}" y="${H * 0.2}" width="${W * 0.76}" height="${H * 0.6}" fill="none" stroke="${st}" stroke-width="${th}" />` + `<text x="${W / 2}" y="${H * 0.6}" text-anchor="middle" font-size="${Math.max(5, m * 0.24)}" fill="${st}">OV</text>`; break;
+    case "dw": d = R(0, 0, W, H) + Ln(0, H * 0.15, W, H * 0.15) + `<text x="${W / 2}" y="${H * 0.65}" text-anchor="middle" font-size="${Math.max(5, m * 0.24)}" fill="${st}">DW</text>`; break;
     case "dining": {
       // the chairs evenly along each long side, each in the middle of its share: 2 a side (dining for 4), 3 (for 6)
-      const n = x.kind === "dining6" ? 3 : 2, slot = W / n, cw = Math.min(slot * 0.85, 0.45 * SC_), ch = Math.min(H * 0.32, 0.42 * SC_);
+      const n = { dining2: 1, dining6: 3, dining8: 4 }[x.kind] || 2, slot = W / n, cw = Math.min(slot * 0.85, 0.45 * SC_), ch = Math.min(H * 0.32, 0.42 * SC_);
       for (let k = 0; k < n; k++) { const cx0 = slot * (k + 0.5) - cw / 2; d += R(cx0, -ch * 0.75, cw, ch) + R(cx0, H - ch * 0.25, cw, ch); }
       d += R(0, 0, W, H);
       break;

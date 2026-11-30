@@ -6,6 +6,13 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-12", date: "30 Nov 2026",
+    items: [
+      "**More furniture** on 3 · Units: the **+ Fitting / furniture** picker grouped by room - Bathroom, Kitchen, Laundry, Bedroom, Living, Dining, Study, Entrance and Outdoor - with 53 kinds, each drawn on the plan and in its tile: super single, double, queen and king beds, a bunk bed, bedside table, dressing table and sliding wardrobe; armchair, L-shaped sofa, coffee and side tables, bookshelf, console, rug and plant; dining for 2 and 8, a round table for 4, an island with stools; a corner desk; an L-shaped counter, double-door fridge, oven tower, dishwasher and cooker hood; a double vanity, shower tray, wall-hung WC and towel rail; a washer-dryer stack and dryer; a balcony table and an A/C condenser.",
+      "Each has its usual size (drag its edges to change it, Space or R to turn it) and its height in the 3D view (the hood above the counter). The layout checks count a shower tray as the shower, a wall-hung WC as the WC, an L-shaped counter by its whole run; a rug under the furniture or a hood over the counter is not a clash.",
+    ],
+  },
+  {
     version: "2027-04-11", date: "30 Nov 2026",
     items: [
       "**Reference plans** on 3 · Units: the office's unit plans (Unit_Plans DWG) as templates - a studio of 254 ft², a 1-bedroom of 295 ft², 2-bedrooms of 399, 416 and 457 ft² and 3-bedrooms of 543, 587 and 620 ft² - under *Reference plans (office DWG)* in **+ From a template**. Each is traced to the wall centrelines and within 1% of the drawing's saleable-area outline, its fittings and furniture as drawn.",

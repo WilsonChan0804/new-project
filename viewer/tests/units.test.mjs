@@ -344,5 +344,18 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   u = base(); u.zones = [{ kind: "OKIT", x: 0, y: 0, w: 1.6, h: 1 }];
   ok(/no counter of 1.2 m/.test(msgs(u)), "an open kitchen with no counter: flagged");
 }
+
+// the furniture library: every kind sized and grouped; a shower tray counts as the shower, a wall-hung WC as the WC
+{
+  const { FIXLIB, FIXGROUPS, baseKind } = await import("../fixlib.js");
+  ok(FIXLIB.length >= 50 && FIXLIB.every((x) => FIXGROUPS.includes(x.g) && x.sz[0] > 0 && x.sz[1] > 0 && x.h3 > 0 && x.label), `${FIXLIB.length} kinds, each sized, in a group, with a 3D height`);
+  ok(new Set(FIXLIB.map((x) => x.k)).size === FIXLIB.length, "no kind twice");
+  ok(baseKind("tray") === "shower" && baseKind("wcwall") === "wc" && baseKind("vanity2") === "basin" && baseKind("sofa") === "sofa", "the families");
+  const T = JSON.parse(JSON.stringify(TEMPLATES["REF-S1"]));
+  for (const f of T.fixtures) { if (f.kind === "shower") f.kind = "tray"; if (f.kind === "wc") f.kind = "wcwall"; }
+  ok(U.layoutChecks(T).length === 0, "the studio with a shower tray and a wall-hung WC: its bathroom still complete");
+  T.fixtures.push({ kind: "rug", x: 0.5, y: 0.5, w: 1.6, h: 1.2, rot: 0 }, { kind: "hood", x: 0.3, y: 2.75, w: 0.9, h: 0.5, rot: 180 });
+  ok(U.layoutChecks(T).length === 0, "a rug under the bed and a hood over the counter: not clashes");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

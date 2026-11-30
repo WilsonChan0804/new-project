@@ -20,6 +20,7 @@
  *     complying with the Code of Practice for external maintenance - not
  *     counted, outside the cap (APP-151 item 28); otherwise item 29, under it.
  */
+import { baseKind, FIXBY } from "./fixlib.js";
 export const M2_FT2 = 10.7639;
 export const KINDS = {
   LD: { label: "Living / dining", zh: "客/飯廳", ab: "LIV./DIN.", min: 2.2, hab: true },
@@ -1035,11 +1036,11 @@ function turn(a, b) { const d1 = [-a.ny, a.nx], d2 = [-b.ny, b.nx]; return Math.
    -> [{k: "door" | "access" | "bath" | "kitchen" | "fit", msg, ref: {t: "door" | "fix" | "room", i | id}}] */
 const inPolyP = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
 const FXNAME = { wc: "WC", wm: "washing machine", tv: "TV unit", shoe: "shoe cabinet", dining: "dining table", dining6: "dining table", sofa2: "sofa", bed1: "bed", bedq: "bed" };
-export const fixName = (f) => FXNAME[f.kind] || String(f.kind || "fitting");
+export const fixName = (f) => FXNAME[f.kind] || (FIXBY[f.kind] ? FIXBY[f.kind].label.replace(/\s*\(.*\)$/, "").replace(/,? [\d.]+( × [\d.]+| deep)$/, "").toLowerCase().replace(/^wc/, "WC").replace(/\btv\b/, "TV").replace(/^l-/, "L-").replace(/a\/c/, "A/C") : String(f.kind || "fitting"));
 /* where a fitting's front is (the side away from the wall it stands on), from its turn */
 const frontOf = (f) => ({ 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] })[((n(f.rot) % 360) + 360) % 360] || [0, 1];
 export function layoutChecks(u) {
-  const out = [], rooms = u.rooms || [], fx = u.fixtures || [], doors = u.doors || [];
+  const out = [], rooms = u.rooms || [], fx = (u.fixtures || []).map((f) => Object.assign({}, f, { fam: baseKind(f.kind) })), doors = u.doors || [];
   if (!rooms.length) return out;
   const E = edges(u), RP = rooms.map((r) => ({ r, P: ptsOf(r) }));
   const roomAtP = (x, y) => { const q = RP.find((o) => inPolyP(o.P, x, y)); return q ? q.r : null; };
@@ -1126,15 +1127,15 @@ export function layoutChecks(u) {
   // the bathroom: a WC, a basin and a shower or bath, room in front of the WC (600) and the basin (550)
   const baths = [...new Set(rooms.filter((r) => r.kind === "BATH" || r.kind === "ENS").map(spaceOf))];
   for (const sp of baths) {
-    const r0 = rooms.find((r) => spaceOf(r) === sp), here = fx.map((f, i) => [f, i]).filter(([f]) => spaceAt(f) === sp), has = (k) => here.some(([f]) => k.includes(f.kind));
+    const r0 = rooms.find((r) => spaceOf(r) === sp), here = fx.map((f, i) => [f, i]).filter(([f]) => spaceAt(f) === sp), has = (k) => here.some(([f]) => k.includes(f.fam));
     const miss = [["WC", ["wc"]], ["basin", ["basin"]], ["shower or bath", ["shower", "bath"]]].filter(([, k]) => !has(k)).map(([l]) => l);
     if (miss.length) out.push({ k: "bath", msg: `${lab(r0)}: no ${miss.join(", no ")}`, ref: { t: "room", id: r0.id } });
     for (const [f, i] of here) {
-      const dep = f.kind === "wc" ? 0.6 : f.kind === "basin" ? 0.55 : 0; if (!dep) continue;
+      const dep = f.fam === "wc" ? 0.6 : f.fam === "basin" ? 0.55 : 0; if (!dep) continue;
       const [fxd, fyd] = frontOf(f), x = n(f.x), y = n(f.y), w = n(f.w), h = n(f.h);
       const Z = fxd ? [fxd > 0 ? x + w : x - dep, y, dep, h] : [x, fyd > 0 ? y + h : y - dep, w, dep];
       const P = samp(...Z, 6), inside = P.filter((p) => inSpace(sp, p[0], p[1]) && !inWall(p[0], p[1])).length / P.length;
-      const other = fx.find((g, gi) => gi !== i && !["wc", "basin"].includes(g.kind) && Math.max(0, Math.min(Z[0] + Z[2], n(g.x) + n(g.w)) - Math.max(Z[0], n(g.x))) * Math.max(0, Math.min(Z[1] + Z[3], n(g.y) + n(g.h)) - Math.max(Z[1], n(g.y))) > 0.03);
+      const other = fx.find((g, gi) => gi !== i && !["wc", "basin", "towel", "rug"].includes(g.fam) && Math.max(0, Math.min(Z[0] + Z[2], n(g.x) + n(g.w)) - Math.max(Z[0], n(g.x))) * Math.max(0, Math.min(Z[1] + Z[3], n(g.y) + n(g.h)) - Math.max(Z[1], n(g.y))) > 0.03);
       if (inside < 0.85) out.push({ k: "bath", msg: `${lab(r0)}: no room in front of the ${fixName(f)} (${dep * 1000} mm)`, ref: { t: "fix", i } });
       else if (other) out.push({ k: "bath", msg: `${lab(r0)}: the ${fixName(other)} is in the ${fixName(f)}'s clear space (${dep * 1000} mm)`, ref: { t: "fix", i } });
     }
@@ -1143,11 +1144,12 @@ export function layoutChecks(u) {
   const kits = [...rooms.filter((r) => r.kind === "KIT" || r.kind === "OKIT").map((r) => ({ P: ptsOf(r), name: lab(r), ref: { t: "room", id: r.id } })),
     ...(u.zones || []).filter((z) => z.kind === "OKIT" || z.kind === "KIT").map((z) => ({ P: ptsOf({ x: n(z.x) - 0.05, y: n(z.y) - 0.05, w: n(z.w) + 0.1, h: n(z.h) + 0.1 }), name: (KINDS[z.kind] || {}).label, ref: null }))];
   for (const K of kits) {
-    const here = fx.filter((f) => inPolyP(K.P, n(f.x) + n(f.w) / 2, n(f.y) + n(f.h) / 2)), run = here.filter((f) => f.kind === "counter").reduce((s, f) => s + Math.max(n(f.w), n(f.h)), 0);
-    if (run < 1.2 - 1e-9 && !(here.some((f) => f.kind === "sink") && here.some((f) => f.kind === "hob"))) out.push({ k: "kitchen", msg: `${K.name}: no counter of 1.2 m with a sink and hob (${run ? run.toFixed(2) + " m" : "none"})`, ref: K.ref });
+    const here = fx.filter((f) => inPolyP(K.P, n(f.x) + n(f.w) / 2, n(f.y) + n(f.h) / 2)), run = here.filter((f) => f.fam === "counter").reduce((s, f) => s + (f.kind === "counterl" ? n(f.w) + n(f.h) - 0.6 : Math.max(n(f.w), n(f.h))), 0);
+    if (run < 1.2 - 1e-9 && !(here.some((f) => f.fam === "sink") && here.some((f) => f.fam === "hob"))) out.push({ k: "kitchen", msg: `${K.name}: no counter of 1.2 m with a sink and hob (${run ? run.toFixed(2) + " m" : "none"})`, ref: K.ref });
   }
   // the fittings: two in one place, one across a wall or out of the flat
-  const onTop = (a, b) => (a.kind === "counter" && ["sink", "hob", "counter"].includes(b.kind)) || (b.kind === "counter" && ["sink", "hob"].includes(a.kind));
+  // a sink or hob on a counter, a hood above it, a rug under the furniture: not a clash
+  const onTop = (a, b) => [a, b].some((q) => q.kind === "hood" || q.kind === "rug" || q.kind === "towel") || (a.fam === "counter" && ["sink", "hob", "counter", "dw"].includes(b.fam)) || (b.fam === "counter" && ["sink", "hob", "dw"].includes(a.fam));
   for (let i = 0; i < fx.length; i++) for (let j = i + 1; j < fx.length; j++) {
     const a = fx[i], b = fx[j]; if (onTop(a, b)) continue;
     const ov = Math.max(0, Math.min(n(a.x) + n(a.w), n(b.x) + n(b.w)) - Math.max(n(a.x), n(b.x))) * Math.max(0, Math.min(n(a.y) + n(a.h), n(b.y) + n(b.h)) - Math.max(n(a.y), n(b.y)));
