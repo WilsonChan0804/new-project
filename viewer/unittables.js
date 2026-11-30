@@ -4,6 +4,7 @@
  * right, y down the page); `facade` is the window side, `partySides` the
  * sides on other units. Adjust them to the project. */
 import { scaleTo, fromRows, genWindows, genFixtures, zoneKitchens } from "./unitcore.js";
+import { REFS } from "./unitrefs.js";
 
 const base = { wall: 0.1, party: 0.15, part: 0.075 };
 const R = (id, kind, name, x, y, w, h) => ({ id, kind, name, x, y, w, h });
@@ -105,5 +106,8 @@ STUDIO.src = "a compact studio";
 
 const finish = (t) => { t.windows = genWindows(t); t.fixtures = genFixtures(t); zoneKitchens(t); return t; };
 const scaled = (t) => (t.ft2 ? scaleTo(t, t.ft2) : JSON.parse(JSON.stringify(t)));
+/* the reference plans as drawn (their fittings written out, not scaled) */
+const asRef = (t) => { const c = JSON.parse(JSON.stringify(t)); if (!Array.isArray(c.windows)) c.windows = genWindows(c); return c; };
 export const TEMPLATES = Object.assign({ studio: finish(STUDIO) },
-  Object.fromEntries(Object.entries(RAW).map(([k, t]) => [k, finish(scaled(t))])));
+  Object.fromEntries(Object.entries(RAW).map(([k, t]) => [k, finish(scaled(t))])),
+  Object.fromEntries(Object.entries(REFS).map(([k, t]) => [k, asRef(t)])));

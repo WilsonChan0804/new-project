@@ -200,7 +200,7 @@ function render() {
       : `<div class="un-ptip">Clear sizes inside the walls · drag a wall on the plan to resize, or click its dimension and type</div>${rooms}${can ? `<button type="button" class="un-add" data-radd>+ Room</button>` : ""}`;
     body = `
       <section class="st-card un-ucard">
-        <div class="un-uhead"><div class="un-uname"><input class="ms-name" data-uf="name" value="${esc(u.name || "")}"${dis} aria-label="Unit name"><small class="muted">${u.src ? esc(u.src) + " · " : ""}${fL(f.W)} × ${fL(f.D)} ${uL()}</small></div>${can ? `<button type="button" class="un-more" data-umore title="More: save as new, SVG, reset, remove …" aria-label="More actions">⋯</button>` : ""}</div>
+        <div class="un-uhead"><div class="un-uname"><input class="ms-name" data-uf="name" value="${esc(u.name || "")}"${dis} aria-label="Unit name"><small class="muted">${u.src ? esc(u.src) + " · " : ""}${fL(f.W)} × ${fL(f.D)} ${uL()}</small>${(u.fixes || []).length ? `<details class="un-fixes"><summary>Corrected from the reference: ${u.fixes.length}</summary><ul>${u.fixes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</div>${can ? `<button type="button" class="un-more" data-umore title="More: save as new, SVG, reset, remove …" aria-label="More actions">⋯</button>` : ""}</div>
         ${can ? `<div class="un-chips"><button type="button" data-udup>Duplicate</button><button type="button" data-umir title="A handed copy: the same layout flipped left to right">⇋ Mirror</button><button type="button" data-usave title="${u.libId ? "Update the entry it came from" : "Add it to the office library"}">${u.libId ? "Update in the office library" : "Save to the office library"}</button>${u.tplOf && TEMPLATES[u.tplOf] ? `<button type="button" data-utpl title="Make this unit the template for everyone in the office">Save as the template</button>` : ""}</div>
         <div hidden>${can ? `<span class="ms-undo"><button type="button" class="ghost st-ib" data-uundo="-1"${HI > 0 ? "" : " disabled"}>↶ Undo</button><button type="button" class="ghost st-ib" data-uundo="1"${HI < HIST.length - 1 ? "" : " disabled"}>↷</button>${unsaved(u) ? `<button type="button" class="ghost st-ib" data-ureset title="Back to the unit as it was made or last saved to the library">⟲ Reset</button>` : ""}</span>` : ""}<button type="button" data-usavenew>Save as new</button><button type="button" data-usvg>SVG</button><button type="button" data-udel>Remove</button>${unsaved(u) ? `<button type="button" data-ureset>Reset</button>` : ""}${u.tplOf && tplOverride(u.tplOf) ? `<button type="button" data-utplreset>Template as built in</button>` : ""}</div>` : ""}
         <div class="un-ptabs" role="tablist" aria-label="Unit parts">${[["rooms", "Rooms", u.rooms.length], ["doors", "Doors", (u.doors || []).length], ["outdoor", "Outdoor", (u.extras || []).length], ["walls", "Walls", null]].map(([k, l, n]) => `<button type="button" role="tab" data-ptab="${k}"${PT_ === k ? ' class="on" aria-selected="true"' : ""}>${l}${n != null ? ` <small>${n}</small>` : ""}</button>`).join("")}</div>
@@ -214,7 +214,7 @@ function render() {
     <section class="st-card un-lib">
       <div class="st-head"><b>Units in this project</b><span class="muted" id="un-saved">${can ? "Saved with the project" : "View only"}</span></div>
       <div class="un-tabs">${tiles || `<p class="st-need">No units yet: start from a template or the office library.</p>`}</div>
-      ${can ? `<div class="un-adds"><label class="un-addsel"><select data-unew data-pick="tpl"><option value="">+ From a template</option>${Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}">${esc(t.name)}${tplOverride(k) ? " · edited by the office" : t.src ? " · " + esc(t.src.replace(/^after /, "")) : ""}</option>`).join("")}</select></label><label class="un-addsel"><select data-ulib data-pick="ulib"><option value="">+ Office library</option>${libOpt}</select></label></div>` : ""}
+      ${can ? `<div class="un-adds"><label class="un-addsel"><select data-unew data-pick="tpl"><option value="">+ From a template</option>${tplOpts()}</select></label><label class="un-addsel"><select data-ulib data-pick="ulib"><option value="">+ Office library</option>${libOpt}</select></label></div>` : ""}
     </section>
     ${body}${INPLACE && u ? RIGHTHTML : ""}`;
   const R_ = $("#st-uright"); if (R_) R_.innerHTML = u ? RIGHTHTML : `<section class="st-card"><p class="muted">Pick a unit, or start one from a template.</p></section>`;
@@ -368,6 +368,12 @@ function onTabMenu(ev, at) {
 }
 /* a template as the office has it: the office's own edit of it (saved from a unit: "Save as the template") or the one
    built in */
+/* the template picker: the typical plans, then the office's reference plans in their own group */
+function tplOpts() {
+  const o = ([k, t]) => `<option value="${k}">${esc(t.name)}${tplOverride(k) ? " · edited by the office" : t.src && !t.ref ? " · " + esc(t.src.replace(/^after /, "")) : ""}</option>`;
+  const E = Object.entries(TEMPLATES), refs = E.filter(([, t]) => t.ref);
+  return `<optgroup label="Typical plans">${E.filter(([, t]) => !t.ref).map(o).join("")}</optgroup>` + (refs.length ? `<optgroup label="Reference plans (office DWG)">${refs.map(o).join("")}</optgroup>` : "");
+}
 function tplOverride(k) { return (LIB.units || []).filter((x) => x.unit && x.unit.tplFor === k).slice(-1)[0] || null; }
 function tplUnit(k) { const o = tplOverride(k); if (o) return Object.assign(JSON.parse(JSON.stringify(o.unit.rows && !(o.unit.rooms || []).length ? U.fromRows(o.unit) : o.unit)), { name: TEMPLATES[k] ? TEMPLATES[k].name : o.unit.name }); const t = TEMPLATES[k]; return t && (t.rooms ? t : U.fromRows(t)); }
 /* the lines a zone or a fitting snaps to: the walls' centre lines and both their faces -> {xs, ys} */

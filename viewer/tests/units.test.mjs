@@ -306,5 +306,19 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   const winOnly = Object.assign({}, cwU, { windows: [{ room: "a", side: "s", at: 1, w: 1.5 }] });
   ok(near(U.figures(winOnly).cwEx, f0.cwEx, 1e-9), "a window on the curtain wall stays exempt");
 }
+
+// the reference plans from the office's DWG: each within 1% of its saleable-area outline, its corrections listed
+{
+  const SFA = { "REF-S1": 20.137, "REF-1A": 23.949, "REF-2A": 33.603, "REF-2B": 35.174, "REF-2C": 38.939, "REF-3A": 46.927, "REF-3B": 51.004, "REF-3C": 54.117 };
+  for (const [k, a] of Object.entries(SFA)) {
+    const t = TEMPLATES[k]; ok(!!t && t.ref, `${k}: a reference template`);
+    if (!t) continue;
+    const f = U.figures(JSON.parse(JSON.stringify(t))), encl = f.saleable - f.bal - f.up;
+    ok(Math.abs(encl / a - 1) <= 0.01, `${k}: ${encl.toFixed(3)} m² inside against the drawing's ${a} m²`);
+    ok(Array.isArray(t.fixes) && t.fixes.length > 0 && t.fixtures.length >= 8, `${k}: its corrections listed, its fittings written out`);
+    ok(!f.warn.some((w) => /no window|is under|no exemption/.test(w)), `${k}: no window, size or exemption warnings ` + f.warn.join("; "));
+    ok(t.doors.every((d) => t.rooms.some((r) => r.id === d.room)) && t.doors.filter((d) => d.entry).length === 1, `${k}: its doors on its rooms, one entrance`);
+  }
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

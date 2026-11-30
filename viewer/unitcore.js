@@ -336,7 +336,7 @@ export function figures(u0) {
     const parts = rooms.filter((q) => spaceOf(q) === r.id);
     const mw = isPoly(r) ? minWidth(ptsOf(r)) : Math.min(n(r.w), n(r.h));
     if (k && parts.length < 2 && mw < k.min - 1e-9) warn.push(`${r.name || k.label}: ${mw.toFixed(2)} m is under ${k.min} m`);
-    const hasWin = Array.isArray(u.windows) ? u.windows.some((w) => parts.some((q) => q.id === w.room)) : E.some((e) => e.kind === "ext" && e.a === r.id && e.face === (u.facade || "s")) || (u.extras || []).some((x) => touches(r, x));
+    const hasWin = E.some((e) => e.kind === "ext" && parts.some((q) => q.id === e.a) && ((u.walls || {})[e.key] || {}).f === "cw") || (Array.isArray(u.windows) ? u.windows.some((w) => parts.some((q) => q.id === w.room)) : E.some((e) => e.kind === "ext" && e.a === r.id && e.face === (u.facade || "s")) || (u.extras || []).some((x) => touches(r, x)));
     if (k && k.hab && !hasWin)
       warn.push(`${r.name || k.label}: no window on the façade`);
   }
