@@ -99,7 +99,7 @@ def score_ticker(ticker, as_of=None, min_dollar_volume=DEFAULT_MIN_DOLLAR_VOLUME
                  min_price=DEFAULT_MIN_PRICE):
     """Score one name. Returns (row, status, note).
 
-    status is 'ok', 'illiquid', or 'no_data' — a screen over thousands of names
+    status is 'ok', 'illiquid', 'fund', or 'no_data' — a screen over thousands of names
     hits every kind of missing data, and the run must survive all of it.
     """
     as_of = as_of or date.today()
@@ -131,6 +131,9 @@ def score_ticker(ticker, as_of=None, min_dollar_volume=DEFAULT_MIN_DOLLAR_VOLUME
         profile = edgar.company_profile(ticker)
     except Exception:
         pass
+    if profile.get("is_fund"):
+        return None, "fund", (f"fund/ETF/trust (SIC {profile.get('sic') or '-'}, "
+                              f"{profile.get('entity_type') or 'type unknown'})")
     try:
         facts = edgar.load(ticker)
         fil = filings_mod.analyse(facts, as_of)

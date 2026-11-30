@@ -106,6 +106,26 @@ class StockAnalyzer:
         t = technical(df) if df is not None else technical(_empty())
         mf = money_flow(df) if df is not None else {"status": "unavailable", "money_flow": None, "cmf": None}
         f = fundamentals(overview)
+
+        # Valuation: Alpha Vantage multiples first, SEC filings as the fallback.
+        # Valuation is the critical component (CRITICAL_COMPONENTS), so an
+        # exhausted 25-a-day AV quota used to turn every watchlist name into
+        # NO ACTION. The whole-market screen already values every name from
+        # filings this way; the watchlist now does too when AV is silent.
+        valuation_source = "alpha_vantage" if f.get("valuation") is not None else None
+        if (f.get("valuation") is None and facts_for_sector is not None
+                and df is not None and len(df)):
+            try:
+                from ..backtest.replay import valuation_pit
+                v, v_inputs = valuation_pit(facts_for_sector, as_of,
+                                            float(df.close.iloc[-1]))
+                if v is not None:
+                    f["valuation"] = v
+                    f["valuation_inputs_sec"] = v_inputs
+                    valuation_source = "sec_filings"
+            except Exception as exc:
+                errors["valuation_sec"] = str(exc)[:120]
+
         n = news_mod.analyse(raw_news, ticker)
         # Sector: Alpha Vantage first, SEC SIC classification as the fallback.
         # Without this, an exhausted AV quota silently disabled both the sector
@@ -210,6 +230,7 @@ class StockAnalyzer:
             "sector_source": sector_source,
             "sic_description": profile.get("sic_description"),
             "as_of": datetime.now(timezone.utc).isoformat(),
+            "valuation_source": valuation_source,
             "engine_version": VERSION,
             "price": round(price, 4) if price is not None else None,
             "invalidation_price": invalidation,

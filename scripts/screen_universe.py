@@ -89,7 +89,7 @@ def main():
         done = set()
         print(f"Started run {run_id}\n")
 
-    counts = {"ok": 0, "illiquid": 0, "no_data": 0}
+    counts = {"ok": 0, "illiquid": 0, "fund": 0, "no_data": 0}
     started = time.time()
     pending = [c["ticker"] for c in candidates if c["ticker"] not in done]
     total = len(pending)
@@ -121,7 +121,8 @@ def main():
                 elapsed = max(time.time() - started, 1)
                 left = (total - i) / (i / elapsed) / 60
                 print(f"[{i:>5}/{total}] ... {counts['ok']} scored, "
-                      f"{counts['illiquid']} illiquid, {counts['no_data']} no data, "
+                      f"{counts['illiquid']} illiquid, {counts['fund']} funds, "
+                      f"{counts['no_data']} no data, "
                       f"{i / elapsed * 60:.0f}/min, ~{left:.0f} min remaining")
 
     except KeyboardInterrupt:
@@ -145,6 +146,7 @@ def main():
     print(f"Run {run_id} complete in {(time.time() - started) / 60:.1f} min")
     print(f"  scored     {summary['scored']}")
     print(f"  illiquid   {counts['illiquid']}")
+    print(f"  funds/ETFs {counts['fund']}  (skipped: not companies)")
     print(f"  no data    {counts['no_data']}")
     print(f"\nSector cohorts (this is the number that matters):")
     for sector, n in sorted(cohorts.items(), key=lambda x: -x[1]):

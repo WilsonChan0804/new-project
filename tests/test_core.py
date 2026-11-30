@@ -3837,3 +3837,91 @@ def test_parallel_screen_records_every_ticker(monkeypatch):
         assert p["illiquid"] == 4 and p["scored"] == 36
     finally:
         settings.db_path = saved
+
+
+# ===========================================================================
+# v3.11 — SEC valuation fallback, funds excluded, better sectors
+# ===========================================================================
+
+def test_fund_detection_by_sic_and_name():
+    from app.providers.edgar import looks_like_fund
+    assert looks_like_fund(sic=6221, name="iShares Silver Trust")
+    assert looks_like_fund(sic=6726, name="Nuveen Something")
+    assert looks_like_fund(sic=None, name="SPDR S&P 500 ETF TRUST")
+    assert looks_like_fund(sic="", name="ProShares Trust II")
+    assert looks_like_fund(sic=6798, name="Nuveen Municipal Value Fund")
+    # Operating companies, including awkward names, are kept.
+    for sic, name in ((3571, "Apple Inc."), (6021, "JPMorgan Chase & Co"),
+                      (6022, "Northern Trust Corp"), (7370, "Fundamental Software Inc"),
+                      (6798, "Realty Income Corp"), (6211, "Charles Schwab Corp"),
+                      (None, None)):
+        assert not looks_like_fund(sic=sic, entity_type="other", name=name), name
+
+
+def test_sector_corrections():
+    from app.providers.edgar import SECTOR_OVERRIDES, sector_from_sic
+    assert sector_from_sic(3812) == "INDUSTRIALS"     # Northrop
+    assert sector_from_sic(3825) == "TECHNOLOGY"      # Teradyne
+    assert sector_from_sic(3822) == "INDUSTRIALS"     # Trane
+    assert sector_from_sic(3826) == "HEALTHCARE"      # Thermo Fisher
+    assert sector_from_sic(3841) == "HEALTHCARE"      # surgical instruments
+    assert sector_from_sic(3021) == "CONSUMER CYCLICAL"   # Nike
+    assert sector_from_sic(6324) == "HEALTHCARE"      # UnitedHealth
+    assert sector_from_sic(6311) == "FINANCIALS"      # life insurance unchanged
+    assert SECTOR_OVERRIDES["V"] == SECTOR_OVERRIDES["MA"] == "FINANCIALS"
+
+
+def test_screen_skips_funds(monkeypatch):
+    import pandas as pd
+    from app.providers import edgar, prices
+    from app.screener import runner
+    dates = pd.date_range("2025-01-01", periods=300, freq="B")
+    df = pd.DataFrame({"date": dates, "open": 50.0, "high": 51.0, "low": 49.0,
+                       "close": 50.0, "volume": 1e6})
+    monkeypatch.setattr(prices, "daily", lambda *a, **k: (df, {}))
+    monkeypatch.setattr(edgar, "company_profile", lambda t: {
+        "name": "SPDR S&P 500 ETF TRUST", "sic": None, "is_fund": True,
+        "entity_type": "other"})
+    row, status, note = runner.score_ticker("SPY")
+    assert row is None and status == "fund" and "fund" in note
+
+
+def test_analyzer_values_from_filings_when_alpha_vantage_is_silent(monkeypatch):
+    """An exhausted AV quota turned all ten watchlist names into NO ACTION:
+    valuation is the critical component and only came from Alpha Vantage."""
+    import numpy as np
+    import pandas as pd
+    from app.analysis import analyzer as an
+    from app.backtest import replay
+    from app.providers import edgar, prices
+
+    n = 300
+    dates = pd.date_range("2025-01-01", periods=n, freq="B")
+    close = 100 * np.exp(np.cumsum(np.random.default_rng(3).normal(0, 0.01, n)))
+    df = pd.DataFrame({"date": dates, "open": close, "high": close * 1.01,
+                       "low": close * 0.99, "close": close, "volume": 2e6})
+
+    def quota(*a, **k):
+        raise RuntimeError("Alpha Vantage rate limit")
+
+    def nope(*a, **k):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(prices, "daily", lambda *a, **k: (df, {"source": "test"}))
+    monkeypatch.setattr(edgar, "company_profile", lambda t: {
+        "name": "Test Co", "sic": 3571, "sector": "TECHNOLOGY", "is_fund": False})
+    monkeypatch.setattr(edgar, "load", lambda t: object())
+    monkeypatch.setattr(edgar, "recent_filings", nope)
+    monkeypatch.setattr(an.macro_mod, "regime", nope)
+    monkeypatch.setattr(an.sector_mod, "analyse", lambda *a, **k: {"status": "n/a"})
+    monkeypatch.setattr(replay, "valuation_pit", lambda facts, as_of, price: (
+        62.0, {"pe": 15.0}))
+
+    a = an.StockAnalyzer()
+    monkeypatch.setattr(a.av, "overview", quota)
+    monkeypatch.setattr(a.av, "news", quota)
+    res = a.analyze("TEST", 63)
+
+    assert res["valuation_source"] == "sec_filings"
+    assert res["score_breakdown"]["valuation"] == 62.0
+    assert res["action"] != "NO ACTION" or "valuation" not in (res.get("action_rationale") or "")

@@ -1,6 +1,6 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-VERSION = "3.10.1"
+VERSION = "3.11.0"
 
 
 class Settings(BaseSettings):

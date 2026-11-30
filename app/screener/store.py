@@ -125,6 +125,7 @@ def progress():
         "universe_size": run["universe_size"], "attempted": done,
         "scored": counts.get("ok", 0), "illiquid": counts.get("illiquid", 0),
         "no_data": counts.get("no_data", 0),
+        "funds": counts.get("fund", 0),
     }
 
 

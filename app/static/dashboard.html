@@ -274,7 +274,7 @@ async function loadScreenStatus(){
       <div class="stat"><b>${day(s.as_of_date)}</b><span>最近一次篩選${s.status==='finished'?'':'（未完成）'}</span></div>
       <div class="stat"><b>${(s.attempted||0).toLocaleString()}</b><span>檢查咗嘅美股</span></div>
       <div class="stat"><b>${(s.scored||0).toLocaleString()}</b><span>流動性足夠、有評分</span></div>
-      <div class="stat"><b>${(s.illiquid||0).toLocaleString()}</b><span>成交太少或股價低於 $3，已剔除</span></div>`;
+      <div class="stat"><b>${((s.illiquid||0)+(s.funds||0)).toLocaleString()}</b><span>已剔除：成交太少或股價低於 $3 ${(s.illiquid||0).toLocaleString()} 隻，基金／ETF ${(s.funds||0).toLocaleString()} 隻</span></div>`;
     return true;
   }catch(e){ $('#screen-msg').innerHTML = `<div class="warn err">${esc(e.message)}</div>`; return false; }
 }

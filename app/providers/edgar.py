@@ -95,7 +95,15 @@ def _sec_get(url, timeout=30):
         if wait > 0:
             time.sleep(wait)
         _sec_last[0] = time.monotonic()
-    return requests.get(url, headers=_headers(), timeout=timeout)
+    r = requests.get(url, headers=_headers(), timeout=timeout)
+    # One polite retry on throttling or a server hiccup. A failed profile used
+    # to leave a name with sector "?" for the whole week.
+    if getattr(r, "status_code", 200) in (429, 500, 502, 503, 504):
+        time.sleep(1.5)
+        with _sec_lock:
+            _sec_last[0] = time.monotonic()
+        r = requests.get(url, headers=_headers(), timeout=timeout)
+    return r
 
 
 _cik_map = None
@@ -520,6 +528,7 @@ _SIC_RANGES = [
     ((2830, 2836), "HEALTHCARE"),
     ((2840, 2899), "CONSUMER DEFENSIVE"),
     ((2900, 2999), "ENERGY"),
+    ((3021, 3021), "CONSUMER CYCLICAL"),     # footwear (Nike)
     ((3000, 3299), "INDUSTRIALS"),
     ((3300, 3399), "MATERIALS"),
     ((3400, 3569), "INDUSTRIALS"),
@@ -529,7 +538,14 @@ _SIC_RANGES = [
     ((3630, 3669), "TECHNOLOGY"),
     ((3670, 3699), "TECHNOLOGY"),
     ((3700, 3799), "CONSUMER CYCLICAL"),
-    ((3800, 3851), "HEALTHCARE"),
+    # 38xx was one HEALTHCARE block, which put Northrop (3812), Teradyne (3825)
+    # and Trane (3822) in healthcare. Only lab and medical instruments belong.
+    ((3812, 3812), "INDUSTRIALS"),           # search, detection, navigation
+    ((3822, 3822), "INDUSTRIALS"),           # environmental controls
+    ((3826, 3826), "HEALTHCARE"),            # lab analytical instruments
+    ((3820, 3829), "TECHNOLOGY"),            # measuring and test instruments
+    ((3840, 3851), "HEALTHCARE"),            # medical, surgical, dental, optical
+    ((3800, 3839), "INDUSTRIALS"),
     ((3860, 3999), "INDUSTRIALS"),
     ((4000, 4499), "INDUSTRIALS"),
     ((4500, 4599), "INDUSTRIALS"),
@@ -547,6 +563,7 @@ _SIC_RANGES = [
     ((5913, 5999), "CONSUMER CYCLICAL"),
     ((6000, 6199), "FINANCIALS"),
     ((6200, 6299), "FINANCIALS"),
+    ((6324, 6324), "HEALTHCARE"),            # health plans (UnitedHealth)
     ((6300, 6411), "FINANCIALS"),
     ((6500, 6599), "REAL ESTATE"),
     ((6798, 6798), "REAL ESTATE"),
@@ -561,6 +578,50 @@ _SIC_RANGES = [
     ((8200, 8299), "CONSUMER DEFENSIVE"),
     ((8700, 8799), "INDUSTRIALS"),
 ]
+
+
+# SIC cannot tell a payment network (7389, "business services") from a
+# staffing agency. A few large, unambiguous names are pinned to the sector a
+# reader would expect. Kept short on purpose: this is a correction list, not a
+# second classification system.
+SECTOR_OVERRIDES = {
+    "V": "FINANCIALS", "MA": "FINANCIALS", "PYPL": "FINANCIALS",
+    "FI": "FINANCIALS", "FIS": "FINANCIALS", "GPN": "FINANCIALS",
+    "XYZ": "FINANCIALS", "CPAY": "FINANCIALS",
+    "GOOGL": "COMMUNICATION SERVICES", "GOOG": "COMMUNICATION SERVICES",
+    "META": "COMMUNICATION SERVICES",
+    "AMZN": "CONSUMER CYCLICAL",
+}
+
+# Funds, ETFs and trusts are not companies: a P/E on SPY or a cash-flow score
+# on a silver trust is noise, and they dilute the forward test.
+#   6221 commodity contracts dealers  (SLV, GLD, UVXY, VXX, crypto trusts)
+#   6722 open-end management investment offices (mutual funds, many ETFs)
+#   6726 unit investment trusts and closed-end funds
+FUND_SICS = {6221, 6722, 6726}
+# Whole words only, so "Fundamental Inc" or "Petfund" are not caught.
+_FUND_WORDS = {"ETF", "ETFS", "ETN", "ETNS", "FUND", "FUNDS", "PROSHARES",
+               "ISHARES", "SPDR", "DIREXION"}
+_FUND_PHRASES = ("INVESCO DB", "VOLATILITY SHARES", "GRAYSCALE", "INCOME TRUST",
+                 "MUNICIPAL", "BOND TRUST")
+
+
+def looks_like_fund(sic=None, entity_type=None, name=None) -> bool:
+    """True for ETFs, ETNs, commodity trusts and closed-end funds.
+
+    Decided on SIC code and registrant name. ``entity_type`` is recorded for
+    inspection but deliberately not used: its vocabulary has not been checked
+    against real filers, and wrongly dropping an operating company is worse
+    than keeping the odd fund.
+    """
+    try:
+        if int(sic) in FUND_SICS:
+            return True
+    except (TypeError, ValueError):
+        pass
+    up = (name or "").upper()
+    words = set(up.replace(",", " ").replace(".", " ").replace("-", " ").split())
+    return bool(words & _FUND_WORDS) or any(p in up for p in _FUND_PHRASES)
 
 
 def sector_from_sic(sic) -> str | None:
@@ -594,7 +655,8 @@ def company_profile(ticker: str):
         r.raise_for_status()
         payload = r.json()
         data = {k: payload.get(k) for k in
-                ("name", "sic", "sicDescription", "tickers", "exchanges", "cik")}
+                ("name", "sic", "sicDescription", "tickers", "exchanges", "cik",
+                 "entityType")}
         cache.put(key, data)
 
     sic = data.get("sic")
@@ -602,7 +664,9 @@ def company_profile(ticker: str):
         "name": data.get("name"),
         "sic": sic,
         "sic_description": data.get("sicDescription"),
-        "sector": sector_from_sic(sic),
+        "sector": SECTOR_OVERRIDES.get(ticker.upper()) or sector_from_sic(sic),
+        "entity_type": data.get("entityType"),
+        "is_fund": looks_like_fund(sic, data.get("entityType"), data.get("name")),
         "source": "sec_submissions",
     }
 
