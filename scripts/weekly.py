@@ -29,14 +29,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def run(step, args, log):
-    cmd = [sys.executable, os.path.join(ROOT, "scripts", step), *args]
+    # -u: unbuffered. Without it the child's output reaches this pipe in 8 KB
+    # chunks, so a long screen looks frozen for many minutes at a time.
+    cmd = [sys.executable, "-u", os.path.join(ROOT, "scripts", step), *args]
     banner = f"\n{'=' * 70}\n{datetime.now():%Y-%m-%d %H:%M}  {step} {' '.join(args)}\n{'=' * 70}\n"
     print(banner, end="", flush=True)
     log.write(banner)
     proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True,
                             encoding="utf-8", errors="replace",
-                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                                 "PYTHONUNBUFFERED": "1"})
     for line in proc.stdout:
         print(line, end="", flush=True)
         log.write(line)
