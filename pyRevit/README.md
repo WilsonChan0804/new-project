@@ -7,6 +7,8 @@ Adds an **ARC Tools** tab with three buttons:
 | **Add Shared Params** | Adds chosen shared parameters to the *current* model as project parameters. |
 | **Batch Add Shared Params** | Does the same for many `.rvt` files (opens in background, saves / syncs, closes). |
 | **Vary By Group** | Turns on *Values can vary by group instance* for instance parameters already in the model. |
+| **Export Values** / **Import Values** | CSV round-trip (edit in Excel) that also writes to elements inside model groups. |
+| **Set Value** | One value on all selected elements, group members included. |
 | **Check Conflicts** | Reports parameters whose GUID/type or name clash with the shared parameter file (read-only). |
 
 ## Why "vary by group instance" matters
@@ -41,3 +43,9 @@ such a clash in the model they ask whether to **replace** it: the parameter is r
 with the type from the shared parameter file, and the existing values are copied back
 (e.g. Number 300 -> Text "300"). Parameters that are built into families are skipped; fix those in
 the Family Editor. Every run ends with a popup summary; details are in the pyRevit output window.
+
+## Editing values inside groups (DiRoots can't)
+DiRoots skips elements that are in groups. **Export Values -> edit in Excel -> Import Values**
+writes to group members as long as the parameter has *Values can vary by group instance* ON
+(use **Vary By Group** first). Parameters that don't vary are skipped on group members (never
+ungrouped). Save the CSV from Excel as **CSV UTF-8** so Chinese text survives.
