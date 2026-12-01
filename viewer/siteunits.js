@@ -658,7 +658,7 @@ function drawPlan() {
       }
       for (const q of mlist) g += R(Math.max(L0, q - mw / 2), Math.min(L1, q + mw / 2), o1, o1 - md, "#2b6c8f", "none", 0);
       if (sel) g += `<line x1="${sx(e.x1)}" y1="${sy(e.y1)}" x2="${sx(e.x2)}" y2="${sy(e.y2)}" stroke="#f28022" stroke-width="2" />`;
-      if (SC > 45) { const mx = sx((e.x1 + e.x2) / 2 - nx * (o1 + cur + 0.12)), my = sy((e.y1 + e.y2) / 2 - ny * (o1 + cur + 0.12)); g += `<text x="${mx}" y="${my}" font-size="8" fill="#2b6c8f" text-anchor="middle" pointer-events="none"${v ? ` transform="rotate(-90 ${mx} ${my})"` : ""}>C.W. · 100 curb 300 H${spans.some((q) => q.kind === "door") ? " (none at the door)" : ""}</text>`; }
+      if (SC > 45 && !PRES) { const mx = sx((e.x1 + e.x2) / 2 - nx * (o1 + cur + 0.12)), my = sy((e.y1 + e.y2) / 2 - ny * (o1 + cur + 0.12)); g += `<text x="${mx}" y="${my}" font-size="8" fill="#2b6c8f" text-anchor="middle" pointer-events="none"${v ? ` transform="rotate(-90 ${mx} ${my})"` : ""}>C.W. · 100 curb 300 H${spans.some((q) => q.kind === "door") ? " (none at the door)" : ""}</text>`; }
       g = g0 + (e0.angled ? `<g transform="rotate(${(th * 180 / Math.PI).toFixed(4)} ${sx(e0.x1)} ${sy(e0.y1)})">${g}</g>` : g);
       continue;
     }
@@ -849,7 +849,8 @@ function presMarks(bw, bh) {
   let g = `<g class="un-scale" pointer-events="none">`;
   for (let k = 0; k < n; k++) g += `<rect x="${x0 + k * seg}" y="${y0}" width="${seg}" height="5" fill="${k % 2 ? "#fff" : "#222"}" stroke="#222" stroke-width="0.8" />`;
   for (let k = 0; k <= n; k++) g += `<text x="${x0 + k * seg}" y="${y0 + 17}" text-anchor="middle" font-size="9" fill="#333">${k * m}${k === n ? " m" : ""}</text>`;
-  g += `</g><g class="un-north" pointer-events="none" transform="translate(${bw - 42} 30)"><circle r="15" fill="none" stroke="#222" stroke-width="0.8" /><path d="M0 -13 L6 9 L0 4 L-6 9 Z" fill="#222" /><text y="-19" text-anchor="middle" font-size="10" font-weight="700" fill="#222">N</text></g>`;
+  // the north point beside the scale bar (the tool bar is over the plan's top)
+  g += `</g><g class="un-north" pointer-events="none" transform="translate(${x0 + n * seg + 44} ${y0 - 2})"><circle r="15" fill="none" stroke="#222" stroke-width="0.8" /><path d="M0 -13 L6 9 L0 4 L-6 9 Z" fill="#222" /><text y="-19" text-anchor="middle" font-size="10" font-weight="700" fill="#222">N</text></g>`;
   return g;
 }
 /* the plan as a clean SVG: no hit areas, handles or editing marks, the patterns with it */
