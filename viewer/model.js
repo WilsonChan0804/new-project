@@ -9382,7 +9382,8 @@ function renderRefs() {
       ? `<div class="ref-bad lwk-callout bad">${r.stale ? `<b>Failed with an older converter - press Try again.</b> ` : ""}Not converted: ${escH(r.error || "")}${r.can_change && r.kind === "ifc" ? ` <button class="ghost ref-b" data-rf="retry">Try again</button>` : ""}</div>`
       : `<div class="ref-prog"><i style="width:${r.progress || 0}%"></i></div><small class="muted">Converting on the server ... ${r.progress || 0}%</small>`;
     const what = [r.company, r.discipline, r.kind === "overlay" ? "from " + r.project : "",
-      r.kind === "mesh" ? ({ glb: "glTF", gltf: "glTF", "3dm": "Rhino" }[r.format] || "mesh") + " review model" + (r.source ? " · synced" : "") : ""].filter(Boolean).join(" · ");
+      r.kind === "mesh" ? ({ glb: "glTF", gltf: "glTF", "3dm": "Rhino" }[r.format] || "mesh") + " review model" + (r.source ? " · synced" : "") : "",
+      r.kind === "ifc" && r.source ? "IFC · synced" : ""].filter(Boolean).join(" · ");
     h += `<div class="ref-row" data-ref="${escH(r.id)}">`
       + `<label class="row-check" title="${escH(r.source_file || r.name)}"><input type="checkbox" data-rf="on"${on ? " checked" : ""}${r.status !== "ready" ? " disabled" : ""}> <span class="nm">${escH(r.name)}</span></label>`
       + (what ? `<small class="muted ref-what">${escH(what)}</small>` : "")

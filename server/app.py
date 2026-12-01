@@ -4146,6 +4146,29 @@ async def publish_sheet(request: Request, pid: str, set: str = "", number: str =
     return await run_in_threadpool(_rest)
 
 
+def replace_imported(root, set_name, rows, by=""):
+    """As add_imported, but a number already in this set keeps its record (and
+    so its markups) and takes the new drawing: what a publish from a plugin
+    does when it sends the same drawing again."""
+    with _IMP_LOCK:
+        have = read_imported(root)
+        before = [dict(x) for x in have]
+        mine = dict((s.get("number"), s) for s in have if (s.get("set") or "") == set_name)
+        new, out = [], []
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        for r in rows:
+            hit = mine.get(str(r.get("number") or ""))
+            if hit:
+                hit.update({"pdf": r["pdf"], "page": int(r.get("page") or 1), "name": str(r.get("name") or hit.get("name") or "")[:120],
+                            "added_at": at, "added_by": by})
+                out.append(hit)
+            else:
+                new.append(r)
+        write_imported(root, have)
+        drop_unused_pdfs(root, before, have)
+    return out + (add_imported(root, set_name, new, by=by) if new else [])
+
+
 @app.delete("/api/import/sheets/{number}")
 def remove_imported(request: Request, number: str,
                           x_viewer_token: str = Header(default=""),

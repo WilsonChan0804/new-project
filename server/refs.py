@@ -301,8 +301,9 @@ def register(app, core):
     @app.post("/api/admin/projects/{pid}/publish-model")
     async def publish_model(request: Request, pid: str, source: str = "", file: str = "model.glb", name: str = "",
                             company: str = "", discipline: str = "", x_viewer_token: str = Header(default="")):
-        """The Rhino and SketchUp plugins' upload (as the Revit add-in's: a
-        publisher's token). The body is a .glb / .gltf / .3dm; `source` names
+        """The plugins' upload - Rhino, SketchUp, Archicad (as the Revit
+        add-in's: a publisher's token). The body is a .ifc (converted here, as
+        the page's uploads) or a .glb / .gltf / .3dm (shown as it is); `source` names
         where it comes from ("Rhino: Tower facade.3dm"). Publishing the same
         source again replaces the file and keeps its placement, so everyone
         sees the new version where the old one was."""
@@ -311,8 +312,11 @@ def register(app, core):
         root = core._upload_target(request, pid, x_viewer_token)
         w = core.who(request, x_viewer_token)
         src_name = clean(source, 160) or clean(file, 160)
-        if not file.lower().endswith(MESH_EXT):
-            raise HTTPException(status_code=400, detail="A .glb, .gltf or .3dm file please")
+        low = file.lower()
+        is_ifc = low.endswith(".ifc")
+        if not (is_ifc or low.endswith(MESH_EXT)):
+            raise HTTPException(status_code=400, detail="A .ifc, .glb, .gltf or .3dm file please")
+        limit = MAX_IFC if is_ifc else MAX_MESH
         folder = os.path.join(root, "refs")
         os.makedirs(folder, exist_ok=True)
         tmp = os.path.join(folder, uuid.uuid4().hex[:12] + ".upload")
@@ -322,47 +326,63 @@ def register(app, core):
                 if len(head) < 64:
                     head += chunk[:64]
                 size += len(chunk)
-                if size > MAX_MESH:
+                if size > limit:
                     f.close()
                     os.remove(tmp)
-                    raise HTTPException(status_code=413, detail="Review models up to 1 GB")
+                    raise HTTPException(status_code=413, detail="IFC files up to 3 GB" if is_ifc else "Review models up to 1 GB")
                 f.write(chunk)
 
         def _rest():
-            try:
-                fmt = mesh_format(tmp, head)
-            except HTTPException:
-                os.remove(tmp)
-                raise
+            if is_ifc:
+                fmt = "ifc" if head.lstrip().startswith(b"ISO-10303-21") else None
+            else:
+                try:
+                    fmt = mesh_format(tmp, head)
+                except HTTPException:
+                    os.remove(tmp)
+                    raise
             if not fmt:
                 os.remove(tmp)
-                raise HTTPException(status_code=400, detail="That is not a glTF / GLB or Rhino .3dm file")
+                raise HTTPException(status_code=400, detail="That is not an IFC file" if is_ifc else "That is not a glTF / GLB or Rhino .3dm file")
             with _LOCK:
                 refs = read_refs(root)
-                r = next((x for x in refs if x.get("kind") == "mesh" and x.get("source") == src_name), None)
+                r = next((x for x in refs if x.get("kind") in ("mesh", "ifc") and x.get("source") == src_name), None)
+                updated = r is not None
                 if r:
-                    old = os.path.join(root, *r["file"].split("/"))
                     rid = r["id"]
-                    os.replace(tmp, os.path.join(folder, "%s.%s" % (rid, fmt)))
-                    if old != os.path.join(folder, "%s.%s" % (rid, fmt)) and os.path.isfile(old):
-                        os.remove(old)
-                    r.update({"file": "refs/%s.%s" % (rid, fmt), "format": fmt, "mb": round(size / 1048576.0, 1),
-                              "version": int(r.get("version") or 1) + 1, "published_by": w.name or "", "published_at": now_iso(),
-                              "source_file": clean(file, 160)})
+                    # the files of the last version go (it may have been another format)
+                    for ext in (".ifc", ".frag", ".frag.part", ".glb", ".gltf", ".3dm"):
+                        p = os.path.join(folder, rid + ext)
+                        if os.path.isfile(p):
+                            os.remove(p)
+                    r["version"] = int(r.get("version") or 1) + 1
                     for k, v, n in (("name", name, 80), ("company", company, 80), ("discipline", discipline, 40)):
                         if clean(v, n):
                             r[k] = clean(v, n)
-                    updated = True
                 else:
                     rid = uuid.uuid4().hex[:12]
-                    os.replace(tmp, os.path.join(folder, "%s.%s" % (rid, fmt)))
-                    r = mesh_ref(rid, fmt, size, clean(name, 80) or clean(os.path.splitext(file)[0], 80), clean(company, 80),
-                                 clean(discipline, 40), clean(file, 160), w, source=src_name)
-                    r.update({"version": 1, "published_by": w.name or "", "published_at": now_iso()})
+                    nm = clean(name, 80) or clean(os.path.splitext(file)[0], 80)
+                    r = mesh_ref(rid, "glb", size, nm, clean(company, 80), clean(discipline, 40), clean(file, 160), w, source=src_name)
+                    r["version"] = 1
+                    if fmt == "ifc":
+                        r["placement"] = placement_of({})          # an IFC: on its coordinates, as the page's uploads
                     refs.append(r)
-                    updated = False
+                ext = "ifc" if fmt == "ifc" else fmt
+                os.replace(tmp, os.path.join(folder, "%s.%s" % (rid, ext)))
+                r.update({"published_by": w.name or "", "published_at": now_iso(), "source_file": clean(file, 160), "error": ""})
+                if fmt == "ifc":
+                    r.pop("file", None)
+                    r.update({"kind": "ifc", "ifc": "refs/%s.ifc" % rid, "fragments": "refs/%s.frag" % rid, "format": "frag",
+                              "status": "waiting", "progress": 0, "mb": None, "ifc_mb": round(size / 1048576.0, 1)})
+                else:
+                    for k in ("ifc", "fragments", "ifc_mb", "converter"):
+                        r.pop(k, None)
+                    r.update({"kind": "mesh", "file": "refs/%s.%s" % (rid, fmt), "format": fmt, "status": "ready",
+                              "progress": 100, "mb": round(size / 1048576.0, 1)})
                 write_refs(root, refs)
-            return {"ref": r, "updated": updated}
+            if fmt == "ifc":
+                convert(core, root, pid, rid, os.path.join(folder, rid + ".ifc"), os.path.join(folder, rid + ".frag"))
+            return {"ref": r, "updated": updated, "status": r["status"]}
         return await run_in_threadpool(_rest)
 
     @app.post("/api/refs/overlay")

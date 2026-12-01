@@ -40,7 +40,7 @@ def settings_path():
 
 def load_settings(path=None):
     try:
-        with open(path or settings_path(), encoding="utf-8") as f:
+        with open(path or settings_path(), encoding="utf-8-sig") as f:   # (a BOM, if Windows wrote one)
             d = json.load(f)
             return d if isinstance(d, dict) else {}
     except (OSError, ValueError):

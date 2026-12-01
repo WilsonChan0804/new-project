@@ -481,6 +481,74 @@ def register(app, core):
             return {"job": os.path.basename(d)}
         return await run_in_threadpool(_rest)
 
+    @app.post("/api/admin/projects/{pid}/publish-cad")
+    async def publish_cad(request: Request, pid: str, source: str = "", file: str = "drawing.dwg", drawing: str = "",
+                          x_viewer_token: str = Header(default="")):
+        """The AutoCAD plugin's DWG (or a .zip of it and its xrefs): drawn here
+        as the CAD import draws it, into the set "<source> · DWG". Published
+        again, its sheets get the new drawings in place. A publisher's token,
+        as the Revit add-in's. Then GET /api/import/cad/<job> (X-Project)."""
+        if not core.project_dir(pid):
+            raise HTTPException(status_code=404, detail="No such project: " + pid)
+        root = core._upload_target(request, pid, x_viewer_token)
+        w = core.who(request, x_viewer_token)
+        nm = clean(file)
+        ext = os.path.splitext(nm)[1].lower()
+        if ext not in (".dwg", ".dxf", ".zip"):
+            raise HTTPException(status_code=400, detail="%s: send a DWG or DXF (or a .zip of it and its xrefs)" % nm)
+        job = uuid.uuid4().hex[:12]
+        d = job_dir(root, job)
+        src = os.path.join(d, "src")
+        os.makedirs(src, exist_ok=True)
+        dest = os.path.join(src, nm)
+        size = 0
+        with open(dest, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > 1024 * 1048576:
+                    raise HTTPException(status_code=413, detail="Files up to 1 GB")
+                f.write(chunk)
+
+        def _rest():
+            if ext == ".zip":
+                try:
+                    with zipfile.ZipFile(dest) as z:
+                        for info in z.infolist():
+                            inner = clean(info.filename)
+                            if info.is_dir() or os.path.splitext(inner)[1].lower() not in (".dwg", ".dxf"):
+                                continue
+                            with z.open(info) as fi, open(os.path.join(src, inner), "wb") as fo:
+                                shutil.copyfileobj(fi, fo)
+                except zipfile.BadZipFile:
+                    shutil.rmtree(d, ignore_errors=True)
+                    raise HTTPException(status_code=400, detail="%s is not a readable .zip" % nm)
+                os.remove(dest)
+            have = [f for f in os.listdir(src) if os.path.splitext(f)[1].lower() in (".dwg", ".dxf")]
+            if not have:
+                shutil.rmtree(d, ignore_errors=True)
+                raise HTTPException(status_code=400, detail="No DWG or DXF in it")
+            # the drawing itself (the others are its xrefs)
+            want = clean(drawing) if drawing else (nm if ext != ".zip" else "")
+            drawings = [f for f in have if f == want] or [f for f in have if stem_key(f) == stem_key(want)] or have[:1]
+            if any(f.lower().endswith(".dwg") for f in have) and not find_oda():
+                shutil.rmtree(d, ignore_errors=True)
+                raise HTTPException(status_code=400, detail="The server has no ODA File Converter, so it cannot draw DWG files - "
+                                    "the layouts plotted by AutoCAD were sent; ask the server's admin to install it for the DWG too.")
+            set_name = core.clean_set_name("%s · DWG" % (re.sub(r"[\x00-\x1f]+", " ", source).strip() or os.path.splitext(nm)[0]))
+            write_job(d, status="waiting", progress=0, message="Waiting to start ...", drawings=drawings, set=set_name,
+                      by=w.name or "", files=list_src(src))
+
+            def run():
+                with _RUN:
+                    try:
+                        convert_job(core, root, pid, d, src, have, drawings, set_name, True, replace=True)
+                    except Exception as e:
+                        core.bg_log("%s: publish-cad failed: %s" % (pid, e))
+                        write_job(d, status="failed", message="Not done: %s" % e)
+            threading.Thread(target=run, daemon=True).start()
+            return {"job": job, "set": set_name, "drawings": drawings}
+        return await run_in_threadpool(_rest)
+
     @app.get("/api/import/cad/{job}")
     def cad_job(request: Request, job: str, x_viewer_token: str = Header(default=""), x_project: str = Header(default="")):
         core.require_project(request, x_project, "member", x_viewer_token)
@@ -490,7 +558,7 @@ def register(app, core):
             raise HTTPException(status_code=404, detail="No such import")
         return j
 
-    def convert_job(core_, root, pid, d, src, have, drawings, set_name, mono):
+    def convert_job(core_, root, pid, d, src, have, drawings, set_name, mono, replace=False):
         t0 = time.time()
         out = os.path.join(d, "dxf")
         os.makedirs(out, exist_ok=True)
@@ -524,9 +592,11 @@ def register(app, core):
             if not sheets:
                 report.append({"file": f, "error": "nothing to draw (no layouts and an empty model)"})
                 continue
-            recs = core_.add_imported(root, set_name, [
-                {"number": sheet_number(stem, sh.name), "name": "%s - %s" % (stem, sh.name), "pdf": "imported/" + fname, "page": i + 1}
-                for i, sh in enumerate(sheets)])
+            rows = [{"number": sheet_number(stem, sh.name), "name": "%s - %s" % (stem, sh.name), "pdf": "imported/" + fname, "page": i + 1}
+                    for i, sh in enumerate(sheets)]
+            # published again from AutoCAD: the same sheets get the new drawing (their markups stay)
+            recs = core_.replace_imported(root, set_name, rows, by=read_job(d).get("by") or "") if replace \
+                else core_.add_imported(root, set_name, rows)
             added += recs
             missing = sorted(notes.pop("_missing_xrefs", set()))
             report.append({"file": f, "sheets": [r["number"] for r in recs], "missing_xrefs": missing,

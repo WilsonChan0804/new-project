@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-18", date: "1 Dec 2026",
+    items: [
+      "**Publish from Archicad 26+** (Windows): make a Publisher Set called *LWK Viewer* (the 3D view as IFC, the layouts as PDF) and double-click **LWK Viewer Publish (Archicad)** with the project open. Archicad publishes the set and it is sent: the IFC to the 3D page (converted on the server, shown as *IFC · synced*), each layout to Sheets. Published again, the model is replaced where it was placed.",
+      "**Publish from AutoCAD 2021+** (Windows): **LWKVIEWERPUBLISH** plots each layout to PDF and sends them as sheets (*A-101 Ground Floor Plan* becomes sheet A-101), and sends the DWG with its xrefs for the server to draw into a set of its own (*… · DWG*). Published again, the drawings are replaced in place and keep their markups; unchanged ones are not sent again.",
+      "One sign-in (a year) serves Rhino, AutoCAD and Archicad; publishing needs the Publisher permission, as from Revit. Nothing to install on the PC beyond the plugin files.",
+    ],
+  },
+  {
     version: "2027-04-17", date: "1 Dec 2026",
     items: [
       "**Publish from Rhino 8 and SketchUp 2023+**, as from Revit: the new **LWK Viewer sync** plugins send the model you are working on to the 3D page (Rhino: .3dm with its layers and attributes, or .glb; SketchUp: .glb with its groups, tags and materials). Publishing again **replaces it where it was placed**, so the team always reviews the latest version; its row says *synced*.",
