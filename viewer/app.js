@@ -24,7 +24,8 @@ import * as Tele from "./telemetry.js";
 import { makeTilePage, tileStats } from "./sheettiles.js";
 import { initPanels, initSplitter, initVGrip } from "./panels.js";
 import { copyLink } from "./share.js";
-import { importCad, pdfImportDialog, keepImported, chooseSource, folderFile, deleteSetDialog } from "./cadimport.js";
+import { importCad, pdfImportDialog, keepImported, chooseSource, folderFile, deleteSetDialog, dialog as regDialog } from "./cadimport.js";
+import { openRegister } from "./sheetreg.js";
 import { createAreas, pdfAreas, locateRows } from "./areas.js";
 import { createLvSheets, missingLinks } from "./lv.js";
 import * as QV from "./queryviews.js";
@@ -5394,6 +5395,7 @@ async function paintSetMenu() {
     ? `<div class="sm-head">${esc(S.set)} &middot; ${n} sheet(s)</div>`
       + act("pick", "select", "Move / hide sheets", "Tick several sheets, then move, hide or delete them together")
       + act("copyset", "copy", "Copy this set to ...", "Clean copies of its sheets in another set or a new one")
+      + act("register", "sheet", "Sheet register (Excel) ...", "Renumber and rename its sheets from a table: download, fill in, upload")
       + act("rename", "text", "Rename set ...", "Give this set of imported sheets another name")
       + act("archive", "box", "Archive set", "Hide it from Sheets and Folders; nothing is deleted")
       + `<div class="sm-sep"></div>`
@@ -5419,6 +5421,22 @@ async function paintSetMenu() {
 async function setAction(what, name) {
   const cur = S.set;
   if (what === "pick") { PICK.on = true; PICK.sel.clear(); PICK.last = null; renderSheets(); return; }
+  if (what === "register") {
+    const shown = [...document.querySelectorAll("#sheet-list li[data-num]")].map((li) => li.dataset.num);
+    const numbers = () => {
+      const now = [...document.querySelectorAll("#sheet-list li[data-num]")].map((li) => li.dataset.num);
+      const list = now.length ? now : shown;
+      return list.concat(setSheets().map((x) => x.number).filter((n) => !list.includes(n)));
+    };
+    const r = await openRegister({ set: cur, numbers, headers: () => Store.authHeaders(), dialog: regDialog, status, done: () => {} });
+    if (!r) return;
+    await reloadManifest();
+    try { await Store.syncNow(); S.items = Store.all(); } catch (e) {}
+    const again = S.sheet && ((S.manifest && S.manifest.sheets) || []).find((x) => x.number === ((r.numbers || {})[S.sheet.number] || S.sheet.number));
+    if (again && again.number !== S.sheet.number) openSheet(again); else { renderSheets(); redraw(); }
+    status(`Sheet register: ${r.renamed} sheet number(s) and ${r.names} name(s) changed` + (r.moved ? `, ${r.moved} markup(s) moved with their sheets` : "") + ".");
+    return;
+  }
   if (what === "copyset") {
     const b = document.getElementById("set-menu-btn").getBoundingClientRect();
     setTargetMenu(b.left, b.bottom + 4, setSheets().map((x) => x.number), "copy");

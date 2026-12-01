@@ -314,4 +314,4 @@ export async function deleteSetDialog({ set, sheets, markups, files }) {
   return r;
 }
 
-export { keepImported, pickFolderFiles, folderFile };
+export { keepImported, pickFolderFiles, folderFile, dialog };

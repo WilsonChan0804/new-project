@@ -4139,6 +4139,11 @@ async def rename_imported(request: Request, x_viewer_token: str = Header(default
         write_imported(root, have)
         moved = 0
         if new != old:
+            # its place in the list, its group and its hidden mark go with it
+            with _SM_LOCK:
+                meta = read_sheet_meta(root)
+                rekey_sheet_meta(meta, {old: new})
+                write_sheet_meta(root, meta)
             st = store_for(x_project)
             for it in st.all_items()[1]:
                 if it.get("sheet") == old and not it.get("deleted"):
@@ -4151,6 +4156,326 @@ async def rename_imported(request: Request, x_viewer_token: str = Header(default
             except Exception as ex:
                 print("rename sheet: query pictures not updated: %s" % ex)
         return {"number": new, "name": hit.get("name") or "", "moved": moved}
+    return await run_in_threadpool(_rest)
+
+
+# ------------------------------------------------------ the sheet register (Excel)
+# Imported sheets (not those from Revit, which are renamed in Revit) renumbered
+# and renamed from a table: our own register filled in (matched by sheet), or
+# anyone's drawing list applied in the order the Sheets list shows.
+
+_IMP_LOCK = threading.Lock()
+
+
+def rekey_sheet_meta(meta, mp):
+    """Sheet numbers renamed at once {old: new} in sheet_meta: the hidden and
+    deleted marks, the groups and the sets' orders (a swap A<->B works)."""
+    f = lambda n: mp.get(str(n), n)
+    for k in ("hidden", "deleted"):
+        meta[k] = dict((f(n), v) for n, v in meta[k].items())
+    for g in meta["groups"]:
+        g["sheets"] = [f(n) for n in g.get("sheets") or []]
+    for k in list(meta["order"]):
+        meta["order"][k] = [f(n) for n in meta["order"][k]]
+    return meta
+
+
+def _sheet_key(s):
+    return "%s#%d" % (s.get("pdf") or "", int(s.get("page") or 1))
+
+
+def _revit_numbers(root):
+    try:
+        with open(os.path.join(root, "manifest.json"), encoding="utf-8") as f:
+            return {str(s.get("number")) for s in json.load(f).get("sheets", [])}
+    except Exception:
+        return set()
+
+
+def _clean_cell(v, n):
+    if v is None:
+        return ""
+    if hasattr(v, "strftime"):
+        v = v.strftime("%Y-%m-%d")
+    v = str(v)
+    if re.fullmatch(r"-?\d+\.0", v):          # 101 kept by Excel as 101.0
+        v = v[:-2]
+    return re.sub(r"[\x00-\x1f\x7f]+", " ", v).strip()[:n]
+
+
+def _set_sheets(root, set_name, numbers=None):
+    """The set's imported sheets, in the order given (the Sheets list's), the
+    rest after them as they were added."""
+    have = [s for s in read_imported(root) if (s.get("set") or "") == set_name and not s.get("archived")]
+    pos = dict((str(n), i) for i, n in enumerate(numbers or []))
+    return sorted(have, key=lambda s: pos.get(str(s.get("number")), len(pos) + have.index(s)))
+
+
+REG_HEAD = ["Order", "Sheet No. (current)", "Sheet Name (current)", "New Sheet No.", "New Sheet Name", "Key (leave as is)"]
+
+
+def register_xlsx(set_name, sheets):
+    import xlsx as X
+    wb = X.Workbook()
+    ws = wb.sheet("Sheet register", [7, 22, 48, 22, 48, 30])
+    title = wb.style(bold=True, size=12)
+    head = wb.style(bold=True, fill="1F2226", color="FFFFFF", border=True, wrap=True)
+    cur = wb.style(fill="EEEEEE", color="555555", border=True)
+    new = wb.style(fill="FFF5C2", border=True)
+    ws.row(["Sheet register: " + set_name], title, height=20)
+    ws.row(["Fill in New Sheet No. and New Sheet Name (leave a cell empty to keep it), then upload this file on the Sheets page: Set > Sheet register (Excel)."],
+           wb.style(italic=True, color="555555"))
+    ws.row(REG_HEAD, head, height=28)
+    for i, s in enumerate(sheets):
+        ws.row([i + 1, str(s.get("number") or ""), s.get("name") or "", "", "", _sheet_key(s)],
+               styles=[cur, cur, cur, new, new, cur])
+    ws.freeze = (3, 0)
+    ws.filter = (2, 0, 4)
+    ws.hidden_cols = {5}
+    ws.landscape = False
+    ws.paper = 9
+    return wb.save()
+
+
+_ALIAS_NUM = ("sheet no", "sheet number", "sheet", "drawing no", "drawing number", "dwg no", "dwg number", "number", "no", "dwg", "drawing")
+_ALIAS_NAME = ("sheet name", "sheet title", "name", "title", "drawing title", "drawing name", "dwg title", "description")
+
+
+def _head(v):
+    v = re.sub(r"\(.*?\)", " ", str(v or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", v).strip()
+
+
+def read_register(rows):
+    """The table's header row (the first one naming a number column) and the
+    rows under it: [{key, cur, number, name}] - number and name the new ones
+    (our register's New columns, else an outside table's own columns)."""
+    for hi, r in enumerate(rows[:40]):
+        hs = [_head(c) for c in r]
+        col = {}
+        for i, h in enumerate(hs):
+            if not h:
+                continue
+            if h.startswith("key") or h == "sheet key":
+                col.setdefault("key", i)
+            elif h.startswith("new"):
+                rest = h[3:].strip()
+                if rest in _ALIAS_NUM:
+                    col.setdefault("new_num", i)
+                elif rest in _ALIAS_NAME:
+                    col.setdefault("new_name", i)
+            elif h in _ALIAS_NUM or h.startswith("current sheet no") or h.endswith(" no") and h.split(" ")[0] in ("sheet", "drawing", "dwg"):
+                col.setdefault("num", i)
+            elif h in _ALIAS_NAME:
+                col.setdefault("name", i)
+        if "num" in col or "new_num" in col:
+            break
+    else:
+        raise HTTPException(status_code=400, detail="No header row found: name a column Sheet No. (or Drawing No.) and one Sheet Name (or Title).")
+    ours = "new_num" in col or "new_name" in col
+    cell = lambda r, k, n: _clean_cell(r[col[k]], n) if k in col and col[k] < len(r) else ""
+    out = []
+    for r in rows[hi + 1:]:
+        rec = {"key": cell(r, "key", 400), "cur": cell(r, "num", 40),
+               "number": cell(r, "new_num" if ours else "num", 40), "name": cell(r, "new_name" if ours else "name", 200)}
+        if not ours:
+            rec["cur"] = ""
+        if any(rec.values()):
+            out.append(rec)
+    return {"rows": out, "ours": ours}
+
+
+def register_plan(root, set_name, numbers, rows, mode):
+    """What a register would change, nothing changed yet: [{key, from, to,
+    status}] - ok, unchanged, clash, revit - and the rows that matched no sheet."""
+    sheets = _set_sheets(root, set_name, numbers)
+    revit = _revit_numbers(root)
+    by_key = dict((_sheet_key(s), s) for s in sheets)
+    by_num = dict((str(s.get("number")), s) for s in sheets)
+    want, unmatched, extra = {}, [], 0
+    if mode == "order":
+        for i, r in enumerate(rows):
+            if i >= len(sheets):
+                extra += 1
+                continue
+            want[_sheet_key(sheets[i])] = r
+    else:
+        for r in rows:
+            s = by_key.get(r["key"]) or by_num.get(r["cur"]) or (by_num.get(r["number"]) if not r["cur"] and not r["key"] else None)
+            if s is None:
+                unmatched.append(dict(r, why="revit" if (r["cur"] or r["number"]) in revit else "none"))
+                continue
+            want[_sheet_key(s)] = r
+    plan = []
+    for s in sheets:
+        k = _sheet_key(s)
+        r = want.get(k)
+        fr = {"number": str(s.get("number") or ""), "name": s.get("name") or ""}
+        to = dict(fr)
+        if r:
+            if r["number"]:
+                to["number"] = r["number"]
+            if r["name"]:
+                to["name"] = r["name"]
+        plan.append({"key": k, "from": fr, "to": to, "status": "unchanged" if to == fr else "ok", "row": bool(r)})
+    # each number once, in the end: the other imported sheets, Revit's, and this set as renamed
+    # (a refused row keeps its number, which can refuse another: until it settles)
+    others = [str(s.get("number")) for s in read_imported(root) if _sheet_key(s) not in by_key]
+    while True:
+        count = {}
+        for n in others + [p["to"]["number"] if p["status"] != "clash" else p["from"]["number"] for p in plan]:
+            count[n] = count.get(n, 0) + 1
+        more = False
+        for p in plan:
+            n = p["to"]["number"]
+            if p["status"] == "ok" and (n in revit and n != p["from"]["number"] or count.get(n, 0) > 1):
+                p["status"] = "clash"
+                p["why"] = "a sheet from Revit has this number" if n in revit else "two sheets would have this number"
+                more = True
+        if not more:
+            break
+    return {"set": set_name, "mode": mode, "plan": plan, "unmatched": unmatched, "extra_rows": extra,
+            "rows": len(rows), "sheets": len(sheets),
+            "changes": sum(1 for p in plan if p["status"] == "ok"), "clashes": sum(1 for p in plan if p["status"] == "clash")}
+
+
+def rename_many(x_project, root, plan):
+    """Several imported sheets renamed at once ([{key, to}]): the numbers
+    checked in the end state (so swaps work), then the markups and issues,
+    the query pictures and sheet_meta follow."""
+    with _IMP_LOCK:
+        have = read_imported(root)
+        by_key = dict((_sheet_key(s), s) for s in have)
+        revit = _revit_numbers(root)
+        mp, names = {}, {}
+        for p in plan:
+            s = by_key.get(p["key"])
+            if s is None:
+                raise HTTPException(status_code=409, detail="A sheet changed meanwhile - preview again")
+            old = str(s.get("number"))
+            if p["to"]["number"] != old:
+                mp[old] = p["to"]["number"]
+            names[p["key"]] = p["to"]["name"]
+        final = [mp.get(str(s.get("number")), str(s.get("number"))) for s in have]
+        dup = sorted({n for n in final if final.count(n) > 1} | {n for n in mp.values() if n in revit and n not in mp})
+        if dup:
+            raise HTTPException(status_code=409, detail="These numbers would be used twice: " + ", ".join(dup[:8]))
+        for s in have:
+            k = _sheet_key(s)
+            if k in names:
+                s["name"] = names[k]
+            s["number"] = mp.get(str(s.get("number")), s.get("number"))
+        write_imported(root, have)
+        moved = 0
+        if mp:
+            with _SM_LOCK:
+                meta = read_sheet_meta(root)
+                rekey_sheet_meta(meta, mp)
+                write_sheet_meta(root, meta)
+            st = store_for(x_project)
+            for it in st.all_items()[1]:
+                if it.get("sheet") in mp and not it.get("deleted"):
+                    st.put(dict(it, sheet=mp[it["sheet"]]))
+                    moved += 1
+            try:
+                import queries as _q
+                # by way of a name no sheet has, so a swap does not merge them
+                tmp = dict((o, "\x01%d" % i) for i, o in enumerate(mp))
+                for o, t in tmp.items():
+                    _q.rename_sheet_refs(sys.modules[__name__], x_project, o, t)
+                for o, t in tmp.items():
+                    _q.rename_sheet_refs(sys.modules[__name__], x_project, t, mp[o])
+            except Exception as ex:
+                print("register: query pictures not updated: %s" % ex)
+        return {"renamed": len(mp), "names": sum(1 for p in plan if p["to"]["name"] != p["from"]["name"]), "moved": moved,
+                "numbers": mp}
+
+
+def _register_rows(body):
+    import base64
+    import tasks as _t
+    try:
+        data = base64.b64decode(str(body.get("file") or ""), validate=False)
+    except Exception:
+        raise HTTPException(status_code=400, detail="The file did not come through")
+    if not data:
+        raise HTTPException(status_code=400, detail="Choose the filled register (.xlsx or .csv)")
+    if len(data) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="A register is at most 20 MB")
+    if data[:2] == b"PK":
+        rows = _t.read_xlsx(data)
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", "replace")
+        rows = _t.read_csv(text)
+    return read_register(rows)
+
+
+def _register_set(root, body):
+    name = clean_set_name(body.get("set"))
+    if not name:
+        raise HTTPException(status_code=400, detail="Sheets from Revit are renamed in Revit: show a set of uploaded PDFs first")
+    if not _set_sheets(root, name):
+        raise HTTPException(status_code=404, detail="No imported sheets in the set \"%s\"" % name)
+    return name
+
+
+@app.post("/api/import/sheets/register.xlsx")
+async def sheet_register_xlsx(request: Request, x_viewer_token: str = Header(default=""),
+                              x_project: str = Header(default="")):
+    """{set, numbers}: the set's imported sheets in the list's order, as an
+    Excel register with New Sheet No. / New Sheet Name to fill in."""
+    require_project(request, x_project, "viewer", x_viewer_token)
+    root = project_root_for(x_project)
+    body = await request.json() or {}
+    name = _register_set(root, body)
+    data = await run_in_threadpool(register_xlsx, name, _set_sheets(root, name, body.get("numbers")))
+    fn = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:60] or "sheets"
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="Sheet register - %s.xlsx"' % fn})
+
+
+@app.post("/api/import/sheets/register/preview")
+async def sheet_register_preview(request: Request, x_viewer_token: str = Header(default=""),
+                                 x_project: str = Header(default="")):
+    """{set, numbers, mode: match|order, file: base64}: what the register would
+    change; nothing is changed."""
+    require_project(request, x_project, "member", x_viewer_token)
+    root = project_root_for(x_project)
+    body = await request.json() or {}
+
+    def _rest():
+        name = _register_set(root, body)
+        reg = _register_rows(body)
+        mode = "order" if body.get("mode") == "order" else "match"
+        return dict(register_plan(root, name, body.get("numbers"), reg["rows"], mode), ours=reg["ours"])
+    return await run_in_threadpool(_rest)
+
+
+@app.post("/api/import/sheets/register/apply")
+async def sheet_register_apply(request: Request, x_viewer_token: str = Header(default=""),
+                               x_project: str = Header(default="")):
+    """The same body, and `keys` (the previewed changes to make, all by
+    default): renames them at once."""
+    require_project(request, x_project, "member", x_viewer_token)
+    root = project_root_for(x_project)
+    body = await request.json() or {}
+
+    def _rest():
+        name = _register_set(root, body)
+        reg = _register_rows(body)
+        mode = "order" if body.get("mode") == "order" else "match"
+        res = register_plan(root, name, body.get("numbers"), reg["rows"], mode)
+        keys = body.get("keys")
+        todo = [p for p in res["plan"] if p["status"] in ("ok", "clash") and (keys is None or p["key"] in keys)]
+        bad = [p for p in todo if p["status"] == "clash"]
+        if bad:
+            raise HTTPException(status_code=409, detail="Not renamed: %s - %s" % (bad[0]["to"]["number"], bad[0]["why"]))
+        if not todo:
+            return {"renamed": 0, "names": 0, "moved": 0, "numbers": {}}
+        return rename_many(x_project, root, todo)
     return await run_in_threadpool(_rest)
 
 

@@ -220,6 +220,7 @@ class Sheet(object):
         self.footer = ""
         self.gridlines = False
         self.tab_color = None
+        self.hidden_cols = set()    # 0-based columns kept but not shown
 
     @property
     def n(self):
@@ -270,7 +271,8 @@ class Sheet(object):
         out.append('<sheetFormatPr defaultRowHeight="13.2"/>')
         if self.widths:
             out.append("<cols>%s</cols>" % "".join(
-                '<col min="%d" max="%d" width="%s" customWidth="1"/>' % (i + 1, i + 1, w) for i, w in enumerate(self.widths)))
+                '<col min="%d" max="%d" width="%s" customWidth="1"%s/>' % (i + 1, i + 1, w, ' hidden="1"' if i in self.hidden_cols else "")
+                for i, w in enumerate(self.widths)))
         out.append("<sheetData>")
         for r, (cells, height) in enumerate(self.rows):
             out.append('<row r="%d"%s>' % (r + 1, ' ht="%s" customHeight="1"' % height if height else ""))

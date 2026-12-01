@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-15", date: "1 Dec 2026",
+    items: [
+      "**Sheet register (Excel)** for uploaded sheets (Sheets > **Set ▾** on a set of uploaded PDFs > *Sheet register (Excel) …*). **Download this set's register**: its sheets in the list's order, with **New Sheet No.** and **New Sheet Name** columns to fill in. Upload it back (**Match by sheet**), or upload any drawing list, .xlsx or .csv, with a *Sheet No. / Drawing No.* and a *Title / Name* column, and choose **Apply in the list's order**: row 1 to the first sheet as the list shows it, row 2 to the second ….",
+      "A **preview** shows each change before anything is renamed: from → to, numbers already used (by a sheet from Revit, or twice in the table) refused in amber, rows that match no sheet listed, unchanged sheets folded away. Untick a row to leave it out; **Apply** renames them all at once - two sheets can swap numbers - and their markups, issues, query pictures, groups and places in the list go with them. Sheets from Revit are renamed in Revit.",
+      "Fixed: renaming an uploaded sheet (✎) lost its group, its place in the list and its hidden mark.",
+    ],
+  },
+  {
     version: "2027-04-14", date: "1 Dec 2026",
     items: [
       "**Sub-tasks in your own order:** dragging a sub-task now works in the List and in the task's panel - first, between two, or last (drop it on the space under the last one in the panel). A sub-task dropped on the upper or lower half of another goes before or after it; to make it a sub-task of that one, drop it on the right end of its title (it says *make sub-task*). In the panel, **Alt+↑ / Alt+↓** moves the sub-task you are on. A column sort orders the tasks, never the sub-tasks.",
