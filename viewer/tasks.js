@@ -17,6 +17,7 @@
 
 import { api, project, keptCopy, keepCopy, keptBig, keepBig, clearKeptBig } from "./nav.js";
 import { $, $$, esc, uid, today, isOverdue, PRI_RANK, avatar, modal, toast, pop, closePop, ago, fmtWhen, skeleton } from "./tasks-util.js";
+import { PALETTE12 } from "./palette12.js";
 import { makeLink } from "./filelinks.js";
 import { makeFilter } from "./filterbtn.js";
 import * as ListView from "./tasks-list.js";
@@ -85,6 +86,25 @@ export const T = {
     return n;
   },
   MAX_DEPTH: 5,
+  /* a sub-task put at place i among its siblings (counted without it): a sort value between its
+     new neighbours - or, when they are equal or too close (an imported list often has them all
+     alike, and the half-way value would not move it), the siblings numbered again 1, 2, 3 ...
+     extra: more of the same save (moving it under another task) */
+  reorder(pid, id, i, extra) {
+    const sibs = T.children(pid).filter((k) => k.id !== id);
+    i = Math.max(0, Math.min(sibs.length, i));
+    const prev = sibs[i - 1], next = sibs[i];
+    if (prev && next && !(next.sort - prev.sort > 1e-6)) {
+      const order = sibs.slice(); order.splice(i, 0, { id });
+      order.forEach((k, j) => {
+        if (k.id === id) save(id, Object.assign({ sort: j + 1 }, extra || {}));
+        else if (S.tasks.get(k.id).sort !== j + 1) save(k.id, { sort: j + 1 });
+      });
+      return;
+    }
+    const sort = prev && next ? (prev.sort + next.sort) / 2 : prev ? prev.sort + 1 : next ? next.sort - 1 : 1;
+    save(id, Object.assign({ sort }, extra || {}));
+  },
   progressOf(id) {
     const k = T.children(id);
     return { done: k.filter((t) => t.done).length, total: k.length };
@@ -141,7 +161,7 @@ export const T = {
       if (t) out.get(key).tasks.push(t);
     };
     if (by === "group") {
-      for (const g of T.groups()) add(g.id, g.title, null, { group: g, project: g.project });
+      for (const g of T.groups()) add(g.id, g.title, null, { group: g, project: g.project, color: g.color || "" });
       for (const t of tasks) add(t.group_id || "_", S.groups.get(t.group_id) ? S.groups.get(t.group_id).title : "No group", t);
     } else if (by === "owner") {
       for (const t of tasks) {
@@ -278,7 +298,8 @@ function save(id, patch) {
   pending.set(id, p);
   if (patch.group_id) for (const k of T.descendants(id)) k.group_id = patch.group_id;
   render();
-  if (S.openId === id) Detail.refresh(T);
+  // the task open, or a sub-task of it (its order or title changed in the list)
+  if (S.openId === id || (t.parent_id && t.parent_id === S.openId)) Detail.refresh(T);
   schedule();
 }
 
@@ -764,14 +785,14 @@ async function editGroups() {
       + `<optgroup label="Viewer project only">${projects.map((p) => o("v:" + p.id, esc(p.title) + (p.title !== p.id ? " (" + esc(p.id) + ")" : ""))).join("")}`
       + (g.project && !g.reg && !projects.some((p) => p.id === g.project) ? o("v:" + g.project, esc(g.project)) : "") + `</optgroup>`;
   };
-  const row = (g) => `<div class="eg-row" data-id="${esc(g.id || "")}"><input class="eg-t" value="${esc(g.title)}" placeholder="Group name">`
+  const row = (g) => `<div class="eg-row" data-id="${esc(g.id || "")}" data-color="${esc(g.color || "")}"><button type="button" class="eg-c${g.color ? "" : " none"}" style="${g.color ? `background:${esc(g.color)}` : ""}" title="Its colour" aria-label="Colour"></button><input class="eg-t" value="${esc(g.title)}" placeholder="Group name">`
     + `<select class="eg-p">${opts(g)}</select><button type="button" class="ghost eg-up" title="Move up">&uarr;</button>`
     + `<button type="button" class="ghost eg-del" title="Delete">&#10005;</button></div>`;
   const back = modal("Groups and projects", `<p class="muted" style="font-size:12px">Link each group to its job on the Projects page: its tasks then count there, link that job's issues, sheets and 3D views, and post updates to the job's chat channel.</p>`
     + `<div class="eg">${T.groups().map(row).join("")}</div><button type="button" class="ghost eg-add">+ Add group</button>`, "Save");
   const form = document.querySelector(".t-modal");
   form.querySelector(".eg-add").onclick = () => {
-    form.querySelector(".eg").insertAdjacentHTML("beforeend", row({ title: "", project: "", reg: "" }));
+    form.querySelector(".eg").insertAdjacentHTML("beforeend", row({ title: "", project: "", reg: "", color: PALETTE12[form.querySelectorAll(".eg-row").length % PALETTE12.length] }));
     form.querySelector(".eg .eg-row:last-child input").focus();
   };
   const dels = [];
@@ -779,11 +800,22 @@ async function editGroups() {
     const r = ev.target.closest(".eg-row");
     if (ev.target.closest(".eg-del")) { if (r.dataset.id) dels.push(r.dataset.id); r.remove(); }
     if (ev.target.closest(".eg-up") && r.previousElementSibling) r.parentNode.insertBefore(r, r.previousElementSibling);
+    // its colour: one of the twelve, or none
+    const cb = ev.target.closest(".eg-c");
+    if (cb) {
+      const box = pop(cb, `<div class="eg-sw">${PALETTE12.map((c) => `<button type="button" data-sw="${c}" style="background:${c}" title="${c}"${c === r.dataset.color ? ' class="on"' : ""}></button>`).join("")}<button type="button" data-sw="" class="none${r.dataset.color ? "" : " on"}" title="No colour"></button></div>`, 236);
+      box.onclick = (e) => {
+        const b = e.target.closest("[data-sw]"); if (!b) return;
+        r.dataset.color = b.dataset.sw;
+        cb.style.background = b.dataset.sw; cb.classList.toggle("none", !b.dataset.sw);
+        closePop();
+      };
+    }
   };
   const f = await back;
   if (!f) return;
   const groups = [...f.querySelectorAll(".eg-row")].map((r, i) => ({
-    id: r.dataset.id || undefined, title: r.querySelector(".eg-t").value.trim() || "Group",
+    id: r.dataset.id || undefined, title: r.querySelector(".eg-t").value.trim() || "Group", color: r.dataset.color || "",
     ...(() => {
       const v = r.querySelector(".eg-p").value;
       return v.startsWith("r:") ? { reg: v.slice(2) } : { reg: "", project: v.slice(2) };

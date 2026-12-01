@@ -2,7 +2,7 @@
  * under an arrow, every cell editable where it stands. */
 
 import { METHOD_OPTS, isMethod } from "./tasks-util.js";
-import { esc, avatar, people, fmtDate, fmtWhen, isOverdue, priorityPill, progress, percentBar, pickPeople, pickOne, pickDate, PRIORITIES, PRI_RANK, toast } from "./tasks-util.js";
+import { esc, avatar, people, fmtDate, fmtWhen, isOverdue, priorityPill, progress, percentBar, pickPeople, pickOne, pickDate, PRIORITIES, PRI_RANK, inlineRename } from "./tasks-util.js";
 import { badge } from "./filelinks.js";
 import * as Clip from "./tasks-clip.js";
 
@@ -95,7 +95,8 @@ function cell(T, t, c) {
 }
 
 function row(T, t, cols, depth) {
-  const kids = sortTasks(T, T.children(t.id));
+  // sub-tasks always in their own (manual) order: a column sort orders the tasks, not their sub-tasks
+  const kids = T.children(t.id);
   const open = T.S.expanded.has(t.id);
   const meta = [
     kids.length ? `<span class="tl-m" title="Sub-tasks">&#8627; ${kids.filter((k) => k.done).length}/${kids.length}</span>` : "",
@@ -111,7 +112,7 @@ function row(T, t, cols, depth) {
     + `<div class="tl-c tl-title" style="padding-left:${8 + depth * indent()}px">`
     + (kids.length ? `<button class="tl-exp ghost${open ? " open" : ""}" data-act="exp">&#9656;</button>` : `<span class="tl-exp"></span>`)
     + `<button class="tick${t.done ? " on" : ""}" data-act="done" title="${t.done ? "Mark not done" : "Mark done"}"></button>`
-    + `<span class="tl-t" data-act="open">${esc(t.title || "Untitled task")}</span>${meta}`
+    + `<span class="tl-t" data-act="open"${T.canEdit() ? ` title="Click to rename"` : ""}>${esc(t.title || "Untitled task")}</span>${meta}`
     + (T.canEdit() && depth + 1 < T.MAX_DEPTH ? `<button class="ghost tl-addsub" data-act="addsub" title="Add a sub-task">+</button>` : "") + `</div>`
     + cols.map((c) => `<div class="tl-c" data-col="${esc(c.k)}">${cell(T, t, c)}</div>`).join("")
     + `</div>`;
@@ -184,7 +185,7 @@ export function render(T, el) {
   for (const b of buckets) {
     if (S.groupBy !== "group" && !b.tasks.length && b.key !== "_") continue;
     const shut = S.collapsed.has(b.key);
-    h += `<div class="tl-group" data-b="${esc(b.key)}">`
+    h += `<div class="tl-group${b.color ? " gc" : ""}" data-b="${esc(b.key)}"${b.color ? ` style="--gc:${esc(b.color)}"` : ""}>`
       + `<div class="tl-gh"><button class="ghost tl-gt" data-act="fold">${shut ? "&#9656;" : "&#9662;"}</button>`
       + `<b>${esc(b.title)}</b> <span class="muted">${b.tasks.length}</span>`
       + groupLinks(b)
@@ -346,6 +347,8 @@ function wire(T, el, buckets) {
       return;
     }
     if (act && act.dataset.act === "done") return T.toggleDone(t);
+    // a click on the title itself renames it in place (the rest of the row opens it)
+    if (act && act.dataset.act === "open" && T.canEdit() && !(ev.ctrlKey || ev.metaKey || ev.shiftKey)) return rename(T, act, t);
     const c = ev.target.closest("[data-col]");
     if (!c || !T.canEdit()) return T.openTask(t.id);
     const k = c.dataset.col;
@@ -381,7 +384,7 @@ function wire(T, el, buckets) {
     const r = ev.target.closest(".tl-row[data-id]");
     const g = ev.target.closest(".tl-group");
     if (!r && !(g && ev.target.closest(".tl-gh"))) return;
-    Clip.menu(T, ev, r ? T.task(r.dataset.id) : null, g ? bucketOf(g.dataset.b) : null);
+    Clip.menu(T, ev, r ? T.task(r.dataset.id) : null, g ? bucketOf(g.dataset.b) : null, (x) => { const sp = el.querySelector(`.tl-row[data-id="${CSS.escape(x.id)}"] .tl-t`); if (sp) rename(T, sp, x); });
   };
   el.onkeydown = (ev) => {
     const inp = ev.target.closest(".tl-new");
@@ -415,22 +418,9 @@ function wire(T, el, buckets) {
     ev.dataTransfer.setData("text/plain", dragId);
     r.classList.add("dragging");
   };
-  el.ondragend = () => { dragId = null; T.S.dragging = false; for (const x of el.querySelectorAll(".drop-before, .drop-in, .drop-nest, .drop-last, .dragging")) x.classList.remove("drop-before", "drop-in", "drop-nest", "drop-last", "dragging"); };
-  /* dropped on the right half of a task's title: it becomes that task's
-     sub-task (as in Lark), unless that makes a loop or goes too deep */
-  const nestTarget = (ev, r) => {
-    if (!r || r.dataset.id === dragId) return null;
-    const cell = ev.target.closest(".tl-title");
-    if (!cell) return null;
-    const box = cell.getBoundingClientRect();
-    if (ev.clientX < box.left + box.width * 0.45) return null;
-    const par = T.task(r.dataset.id), t = T.task(dragId);
-    if (!par || !t || par.id === t.parent_id) return null;
-    if (T.descendants(t.id).some((k) => k.id === par.id)) return null;
-    const below = (id) => Math.max(0, ...T.children(id).map((k) => 1 + below(k.id)));
-    if (T.depth(par.id) + 1 + below(t.id) >= T.MAX_DEPTH) return null;
-    return par;
-  };
+  const CLS = ["drop-before", "drop-after", "drop-in", "drop-nest", "drop-last"];
+  const clearDrop = () => { for (const x of el.querySelectorAll(CLS.map((c) => "." + c).join(","))) x.classList.remove(...CLS); };
+  el.ondragend = () => { dragId = null; T.S.dragging = false; clearDrop(); for (const x of el.querySelectorAll(".dragging")) x.classList.remove("dragging"); };
   /* may the dragged task go under this one (no loop, not too deep)? */
   const canUnder = (pid) => {
     const t = T.task(dragId), par = T.task(pid);
@@ -439,11 +429,15 @@ function wire(T, el, buckets) {
     const below = (id) => Math.max(0, ...T.children(id).map((k) => 1 + below(k.id)));
     return T.depth(pid) + 1 + below(t.id) < T.MAX_DEPTH;
   };
-  /* before a sub-task: a sub-task of the same task, just above it */
-  const subBefore = (r) => {
-    if (!r || !r.classList.contains("sub") || r.dataset.id === dragId) return null;
-    const o = T.task(r.dataset.id);
-    return o && o.parent_id && canUnder(o.parent_id) ? o : null;
+  /* where on a row it would go: the upper half before it, the lower half after it; the middle of
+     the right part of its title (the last 30%) makes it that row's sub-task (as in Lark) */
+  const zone = (ev, r) => {
+    if (!r || r.dataset.id === dragId) return null;
+    const rb = r.getBoundingClientRect(), cell = r.querySelector(".tl-title"), cb = cell ? cell.getBoundingClientRect() : rb;
+    const fy = (ev.clientY - rb.top) / Math.max(1, rb.height);
+    const par = T.task(r.dataset.id), t = T.task(dragId);
+    if (ev.clientX > cb.left + cb.width * 0.7 && ev.clientX < cb.right && fy > 0.2 && fy < 0.8 && par && t && par.id !== t.parent_id && canUnder(par.id)) return "nest";
+    return fy < 0.5 ? "before" : "after";
   };
   /* on a task's "+ Add sub-task" line: its last sub-task */
   const lastUnder = (ev) => {
@@ -456,25 +450,20 @@ function wire(T, el, buckets) {
     const g = ev.target.closest(".tl-group");
     if (!g) return;
     ev.preventDefault();
-    for (const x of el.querySelectorAll(".drop-before, .drop-in, .drop-nest, .drop-last")) x.classList.remove("drop-before", "drop-in", "drop-nest", "drop-last");
+    clearDrop();
     const r = ev.target.closest(".tl-row[data-id]");
     const last = lastUnder(ev);
-    if (last) last.n.classList.add("drop-last");
-    else if (nestTarget(ev, r)) r.classList.add("drop-nest");
-    else if (subBefore(r)) r.classList.add("drop-before");
-    else if (r && !r.classList.contains("sub") && r.dataset.id !== dragId) r.classList.add("drop-before");
-    else g.classList.add("drop-in");
+    if (last) { last.n.classList.add("drop-last"); return; }
+    const z = zone(ev, r);
+    if (z === "nest") r.classList.add("drop-nest");
+    else if (z && (!r.classList.contains("sub") || canUnder(T.task(r.dataset.id).parent_id))) r.classList.add(z === "before" ? "drop-before" : "drop-after");
+    else if (!r) g.classList.add("drop-in");
   };
-  /* a sub-task of pid, before beforeId (or last) */
-  const moveUnder = (t, pid, beforeId) => {
+  /* a sub-task of pid, at place i among its other sub-tasks */
+  const moveUnder = (t, pid, i) => {
     const par = T.task(pid);
-    const sibs = T.children(pid).filter((k) => k.id !== t.id);
-    const i = beforeId ? sibs.findIndex((k) => k.id === beforeId) : sibs.length;
-    const prev = sibs[i - 1], next = sibs[i];
-    const sort = prev && next ? (prev.sort + next.sort) / 2 : prev ? prev.sort + 1 : next ? next.sort - 1 : 1;
     T.S.expanded.add(pid);
-    if (sortState() && sortState().k && t.parent_id === pid) toast("Moved - the list is sorted by a column; click its heading until the arrows go to see your own order");
-    return T.save(t.id, { parent_id: pid, group_id: par.group_id, sort });
+    T.reorder(pid, t.id, i, t.parent_id === pid ? null : { parent_id: pid, group_id: par.group_id });
   };
   el.ondrop = (ev) => {
     if (!dragId) return;
@@ -483,18 +472,31 @@ function wire(T, el, buckets) {
     const r = ev.target.closest(".tl-row[data-id]");
     const t = T.task(dragId);
     const b = g && bucketOf(g.dataset.b);
+    const z = zone(ev, r);
+    clearDrop();
     if (!t || !b) return;
     const last = lastUnder(ev);
-    if (last) return moveUnder(t, last.pid, null);
-    const sib = !nestTarget(ev, r) && subBefore(r);
-    if (sib) return moveUnder(t, sib.parent_id, sib.id);
-    const par = nestTarget(ev, r);
-    if (par) {
-      const last = T.children(par.id).reduce((m, k) => Math.max(m, k.sort), 0);
-      T.S.expanded.add(par.id);
-      return T.save(t.id, { parent_id: par.id, group_id: par.group_id, sort: last + 1 });
+    if (last) return moveUnder(t, last.pid, T.children(last.pid).filter((k) => k.id !== t.id).length);
+    const o = r && T.task(r.dataset.id);
+    if (z === "nest") return moveUnder(t, o.id, T.children(o.id).filter((k) => k.id !== t.id).length);
+    // before or after a sub-task: among that task's sub-tasks
+    if (o && o.parent_id && z && canUnder(o.parent_id)) {
+      const sibs = T.children(o.parent_id).filter((k) => k.id !== t.id);
+      const i = sibs.findIndex((k) => k.id === o.id);
+      return moveUnder(t, o.parent_id, z === "before" ? i : i + 1);
     }
+    // before or after a task, or into the group
     if (t.parent_id) T.save(t.id, { parent_id: "" });      // a sub-task dragged out becomes a task
-    T.dropInto(t, b, r && !r.classList.contains("sub") && r.dataset.id !== dragId ? r.dataset.id : null);
+    let before = null;
+    if (o && !o.parent_id && z) {
+      if (z === "before") before = o.id;
+      else { const tops = b.tasks.filter((x) => x.id !== t.id); const i = tops.findIndex((x) => x.id === o.id); before = tops[i + 1] ? tops[i + 1].id : null; }
+    }
+    T.dropInto(t, b, before);
   };
+}
+
+/* the title renamed where it stands */
+function rename(T, span, t) {
+  inlineRename(span, t.title, (v) => T.save(t.id, { title: v }));
 }

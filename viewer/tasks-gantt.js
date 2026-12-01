@@ -21,14 +21,17 @@ function spanOf(t) {
 }
 
 const DONE = "#16a34a";
-function colourOf(t) {
+function colourOf(t, T) {
   if (t.done) return DONE;
   if (isOverdue(t)) return "#e2453c";
+  // grouped by group: the group's own colour, where it has one
+  const g = T && T.S.groupBy === "group" && T.S.groups.get(t.group_id);
+  if (g && g.color) return g.color;
   return t.owners[0] ? avatarColor(t.owners[0].name) : "#3b82f6";
 }
 
 const LEGEND = `<span class="gt-leg">`
-  + `<span><i class="lg-bar" style="--c:#3b82f6"></i>Planned (colour of the first owner)</span>`
+  + `<span><i class="lg-bar" style="--c:#3b82f6"></i>Planned (its group's colour, else the first owner's)</span>`
   + `<span><i class="lg-bar fill" style="--c:#3b82f6"></i>Hatched part = % complete</span>`
   + `<span><i class="lg-bar" style="--c:${DONE}"></i>Done</span>`
   + `<span><i class="lg-bar" style="--c:#e2453c"></i>Overdue</span>`
@@ -93,7 +96,7 @@ export function render(T, el) {
     const sp = spanOf(t);
     if (!sp) return `<span class="gt-hint">${T.canEdit() ? "click to schedule" : ""}</span>`;
     const [s, e, kind] = sp;
-    const col = colourOf(t);
+    const col = colourOf(t, T);
     const ms = T.isMilestone(t);
     const tip = `${t.title}\n${kind === "plan" ? fmtDate(s) + " - " + fmtDate(e) : kind === "due" ? "Due " + fmtDate(e)
       : kind === "open" ? "Started " + fmtDate(s) + " - no due date" : "No dates - shown from when it was made"}${t.done ? "\nDone" : isOverdue(t) ? "\nOverdue" : ""}`;

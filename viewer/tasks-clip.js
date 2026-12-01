@@ -148,7 +148,7 @@ export function paste(T, where) {
 
 /* ------------------------------------------------------------ the menu */
 
-export function menu(T, ev, t, bucket) {
+export function menu(T, ev, t, bucket, onRename) {
   ev.preventDefault();
   const S = T.S;
   if (t && !S.picked.has(t.id) && S.picked.size) { S.picked.clear(); T.render(); }
@@ -158,6 +158,7 @@ export function menu(T, ev, t, bucket) {
   const ed = T.canEdit();
   const name = (x) => esc(`"${(x.title || "task").slice(0, 30)}"`);
   let h = "";
+  if (ed && t && onRename && sel.length <= 1) h += `<div class="po-row" data-c="rename">Rename ${name(t)}</div>`;
   if (sel.length) h += `<div class="po-row" data-c="copy">Copy ${sel.length > 1 ? sel.length + " tasks" : name(sel[0])}${sel.some((x) => T.children(x.id).length) ? " with sub-tasks" : ""}</div>`;
   if (ed && n && t) {
     h += `<div class="po-row" data-c="sub">Paste ${n} as sub-task${n === 1 ? "" : "s"} of ${name(t)}</div>`
@@ -172,7 +173,8 @@ export function menu(T, ev, t, bucket) {
     if (!b) return;
     closePop();
     const c = b.dataset.c;
-    if (c === "copy") copy(T, sel);
+    if (c === "rename") onRename(t);
+    else if (c === "copy") copy(T, sel);
     else if (c === "sub") paste(T, { parent: t });
     else if (c === "after") paste(T, { after: t });
     else if (c === "group") paste(T, { group: bucket.group.id });

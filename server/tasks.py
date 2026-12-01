@@ -228,6 +228,7 @@ CREATE TABLE IF NOT EXISTS reg_members (
 MIGRATIONS = (
     ("tasks", "ext_id", "TEXT NOT NULL DEFAULT ''"),      # the Lark task id, so a re-import updates
     ("groups", "reg", "TEXT NOT NULL DEFAULT ''"),        # projects.id
+    ("groups", "color", "TEXT NOT NULL DEFAULT ''"),      # #rrggbb, or '' for none (the Tasks page draws it)
     ("comments", "files", "TEXT NOT NULL DEFAULT '[]'"),  # attachments (chat.py stores them)
     ("projects", "viewers", "TEXT NOT NULL DEFAULT '[]'"), # every viewer project (model + sheets) of a job
     ("comments", "edited_at", "TEXT NOT NULL DEFAULT ''"),  # changed by its writer after posting
@@ -487,7 +488,7 @@ def group_row(r):
     if r["deleted"]:
         return {"id": r["id"], "deleted": True, "rev": r["rev"]}
     return {"id": r["id"], "list_id": r["list_id"], "title": r["title"], "project": r["project"] or "",
-            "reg": r["reg"] or "", "sort": r["sort"], "rev": r["rev"]}
+            "reg": r["reg"] or "", "color": (r["color"] if "color" in r.keys() else "") or "", "sort": r["sort"], "rev": r["rev"]}
 
 
 def field_row(r):
@@ -1269,12 +1270,15 @@ def register(app, core):
                         reg = ""
                     elif rr["viewer"]:
                         pid = rr["viewer"]
+                # its colour: #rrggbb, or '' for none
+                col = g.get("color") if "color" in g else (old["color"] if old else "")
+                col = col.lower() if isinstance(col, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", col) else ""
                 if old:
-                    d.execute("UPDATE groups SET title = ?, project = ?, reg = ?, sort = ?, rev = ?, deleted = 0 WHERE id = ?",
-                              (title, pid, reg, sort, rev, gid))
+                    d.execute("UPDATE groups SET title = ?, project = ?, reg = ?, color = ?, sort = ?, rev = ?, deleted = 0 WHERE id = ?",
+                              (title, pid, reg, col, sort, rev, gid))
                 else:
-                    d.execute("INSERT INTO groups (id, list_id, title, project, reg, sort, rev) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                              (gid, lid, title, pid, reg, sort, rev))
+                    d.execute("INSERT INTO groups (id, list_id, title, project, reg, color, sort, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                              (gid, lid, title, pid, reg, col, sort, rev))
             d.execute("UPDATE lists SET rev = ? WHERE id = ?", (rev, lid))
         return {"rev": rev}
 

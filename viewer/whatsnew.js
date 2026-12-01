@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-14", date: "1 Dec 2026",
+    items: [
+      "**Sub-tasks in your own order:** dragging a sub-task now works in the List and in the task's panel - first, between two, or last (drop it on the space under the last one in the panel). A sub-task dropped on the upper or lower half of another goes before or after it; to make it a sub-task of that one, drop it on the right end of its title (it says *make sub-task*). In the panel, **Alt+↑ / Alt+↓** moves the sub-task you are on. A column sort orders the tasks, never the sub-tasks.",
+      "**Rename by clicking the title** in the List, on a Kanban card or in a task's sub-tasks: type, then Enter (Esc keeps the old name). A click anywhere else on the row still opens the task; right-click > **Rename** does the same.",
+      "**Group colours:** in **... > Groups and projects**, click the square before a group's name to give it one of twelve colours (or none). Its heading, its rows' left edge, its Kanban column and cards, and its Gantt bars (grouped by group) show it.",
+    ],
+  },
+  {
     version: "2027-04-13", date: "1 Dec 2026",
     items: [
       "**Plan style** for the whole project (the palette button on 3 · Units, then *Plan style …*): a preset - **Working** (hatched, as before), **Sales brochure** (solid black structure, light grey blockwork, cream rooms), **Rayon-like** (soft charcoal poché, muted room fills by type, fine furniture lines) or **Monochrome print** - and over it, for RC, blockwork and precast each, a pattern (solid, diagonal, dense, cross-hatch, concrete, brick, insulation, dots, outline only) with its colour, background and scale; the rooms' fills; and the weights of the cut walls, the fittings and the dimensions. It is saved with the project and used on 3 · Units, 4 · Floors, the brochure and the exports.",

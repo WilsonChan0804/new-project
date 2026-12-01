@@ -9,6 +9,7 @@
  * An activity can make or link a task (Tasks) and be discussed in Chat.
  */
 
+import { PALETTE12 } from "./palette12.js";
 import { api, project } from "./nav.js";
 import { ensureSignedIn, header } from "./pagekit.js";
 import { $, esc, toast, pop, closePop, modal, uid, placeAt } from "./tasks-util.js";
@@ -44,7 +45,7 @@ export const DEFAULT_CATS = [
   { id: "ten", name: "Tender", color: "#c98a1b" }, { id: "con", name: "Construction", color: "#2e7d32" },
   { id: "cli", name: "Client / milestone", color: "#5f6670" }, { id: "oth", name: "Other", color: "#8d6e63" },
 ];
-const PALETTE = ["#4a78a8", "#2b6cb0", "#00838f", "#2e7d32", "#7cb342", "#c98a1b", "#ef6c00", "#c62828", "#ad1457", "#7b5ea7", "#5f6670", "#8d6e63"];
+const PALETTE = PALETTE12;
 const FORMAT = { date: "d-mon-yy", unit: "d", rowh: "normal", text: 12.5, label: "party", zebra: false, shade: true, today: true,
   summary: "bracket", msdate: true, grid: "unit", boldsum: true, weekno: false, solidred: false };
 

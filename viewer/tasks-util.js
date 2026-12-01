@@ -340,3 +340,36 @@ export const METHOD_OPTS = [
   { value: "AND", label: "<b>AND</b> &nbsp;<small>every owner completes their own part</small>" },
 ];
 export const isMethod = (f) => f && f.name.trim().toLowerCase() === "completion method";
+
+/* A title renamed where it stands: the text swapped for a box with it, Enter or leaving
+   saves (when changed), Esc puts it back. The row it is in stops being draggable meanwhile. */
+export function inlineRename(el, value, onSave) {
+  if (!el || el.querySelector("input.t-ren")) return;
+  const drag = el.closest("[draggable]");
+  if (drag) drag.setAttribute("draggable", "false");
+  const inp = document.createElement("input");
+  inp.className = "t-ren";
+  inp.value = value || "";
+  inp.setAttribute("aria-label", "Task title");
+  const old = el.innerHTML;
+  el.innerHTML = "";
+  el.appendChild(inp);
+  inp.focus();
+  inp.select();
+  let done = false;
+  const end = (save) => {
+    if (done) return;
+    done = true;
+    const v = inp.value.trim();
+    if (drag) drag.setAttribute("draggable", "true");
+    el.innerHTML = old;
+    if (save && v && v !== (value || "")) onSave(v);
+  };
+  inp.onkeydown = (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Enter") { ev.preventDefault(); end(true); }
+    else if (ev.key === "Escape") { ev.preventDefault(); end(false); }
+  };
+  inp.onblur = () => end(true);
+  for (const k of ["click", "mousedown", "dblclick"]) inp.addEventListener(k, (ev) => ev.stopPropagation());
+}

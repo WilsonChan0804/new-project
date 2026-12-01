@@ -1,7 +1,7 @@
 /* Kanban: a column per group (or owner, priority, status, due - whatever
  * "Group by" says), a card per task; drag a card to move it. */
 
-import { esc, people, fmtDate, isOverdue, priorityPill, progress } from "./tasks-util.js";
+import { esc, people, fmtDate, isOverdue, priorityPill, progress, inlineRename } from "./tasks-util.js";
 import { badge } from "./filelinks.js";
 import { groupLinks } from "./tasks-list.js";
 
@@ -11,7 +11,7 @@ function card(T, t) {
   const personFields = T.fields().filter((f) => !T.S.hidden.has("f:" + f.id));
   const kinds = [...new Set(t.links.map((l) => l.kind))];
   return `<div class="kb-card${t.done ? " done" : ""}${T.S.openId === t.id ? " sel" : ""}" data-id="${esc(t.id)}"${T.canEdit() ? ` draggable="true"` : ""}>`
-    + `<div class="kb-top"><button class="tick${t.done ? " on" : ""}" data-act="done"></button><span class="kb-t">${esc(t.title || "Untitled task")}</span></div>`
+    + `<div class="kb-top"><button class="tick${t.done ? " on" : ""}" data-act="done"></button><span class="kb-t"${T.canEdit() ? ` data-ren="1" title="Click to rename"` : ""}>${esc(t.title || "Untitled task")}</span></div>`
     + `<div class="kb-line">${span ? `<span class="${isOverdue(t) ? "bad" : "muted"}">&#128197; ${esc(span)}</span>` : ""}<span class="spacer"></span>${people(t.owners, 3)}</div>`
     + (p.total ? `<div class="kb-line">${progress(p.done, p.total)} <small class="muted">${p.done}/${p.total}</small></div>` : "")
     + ((t.links.length || t.comment_count) ? `<div class="kb-line muted">${kinds.slice(0, 4).map(badge).join(" ")}`
@@ -30,7 +30,7 @@ export function render(T, el) {
   const buckets = T.buckets(T.visible()).filter((b) => S.groupBy === "group" || b.tasks.length || b.key === "_");
   const x = el.querySelector(".kb") ? el.querySelector(".kb").scrollLeft : 0;
   el.innerHTML = `<div class="kb">` + buckets.map((b) =>
-    `<section class="kb-col" data-b="${esc(b.key)}"><header><b>${esc(b.title)}</b> <span class="muted">${b.tasks.length}</span>`
+    `<section class="kb-col${b.color ? " gc" : ""}" data-b="${esc(b.key)}"${b.color ? ` style="--gc:${esc(b.color)}"` : ""}><header><b>${esc(b.title)}</b> <span class="muted">${b.tasks.length}</span>`
     + `</header>` + (b.project || (b.group && b.group.reg) ? `<div class="kb-links">${groupLinks(b)}</div>` : "")
     + `<div class="kb-cards">${b.tasks.map((t) => card(T, t)).join("")}</div>`
     + (T.canEdit() && (S.groupBy !== "group" || b.group) ? `<input class="kb-new" placeholder="+ New task">` : "")
@@ -45,6 +45,9 @@ export function render(T, el) {
     if (!c) return;
     const t = T.task(c.dataset.id);
     if (ev.target.closest("[data-act=done]")) return T.toggleDone(t);
+    // its title renamed where it stands; the rest of the card opens it
+    const rn = ev.target.closest(".kb-t[data-ren]");
+    if (rn && T.canEdit()) return inlineRename(rn, t.title, (v) => T.save(t.id, { title: v }));
     T.openTask(t.id);
   };
   el.onkeydown = (ev) => {

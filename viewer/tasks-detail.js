@@ -5,7 +5,7 @@
 import * as Clip from "./tasks-clip.js";
 import { formatHtml } from "./chatfmt.js";
 import { METHOD_OPTS, isMethod, ic } from "./tasks-util.js";
-import { $, esc, avatar, people, fmtDate, fmtWhen, ago, isOverdue, priorityPill, percentBar, pickPeople, pickOne, pickDate, PRIORITIES, toast, modal } from "./tasks-util.js";
+import { $, esc, avatar, people, fmtDate, fmtWhen, ago, isOverdue, priorityPill, percentBar, pickPeople, pickOne, pickDate, PRIORITIES, toast, modal, inlineRename } from "./tasks-util.js";
 import { chip, makeLink, classify, linkify } from "./filelinks.js";
 import { upload, filesHtml, pendingHtml, catchFiles } from "./uploads.js";
 import { elementsBlock, wireElementBlocks } from "./revit.js";
@@ -134,9 +134,10 @@ function paint(T) {
       <textarea class="td-desc" rows="3" placeholder="${ed ? "Add description" : ""}"${ed ? "" : " readonly"}>${esc(t.description)}</textarea>
 
       ${canSub || kids.length ? `<h4>Sub-tasks ${kids.length ? `<span class="muted">${kids.filter((k) => k.done).length} / ${kids.length}</span>` : ""}</h4>
-      <div class="td-subs">${kids.map((k) => `<div class="td-sub${k.done ? " done" : ""}" data-id="${esc(k.id)}"${ed ? ` draggable="true" title="Drag to change the order"` : ""}>`
+      <div class="td-subs${ed ? " can" : ""}">${kids.map((k) => `<div class="td-sub${k.done ? " done" : ""}" data-id="${esc(k.id)}"${ed ? ` draggable="true" tabindex="0" title="Drag to change the order (or Alt+Up / Alt+Down)"` : ""}>`
         + (ed ? `<span class="td-grip" aria-hidden="true">&#8942;&#8942;</span>` : "")
-        + `<button class="tick${k.done ? " on" : ""}" data-act="subdone"></button><span class="td-st" data-open="${esc(k.id)}">${esc(k.title || "Untitled")}</span>`
+        + `<button class="tick${k.done ? " on" : ""}" data-act="subdone"></button><span class="td-st"${ed ? ` data-ren="${esc(k.id)}" title="Click to rename"` : ` data-open="${esc(k.id)}"`}>${esc(k.title || "Untitled")}</span>`
+        + (ed ? `<button class="ghost td-subopen" data-open="${esc(k.id)}" title="Open this sub-task" aria-label="Open">&#8250;</button>` : "")
         + (T.children(k.id).length ? `<span class="td-subn muted" data-open="${esc(k.id)}" title="Sub-tasks">${T.progressOf(k.id).done} / ${T.children(k.id).length}</span>` : "")
         + percentBar(T.percentOf(k.id), k.percent_at, k.percent_by)
         + `<span class="spacer"></span>${k.due ? `<small class="${isOverdue(k) ? "bad" : "muted"}">${esc(fmtDate(k.due))}</small>` : ""}${people(k.owners, 2)}</div>`).join("")}</div>
@@ -211,6 +212,9 @@ function wire(T, box, t) {
   box.onclick = async (ev) => {
     const op = ev.target.closest("[data-open]");
     if (op) { ev.preventDefault(); return T.openTask(op.dataset.open); }
+    // a sub-task's title: renamed where it stands
+    const rn = ev.target.closest("[data-ren]");
+    if (rn) { const k = T.task(rn.dataset.ren); if (k) inlineRename(rn, k.title, (v) => T.save(k.id, { title: v })); return; }
     const rm = ev.target.closest("[data-remove]");
     if (rm) {
       return T.save(t.id, { links: t.links.filter((l) => l.id !== rm.dataset.remove) });
@@ -302,35 +306,55 @@ function wire(T, box, t) {
   const subs = box.querySelector(".td-subs");
   if (subs && subs.querySelector('[draggable="true"]')) {
     let did = null;
-    const clear = () => { for (const x of subs.querySelectorAll(".drop-before, .drop-end")) x.classList.remove("drop-before", "drop-end"); subs.classList.remove("drop-end"); };
+    const clear = () => { for (const x of subs.querySelectorAll(".drop-before, .drop-after")) x.classList.remove("drop-before", "drop-after"); subs.classList.remove("drop-end"); };
     subs.ondragstart = (ev) => {
       const r = ev.target.closest(".td-sub");
       if (!r) return;
       did = r.dataset.id;
+      T.S.dragging = true;     // the 5 s refresh waits: a redraw would drop it
       ev.dataTransfer.effectAllowed = "move";
       ev.dataTransfer.setData("text/plain", did);
       r.classList.add("dragging");
     };
-    subs.ondragend = () => { did = null; clear(); for (const x of subs.querySelectorAll(".dragging")) x.classList.remove("dragging"); };
+    subs.ondragend = () => { did = null; T.S.dragging = false; clear(); for (const x of subs.querySelectorAll(".dragging")) x.classList.remove("dragging"); };
+    /* over a row: before it (its upper half) or after it (its lower half); below the rows: last */
+    const at = (ev) => {
+      const r = ev.target.closest(".td-sub");
+      const sibs = T.children(t.id).filter((k) => k.id !== did);
+      if (!r) return { i: sibs.length, end: true };
+      if (r.dataset.id === did) return null;
+      const b = r.getBoundingClientRect(), after = ev.clientY > b.top + b.height / 2;
+      const i = sibs.findIndex((k) => k.id === r.dataset.id);
+      return { i: after ? i + 1 : i, r, after };
+    };
     subs.ondragover = (ev) => {
       if (!did) return;
       ev.preventDefault();
       clear();
-      const r = ev.target.closest(".td-sub");
-      if (r && r.dataset.id !== did) r.classList.add("drop-before"); else if (!r) subs.classList.add("drop-end");
+      const p = at(ev);
+      if (!p) return;
+      if (p.end) subs.classList.add("drop-end");
+      else p.r.classList.add(p.after ? "drop-after" : "drop-before");
     };
     subs.ondrop = (ev) => {
       if (!did) return;
       ev.preventDefault();
-      const r = ev.target.closest(".td-sub");
-      const before = r && r.dataset.id !== did ? r.dataset.id : null;
-      if (r && !before) { clear(); return; }
-      const sibs = T.children(t.id).filter((k) => k.id !== did);
-      const i = before ? sibs.findIndex((k) => k.id === before) : sibs.length;
-      const prev = sibs[i - 1], next = sibs[i];
-      const sort = prev && next ? (prev.sort + next.sort) / 2 : prev ? prev.sort + 1 : next ? next.sort - 1 : 1;
+      const p = at(ev), id = did;
       clear();
-      T.save(did, { sort });
+      T.S.dragging = false;
+      if (p) T.reorder(t.id, id, p.i);
+    };
+    // the keyboard: Alt+Up / Alt+Down moves the sub-task in focus one place
+    subs.onkeydown = (ev) => {
+      if (!ev.altKey || (ev.key !== "ArrowUp" && ev.key !== "ArrowDown")) return;
+      const r = ev.target.closest(".td-sub");
+      if (!r) return;
+      ev.preventDefault();
+      const sibs = T.children(t.id), i = sibs.findIndex((k) => k.id === r.dataset.id);
+      const j = ev.key === "ArrowUp" ? i - 1 : i + 1;
+      if (i < 0 || j < 0 || j >= sibs.length) return;
+      T.reorder(t.id, r.dataset.id, j);
+      setTimeout(() => { const n = box.querySelector(`.td-sub[data-id="${CSS.escape(r.dataset.id)}"]`); if (n) n.focus(); }, 0);
     };
   }
   const ns = box.querySelector(".td-newsub");

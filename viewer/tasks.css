@@ -591,3 +591,26 @@ button svg.ic { pointer-events: none; }
 .q-goview:hover { border-color: var(--accent); }
 .q-partpick { position: fixed; z-index: 3000; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 12px; }
 .q-partpick button { text-align: left; }
+/* a title renamed where it stands */
+input.t-ren { font: inherit; width: 100%; min-width: 120px; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel); color: inherit; box-shadow: 0 0 0 3px var(--accent-soft); }
+.tl-t[title="Click to rename"]:hover, .kb-t[data-ren]:hover, .td-st[data-ren]:hover { text-decoration: underline dotted; text-underline-offset: 3px; cursor: text; }
+/* sub-task drops: after a row, and the room below the last one */
+.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.td-sub.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.td-subs.can { padding-bottom: 14px; }
+.td-subs.drop-end { box-shadow: inset 0 -2px 0 var(--accent); }
+.td-sub:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.td-subopen { padding: 0 6px; font-size: 16px; line-height: 1; color: var(--muted); }
+.td-subopen:hover { color: var(--accent-deep); }
+
+/* Group colours: a bar and tint on the group's header, its rows' and cards' left edge */
+.tl-group.gc .tl-gh { border-left: 4px solid var(--gc); background: color-mix(in srgb, var(--gc) 12%, transparent); border-radius: 4px; padding-left: 8px; }
+.tl-group.gc .tl-row[data-id] > .tl-title { box-shadow: inset 3px 0 0 var(--gc); }
+.kb-col.gc { border-top: 4px solid var(--gc); background: color-mix(in srgb, var(--gc) 6%, var(--panel-2)); }
+.kb-col.gc .kb-card { border-left: 3px solid var(--gc); }
+.eg-c { width: 22px; height: 22px; border-radius: 5px; border: 1px solid var(--line); padding: 0; cursor: pointer; }
+.eg-c.none, .eg-sw .none { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--line) 5px 6px) !important; }
+.eg-sw { display: grid; grid-template-columns: repeat(7, 22px); gap: 6px; padding: 4px; }
+.eg-sw button { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(0,0,0,.15); padding: 0; cursor: pointer; }
+.eg-sw button.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tl-row.drop-nest > .tl-title::after { content: "→ make sub-task"; margin-left: auto; flex: none; font-size: 11px; color: var(--accent-deep); background: var(--accent-soft); border-radius: 4px; padding: 1px 6px; }
