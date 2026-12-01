@@ -298,6 +298,73 @@ def register(app, core):
             return {"ref": r}
         return await run_in_threadpool(_rest)
 
+    @app.post("/api/admin/projects/{pid}/publish-model")
+    async def publish_model(request: Request, pid: str, source: str = "", file: str = "model.glb", name: str = "",
+                            company: str = "", discipline: str = "", x_viewer_token: str = Header(default="")):
+        """The Rhino and SketchUp plugins' upload (as the Revit add-in's: a
+        publisher's token). The body is a .glb / .gltf / .3dm; `source` names
+        where it comes from ("Rhino: Tower facade.3dm"). Publishing the same
+        source again replaces the file and keeps its placement, so everyone
+        sees the new version where the old one was."""
+        if not core.project_dir(pid):
+            raise HTTPException(status_code=404, detail="No such project: %s - publish it from Revit first, or ask an admin" % pid)
+        root = core._upload_target(request, pid, x_viewer_token)
+        w = core.who(request, x_viewer_token)
+        src_name = clean(source, 160) or clean(file, 160)
+        if not file.lower().endswith(MESH_EXT):
+            raise HTTPException(status_code=400, detail="A .glb, .gltf or .3dm file please")
+        folder = os.path.join(root, "refs")
+        os.makedirs(folder, exist_ok=True)
+        tmp = os.path.join(folder, uuid.uuid4().hex[:12] + ".upload")
+        size, head = 0, b""
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                if len(head) < 64:
+                    head += chunk[:64]
+                size += len(chunk)
+                if size > MAX_MESH:
+                    f.close()
+                    os.remove(tmp)
+                    raise HTTPException(status_code=413, detail="Review models up to 1 GB")
+                f.write(chunk)
+
+        def _rest():
+            try:
+                fmt = mesh_format(tmp, head)
+            except HTTPException:
+                os.remove(tmp)
+                raise
+            if not fmt:
+                os.remove(tmp)
+                raise HTTPException(status_code=400, detail="That is not a glTF / GLB or Rhino .3dm file")
+            with _LOCK:
+                refs = read_refs(root)
+                r = next((x for x in refs if x.get("kind") == "mesh" and x.get("source") == src_name), None)
+                if r:
+                    old = os.path.join(root, *r["file"].split("/"))
+                    rid = r["id"]
+                    os.replace(tmp, os.path.join(folder, "%s.%s" % (rid, fmt)))
+                    if old != os.path.join(folder, "%s.%s" % (rid, fmt)) and os.path.isfile(old):
+                        os.remove(old)
+                    r.update({"file": "refs/%s.%s" % (rid, fmt), "format": fmt, "mb": round(size / 1048576.0, 1),
+                              "version": int(r.get("version") or 1) + 1, "published_by": w.name or "", "published_at": now_iso(),
+                              "source_file": clean(file, 160)})
+                    for k, v, n in (("name", name, 80), ("company", company, 80), ("discipline", discipline, 40)):
+                        if clean(v, n):
+                            r[k] = clean(v, n)
+                    updated = True
+                else:
+                    rid = uuid.uuid4().hex[:12]
+                    os.replace(tmp, os.path.join(folder, "%s.%s" % (rid, fmt)))
+                    r = mesh_ref(rid, fmt, size, clean(name, 80) or clean(os.path.splitext(file)[0], 80), clean(company, 80),
+                                 clean(discipline, 40), clean(file, 160), w, source=src_name)
+                    r.update({"version": 1, "published_by": w.name or "", "published_at": now_iso()})
+                    refs.append(r)
+                    updated = False
+                write_refs(root, refs)
+            return {"ref": r, "updated": updated}
+        return await run_in_threadpool(_rest)
+
     @app.post("/api/refs/overlay")
     async def refs_overlay(request: Request, x_viewer_token: str = Header(default="")):
         """{project, model, name}: another project's 3D model, overlaid here."""

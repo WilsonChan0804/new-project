@@ -4089,6 +4089,63 @@ def add_imported(root, set_name, incoming, by=""):
     return added
 
 
+@app.post("/api/admin/projects/{pid}/publish-sheet")
+async def publish_sheet(request: Request, pid: str, set: str = "", number: str = "", name: str = "",
+                        file: str = "sheet.pdf", x_viewer_token: str = Header(default="")):
+    """A layout or scene as a PDF from the Rhino / SketchUp plugins, into a
+    set of imported sheets named after the model. The same number again
+    replaces its drawing (its markups stay on it); an unchanged drawing is
+    left as it is."""
+    if not project_dir(pid):
+        raise HTTPException(status_code=404, detail="No such project: " + pid)
+    root = _upload_target(request, pid, x_viewer_token)
+    w = who(request, x_viewer_token)
+    body = await request.body()
+
+    def _rest():
+        if not body.startswith(b"%PDF"):
+            raise HTTPException(status_code=400, detail="That file is not a PDF.")
+        set_name = clean_set_name(set) or "Published models"
+        num = re.sub(r"[\x00-\x1f\x7f]+", " ", number).strip()[:40]
+        if not num:
+            raise HTTPException(status_code=400, detail="Give the sheet a number")
+        title = re.sub(r"[\x00-\x1f\x7f]+", " ", name).strip()[:120]
+        sha = hashlib.sha1(body).hexdigest()
+        with _IMP_LOCK:
+            have = read_imported(root)
+            hit = next((s for s in have if s.get("number") == num and (s.get("set") or "") == set_name), None)
+            if hit and hit.get("sha1") == sha:
+                if title and hit.get("name") != title:
+                    hit["name"] = title
+                    write_imported(root, have)
+                return {"number": num, "status": "unchanged"}
+            folder = os.path.join(root, "imported")
+            os.makedirs(folder, exist_ok=True)
+            stem = SAFE_FILE.sub("_", os.path.splitext(os.path.basename(file))[0])[:60] or "sheet"
+            fname = "%s-%s.pdf" % (stem, uuid.uuid4().hex[:8])
+            with open(os.path.join(folder, fname), "wb") as f:
+                f.write(body)
+            queue_ocr(root, ["imported/" + fname])
+            if hit:
+                before = [dict(x) for x in have]
+                hit.update({"pdf": "imported/" + fname, "page": 1, "sha1": sha, "name": title or hit.get("name") or "",
+                            "added_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "added_by": w.name or ""})
+                write_imported(root, have)
+                drop_unused_pdfs(root, before, have)
+                return {"number": num, "status": "updated"}
+            if num in _revit_numbers(root) or any(s.get("number") == num for s in have):
+                raise HTTPException(status_code=409, detail="There is already a sheet %s in another set" % num)
+        rec = add_imported(root, set_name, [{"number": num, "name": title, "pdf": "imported/" + fname, "page": 1}], by=w.name or "")
+        with _IMP_LOCK:
+            have = read_imported(root)
+            for s in have:
+                if s.get("pdf") == "imported/" + fname:
+                    s["sha1"] = sha
+            write_imported(root, have)
+        return {"number": rec[0]["number"] if rec else num, "status": "added"}
+    return await run_in_threadpool(_rest)
+
+
 @app.delete("/api/import/sheets/{number}")
 def remove_imported(request: Request, number: str,
                           x_viewer_token: str = Header(default=""),

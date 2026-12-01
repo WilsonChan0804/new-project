@@ -7,6 +7,7 @@ PART = [
     P('其他公司（結構、MEP、室內、幕牆）嘅 model 可以同 project 自己嘅一齊睇。叫佢哋俾 **IFC**（IFC 2x3 或者 IFC4）：SketchUp、Revit、Tekla、ArchiCAD 同 Rhino 全部都出得，而且保留晒元件、屬性同真實座標。（「WebGL」係瀏覽器畫圖嘅方法，唔係用嚟交換嘅檔案格式。）'),
     TABLE(['用法', '點做'], [
         ['加入呢個 project 嘅 3D', '**Models** panel > **+ Consultant model (IFC, glTF, Rhino)**：揀 .ifc，填名、公司同專業，撳 **Upload and convert**。Server 會轉換（有進度條），完成後就喺 **Consultant models** 出現'],
+        ['由 Rhino 或 SketchUp 直接 publish', '裝咗 **LWK Viewer sync** plugin（Rhino 8：LWKViewerLogin / LWKViewerPublish 兩個指令；SketchUp 2023+：**Extensions > LWK Viewer**），整 model 嘅人可以好似由 Revit 咁直接 publish 去呢個清單：要係 project 嘅 Publisher，登入一次用一年。再 publish 會喺原本擺好嘅位置取代舊版，會顯示 **synced**。Rhino 嘅 layout 或者 SketchUp 嘅 scene 可以一齊做 PDF sheet，放喺用 model 名命名嘅 set（叫 *FE-01 East elevation* 嘅 layout 就係 sheet FE-01）。安裝同用法：viewer repository 入面嘅 plugins/README.md，或者問負責 viewer 嘅同事'],
         ['SketchUp 或 Rhino model（睇設計用）', '同一個掣都收 **glTF / GLB**（SketchUp、Rhino、Blender ... 都出得；.gltf 要係單一個檔）或者 Rhino **.3dm**（要連 render mesh 儲存，唔好用 *Save Small*），最大 1 GB。上載完即刻顯示，唔使轉換，單位同向上方向由檔案讀。一開始會**擺喺中間**；用 **Place**（或者如果佢係用 shared coordinates 畫嘅，揀 **Shared coordinates**）放返正確位置。Rhino 嘅 layer 或者 SketchUp 嘅 group 會喺 **Elements** 出現；撳一件會顯示名、layer、尺寸同 Rhino 嘅 attribute user text。佢冇 IFC id：喺佢上面開嘅 issue 會釘喺 3D 位置，Model Doctor 亦唔會檢查佢。'],
         ['疊另一個 project 嘅 model', '**+ Overlay another project**：揀一個你開得嘅 project 同佢其中一個 model。會用兩個 project 共用嘅 shared coordinates 擺位'],
         ['自己一版 3D', 'Admin 用 **New 3D project from IFC**（Admin 版）開。座標同乜都對唔上嘅 model 用：做一個獨立參考，之後一樣可以疊落其他 project'],

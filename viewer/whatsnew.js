@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-17", date: "1 Dec 2026",
+    items: [
+      "**Publish from Rhino 8 and SketchUp 2023+**, as from Revit: the new **LWK Viewer sync** plugins send the model you are working on to the 3D page (Rhino: .3dm with its layers and attributes, or .glb; SketchUp: .glb with its groups, tags and materials). Publishing again **replaces it where it was placed**, so the team always reviews the latest version; its row says *synced*.",
+      "Rhino layouts and SketchUp scenes can go along as **PDF sheets**, in a set named after the model: a layout called *FE-01 East elevation* becomes sheet FE-01. An unchanged drawing is not sent again; a changed one replaces it and keeps its markups.",
+      "Signing in once lasts a year; publishing needs the Publisher permission, as from Revit. Archicad and AutoCAD come next, once these two have been tried.",
+    ],
+  },
+  {
     version: "2027-04-16", date: "1 Dec 2026",
     items: [
       "**SketchUp and Rhino models for facade review** on the 3D page: **Models > + Consultant model (IFC, glTF, Rhino)** now also takes a **glTF / GLB** (exported from SketchUp, Rhino, Blender, 3ds Max ...) or a Rhino **.3dm**. No conversion: it is shown as soon as it is uploaded, its units (a .3dm in mm, cm, m or feet) and its up direction read from the file.",
