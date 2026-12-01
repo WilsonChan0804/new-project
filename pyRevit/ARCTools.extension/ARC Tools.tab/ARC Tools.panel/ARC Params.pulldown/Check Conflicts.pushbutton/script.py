@@ -6,7 +6,7 @@ existing name ... and type ...' when loading groups, families or links.
 TYPE conflict : same GUID, different data type (e.g. Text vs Number)
 NAME conflict : same name, different GUID
 Nothing is changed - this only reports."""
-__title__ = "Check\nConflicts"
+__title__ = "Check Conflicts"
 
 import os
 import traceback

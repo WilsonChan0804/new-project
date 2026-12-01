@@ -2,7 +2,7 @@
 """Write values from a CSV (made by 'Export Values') back into the model,
 including elements inside model groups (the parameter must vary by group
 instance). Only cells that differ from the model are written."""
-__title__ = "Import\nValues"
+__title__ = "Import Values from CSV"
 
 from pyrevit import revit, forms, script
 

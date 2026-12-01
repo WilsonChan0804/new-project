@@ -2,7 +2,7 @@
 """Turn on 'Values can vary by group instance' for instance project
 parameters that are ALREADY in the current model - no need to delete and
 re-add them."""
-__title__ = "Vary By\nGroup"
+__title__ = "Vary By Group Instance"
 
 from pyrevit import revit, forms, script
 

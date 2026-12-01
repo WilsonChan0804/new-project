@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Export instance parameter values to a CSV (open/edit in Excel), including
 elements inside model groups. Edit the values, then use 'Import Values'."""
-__title__ = "Export\nValues"
+__title__ = "Export Values to CSV"
 
 import os
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Set one parameter to one value on all selected elements - including
 elements inside model groups (parameter must vary by group instance)."""
-__title__ = "Set\nValue"
+__title__ = "Set Value (selection)"
 
 from pyrevit import revit, forms, script
 

@@ -1,0 +1,11 @@
+title: ARC Params
+tooltip: Shared parameter and parameter value tools
+layout:
+  - Add Shared Params
+  - Batch Add Shared Params
+  - Vary By Group
+  - Check Conflicts
+  - "---"
+  - Set Value
+  - Export Values
+  - Import Values

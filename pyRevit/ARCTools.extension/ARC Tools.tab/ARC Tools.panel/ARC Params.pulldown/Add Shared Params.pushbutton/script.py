@@ -2,7 +2,7 @@
 """Add shared parameters from a shared parameter file to the CURRENT model
 as project parameters, and optionally turn on
 'Values can vary by group instance'."""
-__title__ = "Add Shared\nParams"
+__title__ = "Add Shared Params (this model)"
 
 from pyrevit import HOST_APP, revit, forms, script
 

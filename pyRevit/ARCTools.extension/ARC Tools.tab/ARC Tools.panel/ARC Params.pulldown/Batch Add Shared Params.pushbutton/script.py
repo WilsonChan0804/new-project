@@ -4,7 +4,7 @@
 Each file is opened in the background, the parameters are bound, then the
 file is saved (or, for workshared models, a new local is made, synced with
 central and deleted). Close the files in Revit before running."""
-__title__ = "Batch Add\nShared Params"
+__title__ = "Add Shared Params (many files)"
 
 import os
 import traceback

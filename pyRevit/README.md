@@ -1,6 +1,6 @@
 # ARC Tools – pyRevit shared parameter tools
 
-Adds an **ARC Tools** tab with three buttons:
+Adds an **ARC Tools** tab with ONE dropdown button, **ARC Params**, containing:
 
 | Button | What it does |
 |---|---|
@@ -20,7 +20,10 @@ DiRoots ProSheets / schedules can write to them as well.
 ## Install
 1. Copy the `pyRevit` folder (the one containing `ARCTools.extension`) to e.g. `C:\pyRevitExtensions\`.
 2. In Revit: **pyRevit tab → Settings → Custom Extension Directories → Add folder** → pick that folder → Save & Reload.
-3. The **ARC Tools** tab appears.
+3. The **ARC Tools** tab appears with the **ARC Params** dropdown.
+
+When updating, **delete the old `ARCTools.extension` folder first**, then copy the new one
+(copying over the top would leave the old buttons in place).
 
 ## Use
 1. Click a button, pick your shared parameter file (e.g. `ARC_Share_V2.2.txt`; it is remembered).
