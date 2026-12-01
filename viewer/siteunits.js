@@ -8,6 +8,7 @@ import * as U from "./unitcore.js";
 import { unitType as fcUnitType } from "./floorcore.js";
 import { TEMPLATES } from "./unittables.js";
 import { FIXLIB, FIXGROUPS } from "./fixlib.js";
+import * as PS from "./planstyle.js";
 import { api, headers } from "./nav.js";
 import { toast } from "./tasks-util.js";
 import * as PZ from "./planzoom.js";
@@ -328,7 +329,7 @@ async function onClick(ev) {
     } catch (e) { toast(e.message, true); }
     return;
   }
-  if (d.usvg != null) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([$("#st-uplan").innerHTML], { type: "image/svg+xml" })); a.download = (u.name || "unit") + ".svg"; a.click(); return; }
+  if (d.usvg != null) { exportPlan("svg"); return; }
   if (d.rpoly) { const v = JSON.parse(JSON.stringify(u)); U.toPoly(v, d.rpoly); st.list[st.sel] = v; SELR = d.rpoly; toast("Now a polygon: drag its corners on the plan, + adds one, right-click a corner to take it out"); return changed(); }
   if (d.radd != null) { const f = U.figures(u); const id = "r" + Date.now().toString(36); u.rooms.push({ id, kind: "BR", name: "Bedroom", x: f.box[2], y: f.box[1], w: 2.4, h: 2.4 }); SELR = id; return changed(); }
   if (d.rdel != null) { if (u.rooms.length <= 1) return toast("A unit needs one room at least", true); const r = u.rooms.splice(+d.rdel, 1)[0]; u.doors = (u.doors || []).filter((q) => q.room !== r.id); return changed(); }
@@ -397,10 +398,12 @@ const ZM = PZ.create(); // the plan's zoom and pan
 let ZFOR = null;        // the unit it is for
 let WENDS = null;       // a selected partition's two ends on the plan
 /* the office's hatches: RC dark grey, block diagonal, precast diagonal with a dashed diagonal */
-const HATCH = `<defs><marker id="un-ar" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L6,3 L0,6 z" fill="#222"/></marker><pattern id="hp-rc" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)"><rect width="5" height="5" fill="#8b9096"/><line x1="0" y1="0" x2="0" y2="5" stroke="#5c6166" stroke-width="1.2"/></pattern>
-  <pattern id="hp-blk" patternUnits="userSpaceOnUse" width="4.5" height="4.5" patternTransform="rotate(45)"><rect width="4.5" height="4.5" fill="#fff"/><line x1="0" y1="0" x2="0" y2="4.5" stroke="#4a4f55" stroke-width="0.55"/></pattern>
-  <pattern id="hp-pc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="#fff"/><line x1="0" y1="0" x2="0" y2="7" stroke="#4a4f55" stroke-width="0.6"/><line x1="3.5" y1="0" x2="3.5" y2="7" stroke="#4a4f55" stroke-width="0.6" stroke-dasharray="1.4 1.4"/></pattern></defs>`;
-const ROOMFILL = { LD: "#fbf3d5", MBR: "#fbf3d5", BR: "#fbf3d5", STUDY: "#fbf3d5", BATH: "#eef6f4", ENS: "#eef6f4", LOBBY: "#fbf3d5", OKIT: "#fbf3d5", KIT: "#f9efd8", STORE: "#f3f1ea" };
+const MARKER = `<marker id="un-ar" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L6,3 L0,6 z" fill="#222"/></marker>`;
+/* the project's plan style (planstyle.js): the walls' hatches by material, the rooms' fills, the line weights; CURS while drawing */
+const STY = () => PS.styleOf(C && C.study ? C.study().unitsStyle : null);
+let CURS = null, PRES = false;
+const hatchDefs = (S) => `<defs>${MARKER}${PS.defs(S, "hp")}</defs>`;
+const ROOMFILL0 = { LD: "#fbf3d5", MBR: "#fbf3d5", BR: "#fbf3d5", STUDY: "#fbf3d5", BATH: "#eef6f4", ENS: "#eef6f4", LOBBY: "#fbf3d5", OKIT: "#fbf3d5", KIT: "#f9efd8", STORE: "#f3f1ea" };
 const ALINES = () => { try { return localStorage.getItem("lwk-viewer:un-alines") || "off"; } catch (e) { return "off"; } };
 let SEL = null;      // {t: "wall"|"door"|"win"|"fix", i | key}
 let TOOL = "select"; // select | door | window | split-x | split-y | room | fix:<kind>
@@ -456,7 +459,7 @@ export function unitThumb(u, W = 88, H = 66) {
   const sx = (v) => ox + (v - x0) * k, sy = (v) => oy + (v - y0) * k;
   let g = "";
   for (const e of u.extras || []) g += `<rect x="${sx(+e.x)}" y="${sy(+e.y)}" width="${(+e.w) * k}" height="${(+e.h) * k}" fill="#eef3f8" stroke="#6b7c8f" stroke-width="0.5" stroke-dasharray="2 1.2"/>`;
-  for (const r of u.rooms) g += `<rect x="${sx(+r.x)}" y="${sy(+r.y)}" width="${(+r.w) * k}" height="${(+r.h) * k}" fill="${ROOMFILL[r.kind] || "#fbf3d5"}" stroke="#4a525b" stroke-width="${Math.max(0.6, 0.15 * k)}"/>`;
+  for (const r of u.rooms) g += `<rect x="${sx(+r.x)}" y="${sy(+r.y)}" width="${(+r.w) * k}" height="${(+r.h) * k}" fill="${PS.roomFill(STY(), r.kind)}" stroke="#4a525b" stroke-width="${Math.max(0.6, 0.15 * k)}"/>`;
   for (const f of Array.isArray(u.fixtures) ? u.fixtures : U.genFixtures(u)) g += fixture(f, sx, sy, false, -1, k).replace(/ class="un-fix"| class="un-fhit"| data-fi="-1"/g, "");
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
 }
@@ -516,7 +519,8 @@ function sideSeg(r, side, at, w) {
 function drawPlan() {
   const host = $("#st-uplan"), u0 = cur();
   if (!u0) { host.innerHTML = `<div class="un-empty">Choose a template or a unit from the office library.</div>`; return; }
-  const u = ensure(u0), f = U.figures(u);
+  const u = ensure(u0), f = U.figures(u), S = (CURS = STY());
+  if (PRES) { SEL = null; SELR = null; }
   const exs = U.expandBays(u.extras || []);
   const xs = [f.box[0], f.box[2], ...exs.flatMap((e) => [e.x, e.x + e.w])], ys = [f.box[1], f.box[3], ...exs.flatMap((e) => [e.y, e.y + e.h])];
   BX = Math.min(...xs); BY = Math.min(...ys);
@@ -549,7 +553,7 @@ function drawPlan() {
   const near = LIVE ? new Set(u.rooms.filter((r) => LIVE.axis === "x" ? Math.abs(r.x - LIVE.at) < 0.01 || Math.abs(r.x + r.w - LIVE.at) < 0.01 : Math.abs(r.y - LIVE.at) < 0.01 || Math.abs(r.y + r.h - LIVE.at) < 0.01).map((r) => r.id)) : null;
   const selSpace = SELR ? U.spaceOf(u.rooms.find((q) => q.id === SELR)) : null;
   for (const r of u.rooms) {
-    const fill = near && near.has(r.id) ? "#f6d9b8" : selSpace && U.spaceOf(r) === selSpace ? "#f3e3ad" : ROOMFILL[r.kind] || "#fbf3d5";
+    const fill = near && near.has(r.id) ? "#f6d9b8" : selSpace && U.spaceOf(r) === selSpace ? "#f3e3ad" : PS.roomFill(S, r.kind);
     g += U.isPoly(r) ? `<polygon data-rid="${esc(r.id)}" class="un-r" points="${U.ptsOf(r).map((q) => sx(q[0]) + "," + sy(q[1])).join(" ")}" fill="${fill}" />`
       : `<rect data-rid="${esc(r.id)}" class="un-r" x="${sx(r.x)}" y="${sy(r.y)}" width="${r.w * SC}" height="${r.h * SC}" fill="${fill}" />`;
   }
@@ -592,11 +596,11 @@ function drawPlan() {
     if (sel && C.can()) WENDS = { key: e.key, pts: [[P(a), "s"], [P(b), "e"]] };
   }
   // the walls as one: block partitions under the RC / precast, the outer lines heavy, a thin line where two materials meet
-  const FILL = { blk: "url(#hp-blk)", rc: "url(#hp-rc)", pc: "url(#hp-pc)" };
+  const FILL = { blk: PS.fill(S, "blk", "hp"), rc: PS.fill(S, "rc", "hp"), pc: PS.fill(S, "pc", "hp") };
   const PP = (q) => q.pts.map((z) => sx(z[0]) + "," + sy(z[1])).join(" ");
   if (GEO.polys) for (const m of ["blk", "pc", "rc"]) for (const q of GEO.polys) { if (q.m === m) g += `<polygon points="${PP(q)}" fill="${FILL[m]}" />`; }
   else for (const m of ["blk", "pc", "rc"]) for (const r of GEO.rects) if (r.m === m) g += `<rect x="${sx(r.x0)}" y="${sy(r.y0)}" width="${(r.x1 - r.x0) * SC}" height="${(r.y1 - r.y0) * SC}" fill="${FILL[m]}" />`;
-  for (const l of GEO.lines) g += `<line x1="${sx(l.x1)}" y1="${sy(l.y1)}" x2="${sx(l.x2)}" y2="${sy(l.y2)}" stroke="${l.k === "join" ? "#555" : "#111"}" stroke-width="${l.k === "join" ? 0.45 : l.k === "blk" ? LW * 0.8 : LW}" stroke-linecap="square" />`;
+  for (const l of GEO.lines) g += `<line x1="${sx(l.x1)}" y1="${sy(l.y1)}" x2="${sx(l.x2)}" y2="${sy(l.y2)}" stroke="${l.k === "join" ? "#555" : S.ink}" stroke-width="${(l.k === "join" ? 0.45 : l.k === "blk" ? LW * 0.8 : LW) * PS.weight(S, "cut")}" stroke-linecap="square" />`;
   if (SEL && SEL.t === "wall") {
     if (GEO.polys) { for (const q of GEO.polys) if (q.key === SEL.key) g += `<polygon points="${PP(q)}" fill="#f28022" fill-opacity="0.25" stroke="#f28022" stroke-width="2" pointer-events="none" />`; }
     else for (const r of GEO.rects) if (r.key === SEL.key) g += `<rect x="${sx(r.x0)}" y="${sy(r.y0)}" width="${(r.x1 - r.x0) * SC}" height="${(r.y1 - r.y0) * SC}" fill="#f28022" fill-opacity="0.25" stroke="#f28022" stroke-width="2" pointer-events="none" />`;
@@ -795,7 +799,7 @@ function drawPlan() {
     const cen = U.isPoly(big) ? U.polyCentroid(U.ptsOf(big)) : [big.x + big.w / 2, big.y + big.h / 2];
     const X = sx(cen[0]), Y = sy(cen[1]), w = (U.isPoly(big) ? Math.min(big.w, U.minWidth(U.ptsOf(big)) * 1.4) : big.w) * SC, fs = Math.max(7, Math.min(12, w / 7, SC * 0.28)), lv = near && near.has(r.id);
     const no = r.name && /\d/.test(r.name) ? r.name.match(/\d+/)[0] : "";
-    const small = big.h * SC < fs * 4.2, size = parts.length > 1 || U.isPoly(r) ? f3(parts.reduce((s2, q) => s2 + U.roomArea(q), 0)) + " m²" : (() => { const c = clearBox(r, GEOR); return `${fLab(c.x0, c.x1)} × ${fLab(c.y0, c.y1)}`; })();
+    const small = big.h * SC < fs * 4.2, size = PRES || parts.length > 1 || U.isPoly(r) ? f3(parts.reduce((s2, q) => s2 + U.roomArea(q), 0)) + " m²" : (() => { const c = clearBox(r, GEOR); return `${fLab(c.x0, c.x1)} × ${fLab(c.y0, c.y1)}`; })();
     const lg = LANG(), t1 = lg === "en" ? `${k.ab || ""}${no}` : `${k.zh || ""}${no ? " " + no : ""}`, two = lg === "both";
     g += `<text x="${X}" y="${small ? Y + fs / 3 : Y - 4}" text-anchor="middle" font-size="${fs}" fill="#1f2a36" pointer-events="none">${esc(t1)}</text>` + (small && !lv ? "" : (two ? `<text x="${X}" y="${Y + fs}" text-anchor="middle" font-size="${fs - 1}" fill="#1f2a36" pointer-events="none">${esc(k.ab)}${no}</text>` : "") + `
       <text x="${X}" y="${Y + fs * (two ? 2 : 1) + 2}" text-anchor="middle" font-size="${lv ? fs : fs - 3}" font-weight="${lv ? 700 : 400}" fill="${lv ? "#b4520a" : "#5b6b7b"}" pointer-events="none">${size}</text>`);
@@ -828,16 +832,86 @@ function drawPlan() {
   }
   // a selected partition's ends: drag to shorten it
   if (WENDS) for (const [p, k] of WENDS.pts) g += `<circle class="un-wend" data-wend="${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="7" fill="#fff" stroke="#f28022" stroke-width="2.5" />`;
-  g += dims(u, f, sx, sy);
+  { const dw = PS.weight(S, "dims"), dd = dims(u, f, sx, sy); g += dw === 1 ? dd : dd.replace(/stroke-width="([\d.]+)"/g, (m0, v) => `stroke-width="${(+v * dw).toFixed(2)}"`); }
   if (HOVW) g += `<line x1="${sx(HOVW.e.x1)}" y1="${sy(HOVW.e.y1)}" x2="${sx(HOVW.e.x2)}" y2="${sy(HOVW.e.y2)}" stroke="#1f6feb" stroke-width="8" stroke-opacity="0.45" pointer-events="none" />`;
   if (GHOST && TOOL.startsWith("fix:")) g += `<g pointer-events="none" opacity="0.6">${fixture(ghostFix(TOOL.slice(4), GHOST), sx, sy, true, -1).replace(/ class="un-fix"| class="un-fhit"| data-fi="-1"/g, "")}</g>`;
   if (LIVE) g += `<text x="${bw / 2}" y="${bh - 40}" text-anchor="middle" font-size="14" font-weight="700" fill="#b4520a">${LIVE.d >= 0 ? "+" : ""}${fL(LIVE.d)} ${uL()}</text>`;
   g += `<text x="${bw - 20}" y="${bh - 18}" text-anchor="end" font-size="11" fill="#6b7785">${esc(u.name || "")} · ${f.saleableFt} ft² · ${f1(f.saleable)} m²</text>`;
   if (!INPLACE) g += ME.svg(MEAS, sx, sy);
-  host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}" font-family="'Noto Sans HK', 'PingFang HK', sans-serif">${HATCH}${g}</svg>${INPLACE ? toolbar() + popup(u, f, sx, sy, bw, bh) : ""}${PZ.bar(document.body.classList.contains("st-planfull"))}`;
+  if (PRES) g += presMarks(bw, bh);
+  host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}"${PRES ? ' class="un-pres"' : ""} font-family="'Noto Sans HK', 'PingFang HK', sans-serif">${hatchDefs(S)}${g}</svg>${INPLACE ? toolbar() + popup(u, f, sx, sy, bw, bh) : ""}${PZ.bar(document.body.classList.contains("st-planfull"))}`;
   if (!INPLACE) { const pp = popup(u, f, sx, sy, bw, bh); PT.mount("units", topBar(), pp ? `<div class="pt-prop un-prop">${pp.replace(/^<div class="un-pop"[^>]*>/, "").replace(/<\/div>$/, "")}</div>` : `<div class="pt-prop"><span class="pt-pt"><b>${esc(u.name || "Unit")}</b><small>${f.saleableFt} ft² · ${f1(f.saleable)} m² · click a wall, door or room · right-click for more</small></span></div>`, C.can() ? PT.OPENINGS : null); }
   else PT.unmount("units");
 }
+/* the presentation view's marks: a scale bar (to the plan's scale) and a north point */
+function presMarks(bw, bh) {
+  const m = SC >= 60 ? 1 : 2, n = 3, x0 = 24, y0 = bh - 34, seg = m * SC;
+  let g = `<g class="un-scale" pointer-events="none">`;
+  for (let k = 0; k < n; k++) g += `<rect x="${x0 + k * seg}" y="${y0}" width="${seg}" height="5" fill="${k % 2 ? "#fff" : "#222"}" stroke="#222" stroke-width="0.8" />`;
+  for (let k = 0; k <= n; k++) g += `<text x="${x0 + k * seg}" y="${y0 + 17}" text-anchor="middle" font-size="9" fill="#333">${k * m}${k === n ? " m" : ""}</text>`;
+  g += `</g><g class="un-north" pointer-events="none" transform="translate(${bw - 42} 30)"><circle r="15" fill="none" stroke="#222" stroke-width="0.8" /><path d="M0 -13 L6 9 L0 4 L-6 9 Z" fill="#222" /><text y="-19" text-anchor="middle" font-size="10" font-weight="700" fill="#222">N</text></g>`;
+  return g;
+}
+/* the plan as a clean SVG: no hit areas, handles or editing marks, the patterns with it */
+function cleanSvg() {
+  const svg = $("#st-uplan svg"); if (!svg) return "";
+  const c = svg.cloneNode(true);
+  c.querySelectorAll("[class*=hit], .un-fhit, [data-wend], .un-drag, .un-pv, .un-pm, .un-fh, .un-td, .un-zh, .un-z, .pt-bar").forEach((x) => x.remove());
+  c.querySelectorAll("[data-di],[data-fi],[data-rid],[data-wi],[data-xi],[data-zi],[data-cd],[data-pe]").forEach((x) => { for (const a of ["data-di", "data-fi", "data-rid", "data-wi", "data-xi", "data-zi", "data-cd", "data-pe"]) x.removeAttribute(a); });
+  c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + c.outerHTML;
+}
+function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+/* the plan exported for a presentation: SVG, or PNG at 2x / 3x its size (drawn as in the presentation view) */
+async function exportPlan(kind, k = 2) {
+  const u = cur(); if (!u) return;
+  const was = PRES; PRES = true; drawPlan();
+  try {
+    const txt = cleanSvg(), nm = (u.name || "unit").replace(/[\\/:*?"<>|]+/g, " ").trim();
+    if (kind === "svg") return download(new Blob([txt], { type: "image/svg+xml" }), nm + ".svg");
+    const svg = $("#st-uplan svg"), W = svg.clientWidth || +svg.getAttribute("width"), H = svg.clientHeight || +svg.getAttribute("height");
+    const img = new Image(), url = URL.createObjectURL(new Blob([txt], { type: "image/svg+xml" }));
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const cv = document.createElement("canvas"); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+    const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+    await new Promise((res) => cv.toBlob((b) => { download(b, nm + ".png"); res(); }, "image/png"));
+  } catch (e) { toast("Could not export the plan", true); }
+  finally { PRES = was; drawPlan(); }
+}
+/* the plan style card: a preset, then each material's pattern, colour and scale, the rooms' fills, the line weights - for the whole project */
+let PSCARD = null;
+function styleCard(r0) {
+  closeStyleCard();
+  const S = STY(), can = C.can(), dis = can ? "" : " disabled";
+  const el = document.createElement("div"); el.className = "pt-pick un-pscard"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Plan style");
+  const sel = (attr, opts, v) => `<select ${attr}${dis}>${Object.entries(opts).map(([k, l]) => `<option value="${k}"${k === v ? " selected" : ""}>${esc(typeof l === "string" ? l : l.label)}</option>`).join("")}</select>`;
+  const row = (m) => { const q = S.mat[m]; return `<div class="un-psrow"><b>${esc(PS.MATS[m])}</b><span class="un-pssw">${PS.swatch(q)}</span>${sel(`data-psp="${m}"`, PS.PATTERNS, q.pat)}<input type="color" data-psc="${m}" value="${esc(q.color)}" title="Colour"${dis}>${q.pat !== "solid" && q.pat !== "none" ? `<label title="Its scale">× <input type="number" step="0.1" min="0.4" max="4" data-pss="${m}" value="${q.scale || 1}"${dis}></label><input type="color" data-psb="${m}" value="${esc(q.bg || "#ffffff")}" title="Background"${dis}>` : ""}</div>`; };
+  const wt = (k, l) => `<label class="un-psw">${l} <input type="range" min="0.4" max="2" step="0.05" data-psw="${k}" value="${S.weights[k]}"${dis}><output>${(+S.weights[k]).toFixed(2)}</output></label>`;
+  el.innerHTML = `<div class="un-pshead"><b>Plan style</b><small>For every unit and floor plan in this project, the brochure and the exports</small><button type="button" class="ghost st-ib" data-psx aria-label="Close">✕</button></div>
+    <label class="un-psrow"><b>Preset</b>${sel("data-pspre", PS.PRESETS, S.preset)}${can ? `<button type="button" class="linkbtn" data-psreset title="Back to the preset as it is">Reset</button>` : ""}</label>
+    <div class="un-pssec">Walls by material</div>${Object.keys(PS.MATS).map(row).join("")}
+    <div class="un-pssec">Rooms</div><label class="un-psrow"><b>Fills</b>${sel("data-psr", PS.ROOMSETS, S.rooms)}</label>
+    <div class="un-pssec">Line weights</div><div class="un-psws">${wt("cut", "Cut walls")}${wt("furn", "Fittings")}${wt("dims", "Dimensions")}</div>
+    ${can ? "" : `<p class="muted">View only: ask someone who can edit the project to change it.</p>`}`;
+  document.body.appendChild(el);
+  el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, r0.left)) + "px"; el.style.top = Math.min(innerHeight - el.offsetHeight - 8, r0.bottom + 4) + "px";
+  const set = (fn) => { if (!can) return; const st = C.study(), cur2 = JSON.parse(JSON.stringify(st.unitsStyle || { preset: "working" })); fn(cur2); st.unitsStyle = cur2; C.save(); drawPlan(); const r1 = el.getBoundingClientRect(); styleCard({ left: r1.left, bottom: r1.top - 4 }); };
+  el.addEventListener("change", (ev) => {
+    const t = ev.target, d = t.dataset;
+    if (d.pspre != null) return set((s) => { for (const k of Object.keys(s)) delete s[k]; s.preset = t.value; });
+    if (d.psr != null) return set((s) => { s.rooms = t.value; });
+    const m = d.psp || d.psc || d.pss || d.psb;
+    if (m) return set((s) => { s.mat = s.mat || {}; const q = (s.mat[m] = s.mat[m] || {}); if (d.psp) q.pat = t.value; if (d.psc) q.color = t.value; if (d.psb) q.bg = t.value; if (d.pss) q.scale = Math.max(0.4, Math.min(4, +t.value || 1)); });
+    if (d.psw) return set((s) => { s.weights = s.weights || {}; s.weights[d.psw] = +t.value; });
+  });
+  el.addEventListener("input", (ev) => { const t = ev.target; if (t.dataset.psw && t.nextElementSibling) t.nextElementSibling.textContent = (+t.value).toFixed(2); });
+  el.addEventListener("click", (ev) => { if (ev.target.closest("[data-psx]")) closeStyleCard(); if (ev.target.closest("[data-psreset]")) set((s) => { const p = s.preset; for (const k of Object.keys(s)) delete s[k]; s.preset = p; }); });
+  const out = (ev) => { if (!el.contains(ev.target) && !ev.target.closest('[data-pt="pview"]') && !ev.target.closest('#ctxmenu')) closeStyleCard(); };
+  const key = (ev) => { if (ev.key === "Escape") closeStyleCard(); };
+  setTimeout(() => { document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", key, true); }, 0);
+  PSCARD = { el, out, key };
+}
+function closeStyleCard() { if (PSCARD) { PSCARD.el.remove(); document.removeEventListener("pointerdown", PSCARD.out, true); document.removeEventListener("keydown", PSCARD.key, true); PSCARD = null; } }
 /* the icon toolbar along the top of the unit plan */
 function topBar() {
   const can = C.can(), T = (id, icon, title, key, text) => ({ id, icon, title, key, text, on: TOOL === id });
@@ -851,7 +925,8 @@ function topBar() {
   G.push([T("measure", "measure", "Measure: click two points (they snap to the walls' faces and corners; two parallel faces give the clear width); Esc clears", "Q")]);
   G.push([{ html: sel("data-alines", [["off", "Area lines: off"], ["saleable", "Saleable line"], ["gfa", "GFA line"], ["both", "Saleable + GFA"]], ALINES(), "The saleable and GFA lines") }, { html: sel("data-dims", [["chains", "Dims: inside rooms"], ["centre", "Dims: wall centres"], ["overall", "Dims: overall"], ["off", "Dims: off"]], DIMS(), "Dimensions: each room's clear size inside its walls (and the walls), or to the walls' centre lines") }, { html: sel("data-ulang", [["both", "名 Names: 中 / EN"], ["en", "Names: English"], ["zh", "名稱：中文"]], LANG(), "The room names: bilingual, English or Chinese") }, { html: sel("data-ulen", [["mm", "Units: mm"], ["cm", "Units: cm"], ["m", "Units: m"]], LEN(), "The lengths on the plan and in the panel: millimetres, centimetres or metres") }]);
   if (can) G.push([{ id: "undo", icon: "undo", title: "Undo", key: "Ctrl+Z" }, { id: "redo", icon: "redo", title: "Redo", key: "Ctrl+Y" }]);
-  G.push([{ id: "brochure", icon: "pdf", title: "Unit plans as a brochure: one A4 a unit, with its furniture, dimensions and areas (print, or save as PDF)" }, { id: "uxlsx", icon: "export", title: "Unit schedule (Excel): every unit's areas" }]);
+  G.push([{ id: "pview", icon: "palette", title: "Presentation: the plan style (the walls' hatches by material, the rooms' fills, the line weights) and the presentation view (no editing marks, a scale bar and north point)", on: PRES },
+    { id: "brochure", icon: "pdf", title: "Print and export: the brochure (one A4 a unit), the plan as SVG or PNG, the unit schedule (Excel)" }]);
   return PT.toolbar(G, null, "units");
 }
 
@@ -862,7 +937,7 @@ function brochure(which) {
   const pages = [];
   try {
     host.setAttribute("style", keep.style + ";width:1000px;height:1100px;position:fixed;left:-5000px;top:0");
-    SEL = null; SELR = null; TOOL = "select";
+    SEL = null; SELR = null; TOOL = "select"; keep.pres = PRES; PRES = true;
     (which || [st.sel]).forEach((i) => {
       const u = st.list[i]; if (!u) return;
       st.sel = i; ZFOR = null; drawPlan();
@@ -872,18 +947,20 @@ function brochure(which) {
       c.setAttribute("viewBox", `0 0 ${svg.clientWidth || 1000} ${svg.clientHeight || 1100}`); c.removeAttribute("width"); c.removeAttribute("height");
       const f = U.figures(ensure(u)), ft = (m) => Math.round(m * U.M2_FT2);
       const row = (l, m) => (m > 0 ? `<tr><td>${esc(l)}</td><td>${m.toFixed(3)} m²</td><td>${ft(m).toLocaleString("en-GB")} ft²</td></tr>` : "");
-      pages.push(`<section class="pg"><header><h1>${esc(u.name || "Unit")}</h1><span>${esc(C.study().name || "")}</span></header><div class="plan">${c.outerHTML}</div>
+      pages.push(`<section class="pg"><header><h1>${esc(u.name || "Unit")}</h1><span>${esc(C.study().name || "")}</span></header>
+        <div class="tb"><div><small>Saleable area</small><b>${f.saleableFt.toLocaleString("en-GB")} ft²</b><span>${f.saleable.toFixed(3)} m²</span></div><div><small>Type</small><b>${esc(["Studio", "1 bedroom", "2 bedrooms", "3 bedrooms"][Math.min(3, (u.rooms || []).filter((q) => q.kind === "BR" || q.kind === "MBR").length)] || "")}</b></div><div><small>Plan</small><b>Not to scale</b><span>scale bar on the plan</span></div></div><div class="plan">${c.outerHTML}</div>
         <table><tbody>${row("Saleable area", f.saleable)}${row("Balcony", f.bal)}${row("Utility platform", f.up)}${row("Air-conditioning plant platform", f.acp)}</tbody></table>
         <footer><svg width="34" height="44" viewBox="0 0 34 44"><path d="M17 2 L28 40 L17 32 L6 40 Z" fill="#222"/><text x="17" y="44" text-anchor="middle" font-size="9">N</text></svg><small>The saleable area as defined in the Residential Properties (First-hand Sales) Ordinance (Cap. 621): the unit's floor area to the outside of its external walls and the middle of the walls it shares; balcony, utility platform and A/C platform listed apart. For a scheme study, not for sale.</small></footer></section>`);
     });
   } finally {
-    host.setAttribute("style", keep.style); st.sel = keep.sel; SEL = keep.SEL; TOOL = keep.TOOL; SELR = keep.SELR; ZFOR = keep.sel; try { Object.assign(ZM, JSON.parse(keep.z)); } catch (e) {} drawPlan();
+    PRES = keep.pres; host.setAttribute("style", keep.style); st.sel = keep.sel; SEL = keep.SEL; TOOL = keep.TOOL; SELR = keep.SELR; ZFOR = keep.sel; try { Object.assign(ZM, JSON.parse(keep.z)); } catch (e) {} drawPlan();
   }
   const w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to print the brochure", true);
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Unit plans</title><style>
     @page { size: A4; margin: 12mm; } body { font: 12px/1.4 system-ui, sans-serif; color: #222; margin: 0; }
     .pg { page-break-after: always; display: flex; flex-direction: column; height: 270mm; } .pg:last-child { page-break-after: auto; }
-    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5px solid #222; margin-bottom: 6mm; } h1 { font-size: 20px; margin: 0 0 2mm; }
+    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5px solid #222; margin-bottom: 3mm; } h1 { font-size: 20px; margin: 0 0 2mm; }
+    .tb { display: flex; gap: 10mm; margin-bottom: 4mm; } .tb div { display: flex; flex-direction: column; } .tb small { font-size: 9px; color: #777; text-transform: uppercase; letter-spacing: .05em; } .tb b { font-size: 15px; } .tb span { font-size: 10px; color: #555; }
     .plan { flex: 1; min-height: 0; } .plan svg { width: 100%; height: 100%; }
     table { border-collapse: collapse; margin: 4mm 0; } td { padding: 2px 14px 2px 0; } td:nth-child(2), td:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
     footer { display: flex; gap: 12px; align-items: flex-end; color: #555; } footer small { font-size: 9px; }
@@ -1171,7 +1248,7 @@ function fixture0(x, sx, sy, sel, i, k0) {
   const SC_ = k0 || SC;
   const rot = ((+x.rot || 0) % 360 + 360) % 360, q = rot === 90 || rot === 270;
   const W = (q ? x.h : x.w) * SC_, H = (q ? x.w : x.h) * SC_, cx = sx(x.x + x.w / 2), cy = sy(x.y + x.h / 2);
-  const st = sel ? "#f28022" : "#2a2f35", sw = sel ? 1.6 : 0.6, th = 0.45;
+  const st = sel ? "#f28022" : (CURS && CURS.furnInk) || "#2a2f35", fw = CURS ? PS.weight(CURS, "furn") : 1, sw = sel ? 1.6 : 0.6 * fw, th = 0.45 * fw;
   const R = (a, b, c, d, extra = "") => `<rect x="${a}" y="${b}" width="${Math.max(0, c)}" height="${Math.max(0, d)}" fill="#fff" stroke="${st}" stroke-width="${sw}"${extra} />`;
   const Ln = (a, b, c, d, w = th, dash = "") => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="${st}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""} />`;
   const Ci = (a, b, r, w = th) => `<circle cx="${a}" cy="${b}" r="${Math.max(0.5, r)}" fill="none" stroke="${st}" stroke-width="${w}" />`;
@@ -1607,8 +1684,11 @@ function wirePlan() {
       if (id === "lib") { PT.toggleLibrary(); return drawPlan(); }
       if (id === "undo") return undo(-1);
       if (id === "redo") return undo(1);
-      if (id === "brochure") { const st = store(), bt = document.querySelector('[data-pt="brochure"]'), r0 = bt ? bt.getBoundingClientRect() : { left: 400, bottom: 120 }; return PT.ctx({ preventDefault() {}, clientX: r0.left, clientY: r0.bottom + 4 }, [{ label: `This unit: ${(cur() || {}).name || "Unit"}`, action: () => brochure([st.sel]) }, { label: `All ${st.list.length} units`, action: () => brochure(st.list.map((_, i) => i)) }]); }
+      if (id === "brochure") { const st = store(), bt = document.querySelector('[data-pt="brochure"]'), r0 = bt ? bt.getBoundingClientRect() : { left: 400, bottom: 120 }; return PT.ctx({ preventDefault() {}, clientX: r0.left, clientY: r0.bottom + 4 }, [{ label: `Brochure, this unit: ${(cur() || {}).name || "Unit"}`, action: () => brochure([st.sel]) }, { label: `Brochure, all ${st.list.length} units`, action: () => brochure(st.list.map((_, i) => i)) }, "-", { label: "The plan as SVG (clean, the patterns with it)", action: () => exportPlan("svg") }, { label: "The plan as PNG, 2x", action: () => exportPlan("png", 2) }, { label: "The plan as PNG, 3x (print, about 300 dpi at A4)", action: () => exportPlan("png", 3) }, "-", { label: "Unit schedule (Excel): every unit's areas", action: () => unitsXlsx() }]); }
       if (id === "uxlsx") return unitsXlsx();
+      if (id === "pview") { const bt = document.querySelector('[data-pt="pview"]'), r0 = bt ? bt.getBoundingClientRect() : { left: 400, bottom: 120 }; return PT.ctx({ preventDefault() {}, clientX: r0.left, clientY: r0.bottom + 4 }, [{ label: PRES ? "✓ Presentation view - click to edit again" : "Presentation view", action: () => { PRES = !PRES; TOOL = "select"; drawPlan(); } }, { label: "Plan style …", action: () => styleCard(r0) }]); }
+      if (id === "pstyle") { const bt = document.querySelector('[data-pt="pstyle"]'), r0 = bt ? bt.getBoundingClientRect() : { left: 400, bottom: 120 }; return PSCARD ? closeStyleCard() : styleCard(r0); }
+      if (id === "present") { PRES = !PRES; TOOL = "select"; return drawPlan(); }
       TOOL = TOOL === id && id !== "select" ? "select" : id; SEL = null; drawPlan();
     },
     refresh: () => drawPlan(),

@@ -99,9 +99,10 @@ async function push(again) {
   let body = null; try { body = await res.json(); } catch (e) {}
   if (res.status === 409 && body && body.detail && body.detail.current && !again) {
     // someone changed the workbook meanwhile: their workbook, our site study
-    const cur = body.detail.current;
+    // the study as it is now (with any edit made while this save was on its way), not as it was when it set off
+    const cur = body.detail.current, live = WB.data.study || mine;
     WB.rev = cur.rev; WB.data = cur.data || {};
-    WB.data.study = mine;
+    WB.data.study = live;
     if (push.quickSent) WB.data.quick = Object.assign(WB.data.quick || {}, push.quickSent);
     else if (!WB.data.quick && quick) WB.data.quick = quick;
     return push(true);

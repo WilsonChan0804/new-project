@@ -6,6 +6,15 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-13", date: "1 Dec 2026",
+    items: [
+      "**Plan style** for the whole project (the palette button on 3 · Units, then *Plan style …*): a preset - **Working** (hatched, as before), **Sales brochure** (solid black structure, light grey blockwork, cream rooms), **Rayon-like** (soft charcoal poché, muted room fills by type, fine furniture lines) or **Monochrome print** - and over it, for RC, blockwork and precast each, a pattern (solid, diagonal, dense, cross-hatch, concrete, brick, insulation, dots, outline only) with its colour, background and scale; the rooms' fills; and the weights of the cut walls, the fittings and the dimensions. It is saved with the project and used on 3 · Units, 4 · Floors, the brochure and the exports.",
+      "**Presentation view** (the same button): no handles or editing marks, each room named with its area, a scale bar and a north point.",
+      "**Print and export** (the PDF button): the brochure, now in the plan style and with a title block (the unit, its saleable area in ft² and m², its type); **the plan as SVG** (clean, the patterns with it, no hit areas) or **PNG** at 2x or 3x (about 300 dpi at A4); the unit schedule (Excel).",
+      "Fixed: an edit made while the project was saving could be lost when someone else had saved meanwhile.",
+    ],
+  },
+  {
     version: "2027-04-12", date: "30 Nov 2026",
     items: [
       "**More furniture** on 3 · Units: the **+ Fitting / furniture** picker grouped by room - Bathroom, Kitchen, Laundry, Bedroom, Living, Dining, Study, Entrance and Outdoor - with 53 kinds, each drawn on the plan and in its tile: super single, double, queen and king beds, a bunk bed, bedside table, dressing table and sliding wardrobe; armchair, L-shaped sofa, coffee and side tables, bookshelf, console, rug and plant; dining for 2 and 8, a round table for 4, an island with stools; a corner desk; an L-shaped counter, double-door fridge, oven tower, dishwasher and cooker hood; a double vanity, shower tray, wall-hung WC and towel rail; a washer-dryer stack and dryer; a balcony table and an A/C condenser.",

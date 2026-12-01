@@ -23,6 +23,7 @@ import { clipConvex } from "./unitcore.js";
 import * as UN from "./siteunits.js";
 import * as ME from "./measure.js";
 import * as DM from "./dims.js";
+import * as PS from "./planstyle.js";
 import { headers } from "./nav.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -301,6 +302,8 @@ function groups() {
   }
   return out;
 }
+/* the project's plan style (as on 3 · Units): the walls' hatches by material */
+const FST = () => PS.styleOf(C && C.study ? C.study().unitsStyle : null);
 const units = () => { const s = C.study(); return (s.units && Array.isArray(s.units.list)) ? s.units.list : []; };
 function cur(list) { const L = list || groups(); return L.find((x) => x.key === SEL) || L.find((x) => (x.g.mix || []).length) || L[0] || null; }
 const opts = (x) => Object.assign({}, FC.DEF, { storeyH: Number(x.g.h) || FC.DEF.storeyH }, x.g.floor || {});
@@ -1016,7 +1019,7 @@ function drawPlan0() {
   }
   for (const q of LG) g += q.over;
   // the walls drawn on the floor, at any angle: their outlines first, their fills over them, so walls that meet read as one
-  const FILL = { blk: "url(#fl-blk)", rc: "url(#fl-rc)" };
+  const FS = FST(), FILL = { blk: PS.fill(FS, "blk", "fl"), rc: PS.fill(FS, "rc", "fl") };
   const wview = (r.walls || []).map((w, wi) => (DRAG && DRAG.moved && (DRAG.k === "fwpt" || DRAG.k === "fwseg") && DRAG.i === wi && DRAG.path ? FC.floorWalls([Object.assign({}, w, { path: DRAG.path, openings: WC.keepOpenings(w, DRAG.path, DRAG.k === "fwseg" ? DRAG.p : -1) })], w.t)[0] || w : w));
   const LWf = Math.max(0.7, Math.min(1.3, SC * 0.03)), pts = (P) => P.map((p) => sx(p[0]) + "," + sy(p[1])).join(" ");
   for (const w of wview) for (const q of w.pieces) g += `<polygon points="${pts(q)}" fill="#111" stroke="#111" stroke-width="${LWf * 2}" stroke-linejoin="miter" pointer-events="none" />`;
@@ -1099,7 +1102,7 @@ function drawPlan0() {
   const F = r.figures, cursor = TOOL === "select" ? "" : TOOL === "split" ? "crosshair" : TOOL === "join" ? "pointer" : "crosshair";
   host.style.cursor = cursor;
   g += ME.svg(MEAS, sx, sy);
-  host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}" font-family="'Noto Sans HK', 'PingFang HK', sans-serif"><defs><pattern id="fl-rc" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(45)"><rect width="5" height="5" fill="#8b9096"/><line x1="0" y1="0" x2="0" y2="5" stroke="#5c6166" stroke-width="1.2"/></pattern><pattern id="fl-blk" patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)"><rect width="4" height="4" fill="#fff"/><line x1="0" y1="0" x2="0" y2="4" stroke="#8a8f95" stroke-width="0.6"/></pattern><pattern id="fl-em" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(-45)"><rect width="8" height="8" fill="#f6e7c4"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d9b56a" stroke-width="0.8"/></pattern><pattern id="fl-lx" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-45)"><rect width="7" height="7" fill="#e3edf9"/><line x1="0" y1="0" x2="0" y2="7" stroke="#7fa6d6" stroke-width="0.7"/></pattern><pattern id="fl-ex" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="#e3f1e3"/><line x1="0" y1="0" x2="0" y2="7" stroke="#8cc28c" stroke-width="0.7"/></pattern>${bgGrid}</defs>${bgGrid ? `<rect width="${bw}" height="${bh}" fill="url(#fl-g5)" pointer-events="none" />` : ""}${g}
+  host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}" font-family="'Noto Sans HK', 'PingFang HK', sans-serif"><defs>${PS.defs(FST(), "fl")}<pattern id="fl-em" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(-45)"><rect width="8" height="8" fill="#f6e7c4"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d9b56a" stroke-width="0.8"/></pattern><pattern id="fl-lx" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-45)"><rect width="7" height="7" fill="#e3edf9"/><line x1="0" y1="0" x2="0" y2="7" stroke="#7fa6d6" stroke-width="0.7"/></pattern><pattern id="fl-ex" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="#e3f1e3"/><line x1="0" y1="0" x2="0" y2="7" stroke="#8cc28c" stroke-width="0.7"/></pattern>${bgGrid}</defs>${bgGrid ? `<rect width="${bw}" height="${bh}" fill="url(#fl-g5)" pointer-events="none" />` : ""}${g}
     ${SWAP ? `<text x="12" y="${bh - 56}" font-size="12" fill="#5b6b7b">Click the other one to swap with</text>` : ""}</svg>${PZ.bar(document.body.classList.contains("st-planfull"))}`;
   mountBars();
 }
@@ -1181,7 +1184,7 @@ function drawLeg(l, SX, SY, fs, PTW) {
       if (yb - ya > 0.1) { WR.push({ x0: m2 - t / 2, y0: ya, x1: m2 + t / 2, y1: yb, m: "rc" }); PTW.push({ key, leg: l.k, own, t, x0: m2 - t / 2, y0: ya, x1: m2 + t / 2, y1: yb }); }
     }
   }
-  const FILL = { blk: "url(#fl-blk)", rc: "url(#fl-rc)", pc: "url(#fl-rc)" };
+  const FS = FST(), FILL = { blk: PS.fill(FS, "blk", "fl"), rc: PS.fill(FS, "rc", "fl"), pc: PS.fill(FS, "pc", "fl") };
   for (const m of ["blk", "pc", "rc"]) for (const w of WR) if (w.m === m) g += `<rect x="${sx(w.x0)}" y="${sy(w.y0)}" width="${(w.x1 - w.x0) * SC}" height="${(w.y1 - w.y0) * SC}" fill="${FILL[m]}" pointer-events="none" />`;
   if (WP.length) {
     for (const m of ["blk", "pc", "rc"]) for (const w of WP) if (w.m === m) g += `<polygon points="${w.pts.map((p) => sx(p[0]) + "," + sy(p[1])).join(" ")}" fill="${FILL[m]}" pointer-events="none" />`;
@@ -1352,7 +1355,7 @@ function stairSvg(st, X, Y, W, H) {
   const tread = (u, v0, v1, cut) => line(u, v0, u, v1, 0.5, cut && u < uB ? ' stroke-dasharray="2 1.5" stroke-opacity="0.7"' : "");
   g += line(land, 0, land, A, 0.8) + line(land + run, 0, land + run, A, 0.8);
   if (st.type === "scissor") {
-    g += `<rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" fill="url(#fl-rc)" stroke="#222" stroke-width="0.8" />`;
+    g += `<rect x="${wx}" y="${wy}" width="${ww}" height="${wh}" fill="${PS.fill(FST(), "rc", "fl")}" stroke="#222" stroke-width="0.8" />`;
     for (let i = 1; i < st.t1; i++) { const u = land + i * run / st.t1; g += tread(u, 0, fw, true) + line(u, fw + wl, u, A, 0.5, u > land + run - (uB - land) ? ' stroke-dasharray="2 1.5" stroke-opacity="0.7"' : ""); }
     g += brk(0, fw) + brk(fw + wl, A);
     g += walk([[land + run * 0.95, fw / 2], [land + run * 0.06, fw / 2]], "UP A", "") + walk([[land + run * 0.05, fw + wl + fw / 2], [land + run * 0.94, fw + wl + fw / 2]], "UP B", "");
