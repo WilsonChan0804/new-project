@@ -36,5 +36,8 @@ Notes:
 A GUID can only have ONE data type in a model. If an old version of the shared parameter
 file defined e.g. `LOD-G` as Text and V2.2 defines the same GUID as Number, a group/family
 carrying one version cannot be loaded into a model carrying the other.
-Run **Check Conflicts** to see which files/families hold the other version. The add tools now
-skip such parameters instead of creating the clash.
+Run **Check Conflicts** to see which files/families hold the other version. When the add tools find
+such a clash in the model they ask whether to **replace** it: the parameter is removed, re-added
+with the type from the shared parameter file, and the existing values are copied back
+(e.g. Number 300 -> Text "300"). Parameters that are built into families are skipped; fix those in
+the Family Editor. Every run ends with a popup summary; details are in the pyRevit output window.

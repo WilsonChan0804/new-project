@@ -32,7 +32,7 @@ def pick_shared_parameter_file(app):
     return path
 
 
-def ask_settings(doc, app, sp_path):
+def ask_settings(doc, app, sp_path, batch=False):
     """Run all the dialogs. Returns a settings dict, or None if cancelled."""
     groups = arc_params.read_shared_parameter_file(app, sp_path)
 
@@ -95,7 +95,28 @@ def ask_settings(doc, app, sp_path):
             "write to them).",
             yes=True, no=True)
 
+    # Type conflicts (same GUID, other data type) ---------------------------
+    conflicts = []
+    for d in definitions:
+        spe = arc_params.SharedParameterElement.Lookup(doc, d.GUID)
+        if spe is not None and arc_params.data_type_key(spe.GetDefinition()) != arc_params.data_type_key(d):
+            conflicts.append("%s  (model: %s, file: %s)" % (
+                d.Name, arc_params.spec_label(spe.GetDefinition()), arc_params.spec_label(d)))
+    replace = False
+    if conflicts or batch:
+        where = ("In THIS model these already exist with a different data type:\n  "
+                 + "\n  ".join(conflicts) + "\n\n") if conflicts else ""
+        replace = forms.alert(
+            where + "Replace parameters that have the wrong data type?\n\n"
+            "YES = remove them, re-add with the type from the shared parameter file, "
+            "and copy the existing values back.\n"
+            "NO = skip them.\n\n"
+            "(Parameters that are built into families are always skipped - those "
+            "must be fixed in the Family Editor.)",
+            yes=True, no=True)
+
     return {
+        "replace_conflicts": bool(replace),
         "definitions": definitions,
         "category_ids": category_ids,
         "category_names": picked_cats,
@@ -113,6 +134,18 @@ def print_summary(output, settings):
         "Instance" if settings["is_instance"] else "Type",
         settings["group_label"],
         "Yes" if settings["vary_by_group"] else "No"))
+    output.print_md("**Replace wrong data type:** %s" % (
+        "Yes" if settings.get("replace_conflicts") else "No"))
+
+
+def finish_popup(log, files=None):
+    c = arc_params.summarize(log)
+    msg = "Added: %(added)d   Replaced: %(replaced)d   Skipped: %(skipped)d   Problems: %(failed)d" % c
+    if files is not None:
+        msg = "%d file(s) processed.\n\n" % files + msg
+    if c["skipped"] or c["failed"]:
+        msg += "\n\nSee the pyRevit output window for the reason of each skipped parameter."
+    forms.alert(msg, title="ARC Tools - finished")
 
 
 def print_log(output, title, log):

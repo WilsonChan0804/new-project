@@ -27,10 +27,12 @@ try:
 
     log = arc_params.apply_shared_parameters(
         doc, app, settings["definitions"], settings["category_ids"],
-        settings["is_instance"], settings["group"], settings["vary_by_group"])
+        settings["is_instance"], settings["group"], settings["vary_by_group"],
+        settings["replace_conflicts"])
 
     output.print_md("## Add shared parameters - %s" % doc.Title)
     arc_ui.print_summary(output, settings)
     arc_ui.print_log(output, doc.Title, log)
+    arc_ui.finish_popup(log)
 finally:
     app.SharedParametersFilename = original_sp

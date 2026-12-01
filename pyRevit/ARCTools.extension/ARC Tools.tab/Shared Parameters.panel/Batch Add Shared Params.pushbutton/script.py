@@ -39,7 +39,7 @@ try:
     sp_path = arc_ui.pick_shared_parameter_file(app)
     if not sp_path:
         script.exit()
-    settings = arc_ui.ask_settings(doc, app, sp_path)
+    settings = arc_ui.ask_settings(doc, app, sp_path, batch=True)
     if not settings:
         script.exit()
 
@@ -47,6 +47,7 @@ try:
     arc_ui.print_summary(output, settings)
 
     done, failed = 0, 0
+    all_log = []
     with forms.ProgressBar(title="Updating {value} of {max_value}",
                            cancellable=True) as bar:
         for i, path in enumerate(files):
@@ -68,7 +69,9 @@ try:
                 print(traceback.format_exc())
                 failed += 1
             arc_ui.print_log(output, name, log)
+            all_log.extend(log)
 
     output.print_md("---\n**Finished: %d ok, %d skipped/failed.**" % (done, failed))
+    arc_ui.finish_popup(all_log, files=done)
 finally:
     app.SharedParametersFilename = original_sp
