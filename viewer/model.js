@@ -1919,7 +1919,7 @@ async function unloadModel(name) {
   if (!rec) return;
   S.loaded.delete(name);
   for (const p of rec.parts) {
-    if (rec.lwk) { try { p.model.dispose(); } catch (e) {} continue; }
+    if (rec.lwk || rec.mesh) { try { p.model.dispose(); } catch (e) {} continue; }
     try { await S.fragments.disposeModel(p.id); } catch (e) {}
     if (p.object && p.object.parent) p.object.parent.remove(p.object);
     else if (p.object) S.scene.remove(p.object);
@@ -2713,7 +2713,7 @@ function sharedMaterials() {
   try { out = [...S.fragments.models.materials.list.values()]; } catch (e) { out = []; }
   // the fast format's own materials
   for (const rec of S.loaded.values()) {
-    if (rec.lwk && rec.parts[0]) out.push(...(rec.parts[0].model.materials || []));
+    if ((rec.lwk || rec.mesh) && rec.parts[0]) out.push(...(rec.parts[0].model.materials || []));
   }
   return out;
 }
@@ -9237,6 +9237,7 @@ async function loadRef(r) {
     }
     r = Object.assign({}, r, { fragments: e.fragments });
   }
+  if (r.kind === "mesh") return loadMeshRef(r, pl);
   const url = Store.dataUrl(r.fragments);
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${r.name}: HTTP ${res.status}`);
@@ -9259,6 +9260,37 @@ async function loadRef(r) {
     const toO = coord.clone().invert().multiply(model.object.matrixWorld.clone().invert());
     rec.oBox = mb && !mb.isEmpty() ? mb.clone().applyMatrix4(toO) : null;
   } catch (e) { rec.oBox = null; }
+  await refShown(r, rec, pl);
+}
+
+/* A glTF / GLB or Rhino .3dm review model (meshmodel.js): read here, in
+   Y-up metres (its "original" frame), placed as an IFC one is. */
+async function loadMeshRef(r, pl) {
+  const id = refKey(r);
+  status(`${r.name}: loading ...`);
+  const res = await fetch(Store.dataUrl(r.file));
+  if (!res.ok) throw new Error(`${r.name}: HTTP ${res.status}`);
+  const buf = await res.arrayBuffer();
+  const MM = await import("./meshmodel.js");
+  let got;
+  try { got = await MM.loadMesh(THREE, buf, r.format); }
+  catch (e) { throw new Error(`${r.name}: could not be read (${e.message || e})`); }
+  const model = MM.meshAdapter(THREE, got.root, { layers: got.layers, label: r.name, source: r.source_file || r.name });
+  if (!model.elementCount) {
+    model.dispose();
+    throw new Error(`${r.name}: no surfaces in it` + (r.format === "3dm" ? " - save it in Rhino with render meshes (not Save Small)" : ""));
+  }
+  S.scene.add(got.root);
+  got.root.updateMatrixWorld(true);
+  const part = { id, model, object: got.root, coord: new THREE.Matrix4(), place: null, idx: 0, isRef: true };
+  const rec = { entry: { name: id, role: "ref", fragments: r.file }, parts: [part], buf: null, places: [null],
+                light: false, calib: null, busy: null, ref: r, mesh: true };
+  rec.oBox = new THREE.Box3().setFromObject(got.root);
+  await refShown(r, rec, pl);
+}
+
+async function refShown(r, rec, pl) {
+  const id = refKey(r);
   S.loaded.set(id, rec);
   placeRef(rec, pl);
   /* placed "in the middle" before anchors were kept: kept now, once, from a
@@ -9349,7 +9381,8 @@ function renderRefs() {
     const st = r.status === "ready" ? "" : r.status === "failed"
       ? `<div class="ref-bad lwk-callout bad">${r.stale ? `<b>Failed with an older converter - press Try again.</b> ` : ""}Not converted: ${escH(r.error || "")}${r.can_change && r.kind === "ifc" ? ` <button class="ghost ref-b" data-rf="retry">Try again</button>` : ""}</div>`
       : `<div class="ref-prog"><i style="width:${r.progress || 0}%"></i></div><small class="muted">Converting on the server ... ${r.progress || 0}%</small>`;
-    const what = [r.company, r.discipline, r.kind === "overlay" ? "from " + r.project : ""].filter(Boolean).join(" · ");
+    const what = [r.company, r.discipline, r.kind === "overlay" ? "from " + r.project : "",
+      r.kind === "mesh" ? ({ glb: "glTF", gltf: "glTF", "3dm": "Rhino" }[r.format] || "mesh") + " review model" + (r.source ? " · synced" : "") : ""].filter(Boolean).join(" · ");
     h += `<div class="ref-row" data-ref="${escH(r.id)}">`
       + `<label class="row-check" title="${escH(r.source_file || r.name)}"><input type="checkbox" data-rf="on"${on ? " checked" : ""}${r.status !== "ready" ? " disabled" : ""}> <span class="nm">${escH(r.name)}</span></label>`
       + (what ? `<small class="muted ref-what">${escH(what)}</small>` : "")
@@ -9362,9 +9395,9 @@ function renderRefs() {
       + `</div>`;
   }
   if (RF.canAdd) {
-    h += `<div class="ref-add"><button class="ghost ref-b" data-rf="add">+ Consultant model (IFC)</button>`
+    h += `<div class="ref-add"><button class="ghost ref-b" data-rf="add" title="IFC (converted on the server), or a glTF / GLB (SketchUp, Rhino, Blender ...) or Rhino .3dm review model">+ Consultant model (IFC, glTF, Rhino)</button>`
       + `<button class="ghost ref-b" data-rf="overlay">+ Overlay another project</button></div>`
-      + `<input type="file" id="ref-file" accept=".ifc" hidden>`
+      + `<input type="file" id="ref-file" accept=".ifc,.glb,.gltf,.3dm" hidden>`
       + `<div id="ref-form"></div>`;
   }
   box.innerHTML = h;
@@ -9424,13 +9457,15 @@ async function showOverlayForm() {
 
 function showAddForm(file) {
   const f = $("#ref-form");
-  const stem = file.name.replace(/\.ifc$/i, "");
+  const stem = file.name.replace(/\.(ifc|glb|gltf|3dm)$/i, "");
+  const mesh = /\.(glb|gltf|3dm)$/i.test(file.name);
   f.innerHTML = `<div class="ref-place"><b class="ref-fn">${escH(file.name)}</b> <small class="muted">${(file.size / 1048576).toFixed(1)} MB</small>`
     + `<label>Name <input id="rf-name" value="${escH(stem)}" maxlength="80"></label>`
     + `<label>Company <input id="rf-co" maxlength="80" placeholder="e.g. ABC Structural Engineers"></label>`
     + `<label>Discipline <input id="rf-di" maxlength="40" list="rf-dis" placeholder="Structure, MEP, Interior ..."></label>`
     + `<datalist id="rf-dis"><option>Structure</option><option>MEP</option><option>Interior</option><option>Facade</option><option>Landscape</option><option>Survey</option></datalist>`
-    + `<div class="ref-btns"><button class="ghost ref-b" data-rf="form-x">Cancel</button><button class="ref-b" data-rf="add-go">Upload and convert</button></div></div>`;
+    + (mesh ? `<small class="muted">A review model: shown as it is (no conversion), for looking, sections, measuring and pinned issues. Its parts have no IFC ids, so issues cannot be linked to its elements and Model Doctor does not check it. Set in the middle of the project at first: Place moves it, or choose Shared coordinates if it was drawn on them.</small>` : "")
+    + `<div class="ref-btns"><button class="ghost ref-b" data-rf="form-x">Cancel</button><button class="ref-b" data-rf="add-go">${mesh ? "Upload" : "Upload and convert"}</button></div></div>`;
   f._file = file;
 }
 
@@ -9448,9 +9483,12 @@ document.addEventListener("click", async (ev) => {
       const f = $("#ref-form");
       b.disabled = true;
       const d = await uploadIfc(f._file, { name: $("#rf-name").value, company: $("#rf-co").value, discipline: $("#rf-di").value });
-      status(`${d.ref.name}: uploaded - converting on the server.`);
-      RF.list.push(Object.assign({ can_change: true }, d.ref));
+      const nr = Object.assign({ can_change: true }, d.ref);
+      RF.list.push(nr);
+      $("#ref-form").innerHTML = "";
       renderRefs();
+      if (nr.status === "ready") { await loadRef(nr); renderRefs(); return; }
+      status(`${d.ref.name}: uploaded - converting on the server.`);
       pollRefs();
       return;
     }

@@ -41,6 +41,41 @@ MAX_IFC = 3 * 1024 * 1024 * 1024
 MODES = ("shared", "internal", "fit")
 SAFE_ID = re.compile(r"^[a-f0-9]{8,32}$")
 
+# review models: read as they are in the browser (meshmodel.js), not converted
+MESH_EXT = (".glb", ".gltf", ".3dm")
+MAX_MESH = 1024 * 1024 * 1024
+
+
+def mesh_format(path, head):
+    """glb | gltf | 3dm, from the file's first bytes; None when it is none of them."""
+    if head[:4] == b"glTF":
+        return "glb"
+    if head[:24].startswith(b"3D Geometry File Format"):
+        return "3dm"
+    if head.lstrip()[:1] == b"{":
+        try:
+            with open(path, "rb") as f:
+                d = json.loads(f.read().decode("utf-8-sig"))
+        except Exception:
+            return None
+        if not isinstance(d, dict) or "asset" not in d:
+            return None
+        # one file: every buffer and image inside it (data: addresses)
+        outside = [b.get("uri") for b in (d.get("buffers") or []) + (d.get("images") or [])
+                   if isinstance(b, dict) and b.get("uri") and not str(b["uri"]).startswith("data:")]
+        if outside:
+            raise HTTPException(status_code=400, detail="This .gltf keeps its geometry in other files (%s): export a single .glb instead" % ", ".join(outside[:3]))
+        return "gltf"
+    return None
+
+
+def mesh_ref(rid, fmt, size, name, company, discipline, file, w, source=""):
+    return {"id": rid, "kind": "mesh", "name": name or "Review model", "company": company, "discipline": discipline,
+            "source_file": file, "file": "refs/%s.%s" % (rid, fmt), "format": fmt, "source": source,
+            "status": "ready", "progress": 100, "error": "", "mb": round(size / 1048576.0, 1),
+            "placement": placement_of({"mode": "fit"}), "opacity": 1, "on": True,
+            "by": w.name or "", "by_uid": w.uid, "at": now_iso()}
+
 
 def now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -183,10 +218,14 @@ def register(app, core):
     @app.post("/api/refs/upload")
     async def refs_upload(request: Request, name: str = "", company: str = "", discipline: str = "", file: str = "model.ifc",
                           x_viewer_token: str = Header(default="")):
-        """The body is the IFC file itself."""
+        """The body is the file itself: an IFC (converted here), or a glTF / GLB
+        or Rhino .3dm review model (kept as it is, read in the browser)."""
         w, role, pid, root = project(request, x_viewer_token, "member")
-        if not file.lower().endswith(".ifc"):
-            raise HTTPException(status_code=400, detail="An .ifc file please (IFC 2x3 or IFC4). Ask the consultant to export IFC from their program.")
+        low = file.lower()
+        if low.endswith(MESH_EXT):
+            return await upload_mesh(request, w, root, name, company, discipline, file)
+        if not low.endswith(".ifc"):
+            raise HTTPException(status_code=400, detail="An .ifc (IFC 2x3 or IFC4), .glb / .gltf (SketchUp, Rhino, Blender ...) or .3dm (Rhino) file please.")
         folder = os.path.join(root, "refs")
         if not os.path.isdir(folder):
             os.makedirs(folder)
@@ -219,6 +258,43 @@ def register(app, core):
                 refs.append(r)
                 write_refs(root, refs)
             convert(core, root, pid, rid, src, os.path.join(folder, rid + ".frag"))
+            return {"ref": r}
+        return await run_in_threadpool(_rest)
+
+    async def upload_mesh(request, w, root, name, company, discipline, file):
+        folder = os.path.join(root, "refs")
+        if not os.path.isdir(folder):
+            os.makedirs(folder)
+        rid = uuid.uuid4().hex[:12]
+        tmp = os.path.join(folder, rid + ".upload")
+        size, head = 0, b""
+        with open(tmp, "wb") as f:
+            async for chunk in request.stream():
+                if len(head) < 64:
+                    head += chunk[:64]
+                size += len(chunk)
+                if size > MAX_MESH:
+                    f.close()
+                    os.remove(tmp)
+                    raise HTTPException(status_code=413, detail="Review models up to 1 GB")
+                f.write(chunk)
+
+        def _rest():
+            try:
+                fmt = mesh_format(tmp, head)
+            except HTTPException:
+                os.remove(tmp)
+                raise
+            if not fmt:
+                os.remove(tmp)
+                raise HTTPException(status_code=400, detail="That is not a glTF / GLB or Rhino .3dm file")
+            os.replace(tmp, os.path.join(folder, "%s.%s" % (rid, fmt)))
+            r = mesh_ref(rid, fmt, size, clean(name, 80) or clean(os.path.splitext(file)[0], 80), clean(company, 80),
+                         clean(discipline, 40), clean(file, 160), w)
+            with _LOCK:
+                refs = read_refs(root)
+                refs.append(r)
+                write_refs(root, refs)
             return {"ref": r}
         return await run_in_threadpool(_rest)
 
@@ -312,7 +388,7 @@ def register(app, core):
             if not can_change(w, role, r):
                 raise HTTPException(status_code=403, detail="Only who added it, or a project admin, can remove it")
             write_refs(root, [x for x in refs if x["id"] != rid])
-        for ext in (".ifc", ".frag", ".frag.part"):
+        for ext in (".ifc", ".frag", ".frag.part", ".glb", ".gltf", ".3dm"):
             p = os.path.join(root, "refs", rid + ext)
             if os.path.isfile(p):
                 os.remove(p)

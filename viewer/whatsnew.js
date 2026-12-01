@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-16", date: "1 Dec 2026",
+    items: [
+      "**SketchUp and Rhino models for facade review** on the 3D page: **Models > + Consultant model (IFC, glTF, Rhino)** now also takes a **glTF / GLB** (exported from SketchUp, Rhino, Blender, 3ds Max ...) or a Rhino **.3dm**. No conversion: it is shown as soon as it is uploaded, its units (a .3dm in mm, cm, m or feet) and its up direction read from the file.",
+      "A review model works as an IFC consultant model does: on / off, the see-through slider, one colour to compare, **Place** (set in the middle at first; choose Shared coordinates if it was drawn on them), sections with cut lines, measuring, clicking a part (its name, its Rhino layer or SketchUp group, its size, and a Rhino object's attribute user text), and its **layers** in Elements to show or hide. Its parts have no IFC ids, so issues on it are pinned in 3D rather than linked to an element, and Model Doctor does not check it.",
+      "It all works offline too.",
+    ],
+  },
+  {
     version: "2027-04-15", date: "1 Dec 2026",
     items: [
       "**Sheet register (Excel)** for uploaded sheets (Sheets > **Set ▾** on a set of uploaded PDFs > *Sheet register (Excel) …*). **Download this set's register**: its sheets in the list's order, with **New Sheet No.** and **New Sheet Name** columns to fill in. Upload it back (**Match by sheet**), or upload any drawing list, .xlsx or .csv, with a *Sheet No. / Drawing No.* and a *Title / Name* column, and choose **Apply in the list's order**: row 1 to the first sheet as the list shows it, row 2 to the second ….",
