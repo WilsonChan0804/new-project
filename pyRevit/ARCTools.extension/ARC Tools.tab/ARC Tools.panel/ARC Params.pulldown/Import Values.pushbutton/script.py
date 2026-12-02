@@ -16,7 +16,12 @@ path = forms.pick_file(file_ext="csv", title="Pick the CSV to import")
 if not path:
     script.exit()
 
-rows = arc_values.read_csv(path)
+try:
+    rows = arc_values.read_csv(path)
+except arc_values.FileLockedError:
+    forms.alert("The CSV is locked by another program (usually Excel).\n\n"
+                "Save it, close it in Excel, then run Import Values again.",
+                title="ARC Tools - Import Values", exitscript=True)
 if len(rows) < 2 or rows[0][0].strip().lstrip(u"﻿") != "ElementId":
     forms.alert("The first column must be 'ElementId' (use a file made by "
                 "'Export Values').", exitscript=True)

@@ -134,9 +134,38 @@ def write_csv(path, rows):
     File.WriteAllText(path, text, UTF8Encoding(True))
 
 
+class FileLockedError(Exception):
+    pass
+
+
+def _read_text_shared(path):
+    """Read a text file even while Excel has it open (Excel locks it for
+    writing; we open with FileShare.ReadWrite). Handles UTF-8 (with or
+    without BOM) and falls back to the Windows ANSI code page for files
+    Excel saved as plain 'CSV' instead of 'CSV UTF-8'."""
+    from System.IO import FileAccess, FileMode, FileShare, FileStream, IOException, MemoryStream
+    from System.Text import Encoding
+    try:
+        stream = FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)
+    except IOException:
+        raise FileLockedError(path)
+    try:
+        buffer = MemoryStream()
+        stream.CopyTo(buffer)
+        data = buffer.ToArray()
+    finally:
+        stream.Close()
+    start = 3 if (len(data) >= 3 and data[0] == 0xEF and data[1] == 0xBB
+                  and data[2] == 0xBF) else 0
+    try:
+        return UTF8Encoding(False, True).GetString(data, start, len(data) - start)
+    except Exception:  # not valid UTF-8 -> Excel's plain "CSV" (ANSI)
+        return Encoding.Default.GetString(data)
+
+
 def read_csv(path):
     """Simple RFC-4180 reader. Returns list of rows (lists of unicode)."""
-    text = File.ReadAllText(path)  # detects BOM / UTF-8
+    text = _read_text_shared(path)
     rows, row, cell, quoted, i = [], [], [], False, 0
     n = len(text)
     while i < n:
