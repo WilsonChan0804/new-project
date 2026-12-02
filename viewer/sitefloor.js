@@ -845,6 +845,12 @@ function onProp(key, v) {
 function turnAt(sp, k) { const a0 = Math.atan2(-(sp[k][1] - sp[k - 1][1]), sp[k][0] - sp[k - 1][0]), a1 = Math.atan2(-(sp[k + 1][1] - sp[k][1]), sp[k + 1][0] - sp[k][0]); let t = (a1 - a0) * 180 / Math.PI; while (t > 180) t -= 360; while (t < -180) t += 360; return t; }
 function bendAt(sp, k) { return Math.round((180 - Math.abs(turnAt(sp, k))) * 10) / 10; }
 /* the points from i on moved by d; the points after j turned by an angle about point j (y down: positive turns clockwise on the plan) */
+/* a ✥ handle to drag a thing by: a white disc, four arrows; attrs on the disc (what the drag picks) */
+function mvGlyph(X, Y, attrs, title, r = 11) {
+  const a = r * 0.62, h = r * 0.26;
+  const ar = (dx, dy) => { const tx = X + dx * a, ty = Y + dy * a, bx = X + dx * (a - h * 1.6), by = Y + dy * (a - h * 1.6), px = -dy * h, py = dx * h; return `M${tx},${ty} L${bx + px},${by + py} L${bx - px},${by - py} Z`; };
+  return `<g class="fl-mv"><circle cx="${X}" cy="${Y}" r="${r}" fill="#fff" stroke="#f28022" stroke-width="2" ${attrs}><title>${esc(title)}</title></circle><path d="M${X - a + h},${Y} H${X + a - h} M${X},${Y - a + h} V${Y + a - h}" stroke="#c25e0a" stroke-width="1.6" pointer-events="none" /><path d="${ar(1, 0)} ${ar(-1, 0)} ${ar(0, 1)} ${ar(0, -1)}" fill="#c25e0a" pointer-events="none" /></g>`;
+}
 function moveRest(sp, i, d) { return sp.map((p, k) => (k >= i ? [p[0] + d[0], p[1] + d[1]] : p)); }
 function turnRest(sp, j, an) { const c = Math.cos(an), s2 = Math.sin(an), o = sp[j]; return sp.map((p, k) => (k > j ? [o[0] + (p[0] - o[0]) * c - (p[1] - o[1]) * s2, o[1] + (p[0] - o[0]) * s2 + (p[1] - o[1]) * c] : p)); }
 /* the selected opening's stored record, edited */
@@ -997,8 +1003,8 @@ function drawPlan0() {
   let bgGrid = "";
   let g = `<polygon points="${poly.map((p) => sx(p[0]) + "," + sy(p[1])).join(" ")}" fill="#fbf3dc" fill-opacity="0.85" stroke="#7a6a3a" stroke-width="1.5" />`;
   // the corridor (a bending one: its mitred shape, the knuckles too); picked to edit its line
-  const NM = NETM(), spPath = NM ? [] : DRAG && (DRAG.k === "spt" || DRAG.k === "spsel") && DRAG.path ? DRAG.path : r.spine.path;
-  const netV = NM ? (DRAG && DRAG.k === "nnode" && DRAG.net ? DRAG.net : r.net) : null;
+  const NM = NETM(), spPath = NM ? [] : DRAG && (DRAG.k === "spt" || DRAG.k === "spsel" || DRAG.k === "spmove") && DRAG.path ? DRAG.path : r.spine.path;
+  const netV = NM ? (DRAG && (DRAG.k === "nnode" || DRAG.k === "spmove") && DRAG.net ? DRAG.net : r.net) : null;
   if (NM) {
     // a network: each leg a band (picked to edit it), the bands' outline as one
     const Q = netQuads(netV, r.cw);
@@ -1006,8 +1012,11 @@ function drawPlan0() {
     for (const ln of polyLines(Q.map((pts) => ({ pts, m: "rc" })))) g += `<line x1="${sx(ln.x1)}" y1="${sy(ln.y1)}" x2="${sx(ln.x2)}" y2="${sy(ln.y2)}" stroke="${SPSEL ? "#f28022" : "#9aa5b1"}" stroke-width="${SPSEL ? 2 : 0.8}" pointer-events="none" />`;
   } else {
     const cpoly = WC.wallPoly(spPath, r.cw, "c");
+    // a wider edge to pick it by (the units, drawn over it, still take their own clicks)
+    g += `<polygon data-spine="1" points="${cpoly.map((p) => sx(p[0]) + "," + sy(p[1])).join(" ")}" fill="none" stroke="transparent" stroke-width="14" />`;
     g += `<polygon class="fl-sp" data-spine="1" points="${cpoly.map((p) => sx(p[0]) + "," + sy(p[1])).join(" ")}" fill="#eceff3" stroke="${SPSEL ? "#f28022" : "#9aa5b1"}" stroke-width="${SPSEL ? 2 : 0.8}" />`;
   }
+  drawPlan.cpath = NM ? null : spPath;
   const PTW = drawPlan.ptw = [];
   // every leg's left-over and strips first, then every leg's units and core over them, so no leg covers another's units
   const LG = legs().map((l) => drawLeg(l, sx, sy, fs, PTW));
@@ -1042,6 +1051,20 @@ function drawPlan0() {
     netV.edges.forEach(([a, b], k) => { const m2 = [(netV.nodes[a][0] + netV.nodes[b][0]) / 2, (netV.nodes[a][1] + netV.nodes[b][1]) / 2], L = Math.hypot(netV.nodes[b][0] - netV.nodes[a][0], netV.nodes[b][1] - netV.nodes[a][1]);
       g += `<g class="fl-ppt" data-nedge="${k}"><circle data-nedge="${k}" cx="${sx(m2[0])}" cy="${sy(m2[1])}" r="7" fill="#f28022" stroke="#fff" stroke-width="1.5" /><text x="${sx(m2[0])}" y="${sy(m2[1]) + 4}" text-anchor="middle" font-size="12" fill="#fff" pointer-events="none">+</text></g>`;
       if (SPSEL) g += `<text x="${sx(m2[0])}" y="${sy(m2[1]) - Math.max(12, r.cw * SC / 2 + 8)}" text-anchor="middle" font-size="12" font-weight="700" fill="#c25e0a" paint-order="stroke" stroke="#fff" stroke-width="3.5" pointer-events="none">leg ${k + 1} · ${f1(L)} m</text>`; });
+  }
+  // the corridor's ✥ handle: drag the whole corridor (its units and core come with it) - shown whenever the plan can be edited
+  if (can && TOOL === "select" && !WALLDRAW) {
+    let M = null;
+    if (NM && netV && netV.nodes.length) { const xs = netV.nodes.map((p) => p[0]), ys = netV.nodes.map((p) => p[1]); M = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; }
+    else if (spPath.length > 1) {
+      // the middle of the corridor, by its length
+      const L = spPath.slice(1).reduce((a, p, k) => a + Math.hypot(p[0] - spPath[k][0], p[1] - spPath[k][1]), 0);
+      let half = L / 2;
+      // a metre on from the middle: clear of the + that adds a bend there
+      half = Math.min(L - 0.3, half + Math.min(1.0, L / 4));
+      for (let k = 0; k < spPath.length - 1 && !M; k++) { const a = spPath[k], b = spPath[k + 1], l2 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (half <= l2 + 1e-9) M = [a[0] + (b[0] - a[0]) * half / (l2 || 1), a[1] + (b[1] - a[1]) * half / (l2 || 1)]; else half -= l2; }
+    }
+    if (M) g += mvGlyph(sx(M[0]), sy(M[1]), 'data-spmove="1"', "Drag to move the corridor (its units and core come with it; Alt: free of the 50 mm steps)");
   }
   // the corridor's line when selected: its points to drag, a + in each leg to add a bend
   if (!NM && (SPSEL || TOOL === "corridor") && can) {
@@ -1237,6 +1260,7 @@ function drawLeg(l, SX, SY, fs, PTW) {
       c.path.forEach(([x, y], k) => { g += `<circle class="fl-ppt" data-ppt="${k}" cx="${sx(x)}" cy="${sy(y)}" r="7" fill="#fff" stroke="#f28022" stroke-width="2.5" />`; });
     } else {
       for (const [e, X, Y] of [["n", c.x + c.w / 2, c.y], ["s", c.x + c.w / 2, c.y + c.h], ["w", c.x, c.y + c.h / 2], ["e", c.x + c.w, c.y + c.h / 2]]) g += `<rect class="fl-ce" data-ce="${e}" x="${sx(X) - 6}" y="${sy(Y) - 6}" width="12" height="12" fill="#fff" stroke="#f28022" stroke-width="2.5" />`;
+      if (c.w * SC > 34 && c.h * SC > 34) g += mvGlyph(sx(c.x + c.w / 2), sy(c.y + c.h / 2) + (c.h * SC > 70 ? 16 : 0), `data-ci="${CSEL}"`, "Drag to move it", 10);
     }
   }
   for (const [li, q] of r.placed.entries()) {
@@ -1772,6 +1796,7 @@ function wirePlan() {
     if (t.dataset.fwseg != null && WSEL != null && can) { WSEG = +t.dataset.fwseg; DRAG = { k: "fwseg", i: WSEL, p: +t.dataset.fwseg, x: ev.clientX, y: ev.clientY, dx: 0, dy: 0, moved: false }; cap(host, ev); ev.preventDefault(); return; }
     if (t.dataset.nnode != null && can && NETM()) { DRAG = { k: "nnode", p: +t.dataset.nnode, x: ev.clientX, y: ev.clientY, dx: 0, dy: 0, moved: false }; cap(host, ev); ev.preventDefault(); return; }
     if (t.dataset.nedge != null && can && NETM()) { ev.preventDefault(); const N = netNow(), e = N.edges[+t.dataset.nedge], a = N.nodes[e[0]], b = N.nodes[e[1]]; FC.splitNetEdge(N, +t.dataset.nedge, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); return editNet(N); }
+    if (t.dataset.spmove != null && can && LAST) { DRAG = { k: "spmove", x: ev.clientX, y: ev.clientY, dx: 0, dy: 0, moved: false }; cap(host, ev); ev.preventDefault(); return; }
     if (t.dataset.spt != null && can) { DRAG = { k: "spt", p: +t.dataset.spt, x: ev.clientX, y: ev.clientY, dx: 0, dy: 0, moved: false }; cap(host, ev); ev.preventDefault(); return; }
     if (t.dataset.spm != null && can) { const k = +t.dataset.spm; ev.preventDefault(); return editSpine((sp) => { const a = sp[k], b = sp[k + 1]; sp.splice(k + 1, 0, [R3((a[0] + b[0]) / 2), R3((a[1] + b[1]) / 2)]); return sp; }); }
     if (t.dataset.fwo != null && can) { const [wi, oi] = t.dataset.fwo.split(":").map(Number); clearSel(); OPSEL = { wi, oi }; DRAG = { k: "fwo", wi, oi, x: ev.clientX, y: ev.clientY, moved: false }; cap(host, ev); ev.preventDefault(); return drawPlan(); }
@@ -1836,6 +1861,16 @@ function wirePlan() {
       if (!ev.shiftKey && nbs.length === 1) q = WC.snapAngle(nbs[0], q, 15);
       if (snap) q = [Math.round(q[0] * 20) / 20, Math.round(q[1] * 20) / 20];
       N.nodes[DRAG.p] = [R3(q[0]), R3(q[1])]; DRAG.net = N; DRAG.moved = true;
+    } else if (DRAG.k === "spmove") {
+      // the whole corridor moved (a network: all its points), kept on the plate: the most of the move that fits
+      let d = [dx / SC, dy / SC]; if (snap) d = [Math.round(d[0] * 20) / 20, Math.round(d[1] * 20) / 20];
+      const net = NETM() ? netNow() : null, base = net ? net.nodes : LAST.spine.path;
+      const ok = (P) => { if (net) return P.every((p) => onPlate(p)); const h = LAST.cw / 2; for (let k = 0; k < P.length - 1; k++) { const a = P[k], b = P[k + 1], dd = WC.dirOf(a, b).d, t0 = k === 0 ? 0.1 : 0, t1 = k + 1 === P.length - 1 ? 0.9 : 1; for (let t = t0; t <= t1 + 1e-9; t += (t1 - t0) / 8) for (const sg of [-1, 1]) if (!onPlate([a[0] + (b[0] - a[0]) * t - dd[1] * h * sg, a[1] + (b[1] - a[1]) * t + dd[0] * h * sg])) return false; } return true; };
+      const mv = (f) => base.map((p) => [R3(p[0] + d[0] * f), R3(p[1] + d[1] * f)]);
+      let f = 1, P = mv(1); for (let t = 0; !ok(P) && t < 10; t++) { f /= 2; P = mv(f); }
+      if (!ok(P)) P = base.map((p) => p.slice());
+      if (net) DRAG.net = Object.assign({}, net, { nodes: P }); else DRAG.path = P;
+      host.title = `${f3(d[0] * f)}, ${f3(d[1] * f)} m`;
     } else if (DRAG.k === "spsel") {
       // a leg dragged across: both its points square to it, the corridor kept on the plate
       const sp = LAST.spine.path, j = DRAG.seg, { nl } = WC.dirOf(sp[j], sp[j + 1]);
@@ -1905,6 +1940,7 @@ function wirePlan() {
     if (!DRAG) return;
     const d = DRAG; DRAG = null; LIBHOV = null;
     const r = LAST;
+    if (d.k === "spmove") { host.title = ""; if (!d.moved) return drawPlan(); if (d.net) return editNet(d.net, true); if (d.path) return editSpine(() => d.path, true); return drawPlan(); }
     if (d.k === "spsel") { host.title = ""; if (d.moved && d.path && SPSEL) return editSpine(() => d.path, true); clearSel(); SPSEL = true; return drawPlan(); }
     if (d.k === "vert") { if (d.moved && d.poly) { VSEL = null; return editPlate(() => d.poly); } const now = Date.now(), dbl = drawPlan.lastV && drawPlan.lastV.i === d.i && now - drawPlan.lastV.t < 450; drawPlan.lastV = { i: d.i, t: now }; if (dbl) { drawPlan.lastV = null; return removeCorner(d.i); } clearSel(); VSEL = d.i; return drawPlan(); }
     if (d.k === "cedge") { if (!d.moved || !d.box) return drawPlan(); const A = legK(d.leg).A, i = pIdx(d.i); return editCore((P) => { Object.assign(P[i], { x: R3(d.box.x - A[0]), y: R3(d.box.y - A[1]), w: d.box.w, h: d.box.h }); return i; }); }
@@ -1962,17 +1998,29 @@ function fitPlate() {
   for (const l of legs()) {
     const L = l.r, cw = L.coreWall || 0.25, rect = (x0, y0, x1, y1) => shapes.push([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((q) => fromLeg(l, q)));
     // a unit: its rooms and its walls at their own thickness (so the edge is on the external walls' outer faces)
-    for (const q of L.placed) { for (const rm of q.rooms) rect(q.x + rm.x, q.y + rm.y, q.x + rm.x + rm.w, q.y + rm.y + rm.h); for (const w of FC.placedWalls(q).rects) rect(w.x0, w.y0, w.x1, w.y1); }
+    // its rooms as they are (a trimmed or angled room in convex pieces, not its box), its walls as drawn (polygons at an angle)
+    const poly = (P) => shapes.push(P.map((q) => fromLeg(l, q)));
+    for (const q of L.placed) {
+      for (const rm of q.rooms) { if (rm.pts && rm.pts.length >= 3) for (const cp of UC.convexParts(rm.pts)) poly(cp.map(([x, y]) => [q.x + x, q.y + y])); else rect(q.x + rm.x, q.y + rm.y, q.x + rm.x + rm.w, q.y + rm.y + rm.h); }
+      const pw = FC.placedWalls(q);
+      if (pw.polys && pw.polys.length) for (const w of pw.polys) poly(w.pts); else for (const w of pw.rects) rect(w.x0, w.y0, w.x1, w.y1);
+    }
     for (const c of L.core) if (c.kind !== "passage") rect(c.x, c.y, c.x + c.w, c.y + c.h);   // its box is out to its walls' outer faces
     else for (const q of c.rects || []) rect(q.x0, q.y0, q.x1, q.y1);
-    if (L.corr) rect(L.corr.x0, L.y0, L.corr.x1, L.y1);
+  }
+  // the corridor as drawn: each leg's band with its mitred ends (so the outside of a bend is not notched), a network's joints filled
+  if (r.spine && r.spine.path && r.spine.path.length > 1 && !NETM()) for (const qd of WC.segQuads(r.spine.path, r.cw, "c")) shapes.push(qd);
+  else {
+    for (const cp of r.corrPolys || []) for (const pc of cp.length > 4 ? UC.convexParts(cp) : [cp]) shapes.push(pc);
+    for (const p of (r.net && r.net.nodes) || []) { const h = r.cw / 2; shapes.push([[p[0] - h, p[1] - h], [p[0] + h, p[1] - h], [p[0] + h, p[1] + h], [p[0] - h, p[1] + h]]); }
   }
   // the walls drawn on the floor: the plate goes out to their outer faces too
   for (const w of r.walls || []) for (const q of w.pieces || []) if (q.length >= 3) shapes.push(q.map((p) => [p[0], p[1]]));
   const gap = Number(opts(cur()).fitGap); 
   const ring = FC.hugOutline(shapes, gap >= 0 && isFinite(gap) ? gap : 0.5);
   if (!ring) return toast("Nothing on the floor to fit the plate round", true);
-  editPlate(() => ring);
+  if (ring.dropped) toast(`${ring.dropped} part${ring.dropped > 1 ? "s" : ""} of the floor stand${ring.dropped > 1 ? "" : "s"} more than the fit gap (${f3(gap >= 0 && isFinite(gap) ? gap : 0.5)} m) from the rest: left out of the plate - move ${ring.dropped > 1 ? "them" : "it"} closer or widen the gap`, true);
+  editPlate(() => ring.slice());
 }
 export function refresh() { if (ON) render(); }
 void UC;

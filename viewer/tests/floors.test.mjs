@@ -376,6 +376,18 @@ ok(ends.stairsX[0] < 3 && ends.stairsX[1] > 87, "staircases at the ends");
   const a = 0.3, rot = (Q) => Q.map(([x, y]) => [20 + (x - 20) * Math.cos(a) - y * Math.sin(a), (x - 20) * Math.sin(a) + y * Math.cos(a)]);
   const o3 = F.hugOutline([R(0, 0, 20, 8), rot(R(20, 0, 35, 8))], 0.5);
   ok(o3 && o3.some((p) => near(p[0], 20 + 15 * Math.cos(a), 1e-3) && near(p[1], 15 * Math.sin(a), 1e-3)) && o3.length <= 7, "hugOutline: a turned leg's corner kept exactly, the edges straight (" + o3.length + " corners)");
+  // a shape that is not convex (an L-shaped flat's outline): filled where it is, not across its notch
+  const Lsh = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 9], [0, 9]];
+  const o4 = F.hugOutline([Lsh], 0.5);
+  ok(o4 && near(Math.abs(F.area(o4)), 10 * 4 + 4 * 5, 0.05) && o4.length === 6, "hugOutline: an L-shaped outline kept an L (" + (o4 && Math.abs(F.area(o4)).toFixed(2)) + " m²)");
+  // the frame moved (a plate fitted): a straight corridor's core moves with the plate's frame, a bent one's stays on its spine
+  const fs1 = F.shiftFrame({ spine: { path: [[0, 12], [35, 12]] }, pieces: [{ kind: "stair", x: 7, y: 6.5 }] }, 0.5, -6.5);
+  ok(fs1.pieces[0].y === 0 && fs1.pieces[0].x === 7.5 && fs1.spine.path[0][1] === 5.5, "shiftFrame: a straight corridor and its core move together");
+  const fs2 = F.shiftFrame({ spine: { path: [[0, 12], [20, 12], [30, 20]] }, pieces: [{ kind: "stair", x: 3, y: -2 }] }, 0.5, -6.5);
+  ok(fs2.pieces[0].y === -2 && fs2.spine.path[2][1] === 13.5, "shiftFrame: a bent corridor's pieces stay on its spine");
+  // a piece further than the gap from the rest: left out, and said
+  const o5 = F.hugOutline([R(0, 0, 10, 8), R(12, 0, 16, 4)], 0.5);
+  ok(o5 && o5.dropped === 1 && near(Math.abs(F.area(o5)), 80, 0.05), "hugOutline: a piece 2 m away left out and counted (dropped " + (o5 && o5.dropped) + ")");
   // the riser's door: an access panel unless set
   const sq = [[0, 0], [48, 0], [48, 16], [0, 16]], L0 = F.layout({ poly: sq, mix, storeys: 30 });
   const rz = L0.core.find((c) => c.kind === "riser");

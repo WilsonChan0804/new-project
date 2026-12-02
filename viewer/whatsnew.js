@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-21", date: "2 Dec 2026",
+    items: [
+      "**Floors - move the corridor by its ✥ handle:** drag it and the whole corridor moves with its units and core, kept on the plate. A selected core piece has a ✥ too, and the corridor is easier to pick.",
+      "**Fit plate fits closely:** round each unit as drawn (angled and trimmed rooms, L-shaped outlines, angled walls) and round the corridor's bends; a part further than the fit gap is left out and said so. Fitting after moving the corridor no longer throws the core to the other side.",
+      "A site boundary saved with a bad point no longer stops Site study from opening.",
+    ],
+  },
+  {
     version: "2027-04-20", date: "2 Dec 2026",
     items: [
       "**Units - the GFA line:** a **curtain wall** (200 mm by default) is now out of the GFA in full, up to 200 mm, and still in the saleable area; the RC structure counts to its outer face. Select an outer wall to set **its own GFA line** (outer face, centre, inner face, or ± mm) or drag the ↕ handle on the dashed blue line.",

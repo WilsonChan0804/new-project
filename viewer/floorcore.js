@@ -1363,9 +1363,14 @@ export function orthoPath(P0) {
 export function shiftFrame(f, du, dv) {
   if (!f || (!du && !dv)) return f;
   const R = (v) => Math.round(v * 1000) / 1000;
-  const bent = !!(f.spine && Array.isArray(f.spine.path) && f.spine.path.length >= 2);
-  // a bending corridor's legs keep their pieces and units from the spine, which moves with the frame
-  if (bent) f.spine.path = f.spine.path.map(([x, y]) => [R(x + du), R(y + dv)]);
+  // a corridor that bends (or a network) is laid out in legs, its pieces and units kept from the spine: the spine moves with
+  // the frame and they with it; a straight corridor along the plate is laid out in the plate's frame, as without one
+  const sp = f.spine && Array.isArray(f.spine.path) && f.spine.path.length >= 2 ? f.spine.path : null;
+  const straight = !!sp && sp.length === 2 && Math.abs(sp[1][1] - sp[0][1]) < 1e-6;
+  const net = !!(f.net && Array.isArray(f.net.nodes) && f.net.nodes.length);
+  const bent = (!!sp && !straight) || net;
+  if (sp) f.spine.path = sp.map(([x, y]) => [R(x + du), R(y + dv)]);
+  if (net) f.net.nodes = f.net.nodes.map(([x, y]) => [R(x + du), R(y + dv)]);
   if (!bent) for (const q of f.pieces || []) {
     if (q.x != null) q.x = R(q.x + du); if (q.y != null) q.y = R(q.y + dv);
     if (Array.isArray(q.path)) q.path = q.path.map(([x, y]) => [R(x + du), R(y + dv)]);
@@ -1394,10 +1399,11 @@ export function hugOutline(shapes, gap = 0.5, cell = 0.05) {
   for (const Q of S2) {
     const ya = Math.min(...Q.map((p) => p[1])), yb = Math.max(...Q.map((p) => p[1]));
     for (let j = Math.max(0, Math.floor((ya - Y0) / cell)); j <= Math.min(ny - 1, Math.ceil((yb - Y0) / cell)); j++) {
-      const cy = Y0 + (j + 0.5) * cell; let a = Infinity, b = -Infinity;
-      for (let k = 0; k < Q.length; k++) { const p = Q[k], q = Q[(k + 1) % Q.length]; if ((p[1] > cy) !== (q[1] > cy)) { const x = p[0] + (cy - p[1]) * (q[0] - p[0]) / (q[1] - p[1]); a = Math.min(a, x); b = Math.max(b, x); } }
-      if (a > b) continue;
-      for (let i = Math.max(0, Math.round((a - X0) / cell)); i < Math.min(nx, Math.round((b - X0) / cell)); i++) G[j * nx + i] = 1;
+      // the row's crossings in pairs (a shape that is not convex - an L - filled only where it is)
+      const cy = Y0 + (j + 0.5) * cell, xs = [];
+      for (let k = 0; k < Q.length; k++) { const p = Q[k], q = Q[(k + 1) % Q.length]; if ((p[1] > cy) !== (q[1] > cy)) xs.push(p[0] + (cy - p[1]) * (q[0] - p[0]) / (q[1] - p[1])); }
+      xs.sort((u, v) => u - v);
+      for (let m = 0; m + 1 < xs.length; m += 2) for (let i = Math.max(0, Math.round((xs[m] - X0) / cell)); i < Math.min(nx, Math.round((xs[m + 1] - X0) / cell)); i++) G[j * nx + i] = 1;
     }
   }
   // the closing: grown by r cells then shrunk by r (a square; rows then columns, each by a running count)
@@ -1422,8 +1428,11 @@ export function hugOutline(shapes, gap = 0.5, cell = 0.05) {
     id++; let n2 = 0; const s3 = [k]; lab[k] = id;
     while (s3.length) { const c = s3.pop(), i = c % nx, j = (c - i) / nx; n2++; for (const [a, b] of [[i - 1, j], [i + 1, j], [i, j - 1], [i, j + 1]]) { if (a < 0 || b < 0 || a >= nx || b >= ny) continue; const q = b * nx + a; if (!outside[q] && !lab[q]) { lab[q] = id; s3.push(q); } } }
     if (n2 > bestN) { bestN = n2; best = id; }
+    (hugOutline.sizes = id === 1 ? [] : hugOutline.sizes || []).push(n2);
   }
   if (!best) return null;
+  // pieces left out (more than the gap from the rest): a shape is more than a few cells
+  const dropped = (hugOutline.sizes || []).filter((n3, k) => k + 1 !== best && n3 >= 16).length;
   const inn = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && lab[j * nx + i] === best;
   // its outer edge: the cell sides with it on the left, chained (corners kept where the edge turns)
   const nxt = new Map(), K = (i, j) => i + "," + j;
@@ -1456,7 +1465,7 @@ export function hugOutline(shapes, gap = 0.5, cell = 0.05) {
   // split the closed ring at its two farthest points, straighten each half
   let fi = 0; for (let k = 1; k < P.length; k++) if (Math.hypot(P[k][0] - P[0][0], P[k][1] - P[0][1]) > Math.hypot(P[fi][0] - P[0][0], P[fi][1] - P[0][1])) fi = k;
   P = [...dp(P.slice(0, fi + 1), cell * 1.2).slice(0, -1), ...dp([...P.slice(fi), P[0]], cell * 1.2).slice(0, -1)];
-  // each edge put on the shapes' face it follows: the outermost face parallel to it (within 1 degree) and within 1.5 cells,
+  // each edge put on the shapes' face it follows: the outermost face parallel to it (within 3 degrees) and within 2 cells,
   // its corners where the edges' lines then cross; an edge on no face (across a gap closed) stays where the grid put it
   const segs = [];
   for (const Sh of S2) for (let k = 0; k < Sh.length; k++) { const a = Sh[k], b = Sh[(k + 1) % Sh.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > 1e-6) segs.push([a, b, [(b[0] - a[0]) / L, (b[1] - a[1]) / L]]); }
@@ -1465,7 +1474,7 @@ export function hugOutline(shapes, gap = 0.5, cell = 0.05) {
   P = tidy(P.map((p) => [p[0], p[1]]));
   // the edges as lines: a direction d, the outward normal o (the ring keeps its inside on the right, y down), the offset c = o . p
   const lines = P.map((p, k) => { const q = P[(k + 1) % P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1e-9, d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], o = [d[1], -d[0]]; return { d, o, c: o[0] * p[0] + o[1] * p[1], a: p, b: q }; });
-  const sin1 = Math.sin(3 * Math.PI / 180);
+  const sin1 = Math.sin(3 * Math.PI / 180);   // a raster edge along a turned face is within a few degrees of it
   for (const ln of lines) {
     const t0 = Math.min(ln.d[0] * ln.a[0] + ln.d[1] * ln.a[1], ln.d[0] * ln.b[0] + ln.d[1] * ln.b[1]), t1 = Math.max(ln.d[0] * ln.a[0] + ln.d[1] * ln.a[1], ln.d[0] * ln.b[0] + ln.d[1] * ln.b[1]);
     let best = null;
@@ -1494,15 +1503,23 @@ export function hugOutline(shapes, gap = 0.5, cell = 0.05) {
     const cx = Sh.reduce((a2, p) => a2 + p[0], 0) / Sh.length, cy = Sh.reduce((a2, p) => a2 + p[1], 0) / Sh.length;
     for (let k = 0; k < Sh.length; k++) {
       const a = Sh[k], b = Sh[(k + 1) % Sh.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n3 = Math.max(1, Math.ceil(L / 0.25));
-      for (let i = 0; i <= n3; i++) { const p = [a[0] + (b[0] - a[0]) * i / n3, a[1] + (b[1] - a[1]) * i / n3], d = Math.hypot(cx - p[0], cy - p[1]) || 1, e = Math.min(0.05, d / 2); probes.push([p[0] + (cx - p[0]) / d * e, p[1] + (cy - p[1]) / d * e]); }
+      const fd = [(b[0] - a[0]) / (L || 1), (b[1] - a[1]) / (L || 1)];
+      for (let i = 0; i <= n3; i++) { const p = [a[0] + (b[0] - a[0]) * i / n3, a[1] + (b[1] - a[1]) * i / n3], d = Math.hypot(cx - p[0], cy - p[1]) || 1, e = Math.min(0.05, d / 2); const v = [p[0] + (cx - p[0]) / d * e, p[1] + (cy - p[1]) / d * e]; v.fd = fd; probes.push(v); }
     }
   }
   let Q = corners();
-  for (let it = 0; it < 4; it++) {
+  for (let it = 0; it < 8; it++) {
     const bad = probes.filter((v) => !inPoly(Q, v[0], v[1])); if (!bad.length) break;
     for (const v of bad) {
-      let bk = -1, bd = Infinity;
-      for (let k = 0; k < Q.length; k++) { const a = Q[k], b = Q[(k + 1) % Q.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((v[0] - a[0]) * dx + (v[1] - a[1]) * dy) / L2)), d = Math.hypot(a[0] + t * dx - v[0], a[1] + t * dy - v[1]); if (d < bd) { bd = d; bk = k; } }
+      // the edge to push: the nearest one along the face the probe is on (parallel to it), else the nearest
+      let bk = -1, bd = Infinity, pk = -1, pd = Infinity;
+      for (let k = 0; k < Q.length; k++) {
+        const a = Q[k], b = Q[(k + 1) % Q.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((v[0] - a[0]) * dx + (v[1] - a[1]) * dy) / L2)), d = Math.hypot(a[0] + t * dx - v[0], a[1] + t * dy - v[1]);
+        if (d < bd) { bd = d; bk = k; }
+        const Lq = Math.sqrt(L2), par = v.fd ? Math.abs(v.fd[0] * dy / Lq - v.fd[1] * dx / Lq) < 0.05 : false;
+        if (par && d < pd && d < 1.0) { pd = d; pk = k; }
+      }
+      if (pk >= 0) bk = pk;
       const ln = lines[bk];   // edge bk runs from corner bk to corner bk + 1: line bk
       const need = ln.o[0] * v[0] + ln.o[1] * v[1] + 0.051; if (need > ln.c) ln.c = need;
     }
@@ -1510,5 +1527,7 @@ export function hugOutline(shapes, gap = 0.5, cell = 0.05) {
   }
   // corners are where line k-1 meets line k: corner k starts edge k
   P = tidy(Q.map((p) => [r3(p[0]), r3(p[1])]));
-  return P.length >= 3 ? P : null;
+  if (P.length < 3) return null;
+  if (dropped) P.dropped = dropped;
+  return P;
 }

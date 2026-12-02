@@ -54,7 +54,8 @@ function study() {
   const d = WB.data;
   d.study = d.study || {};
   const s = d.study;
-  s.pts = Array.isArray(s.pts) ? s.pts : [];
+  // a point that is not a place (a damaged save: null, NaN) is dropped: it would stop the map from drawing
+  s.pts = Array.isArray(s.pts) ? s.pts.filter((p) => Array.isArray(p) && p.length >= 2 && isFinite(p[0]) && isFinite(p[1]) && p[0] !== null && p[1] !== null) : [];
   s.streets = s.streets && typeof s.streets === "object" ? s.streets : {};
   s.roads = s.roads && typeof s.roads === "object" ? s.roads : {};
   if (s.plan && s.plan.planno && !s.plan.plan) { s.plan.plan = String(s.plan.planno).replace(/\s+/g, "").toUpperCase(); delete s.plan.planno; }
@@ -354,7 +355,11 @@ function clearAll() {
   changed();
   hint("Cleared. Undo shape puts it back.", 6000);
 }
-function fit() { const s = study(); if (s.pts.length >= 3) map.fitBounds(L_.latLngBounds(s.pts), { padding: [60, 60], maxZoom: 19 }); }
+function fit() {
+  // a boundary with a point that is not a place (a damaged save) must not stop the page from opening
+  const s = study(), P = (s.pts || []).filter((p) => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]));
+  if (P.length >= 3) try { map.fitBounds(L_.latLngBounds(P), { padding: [60, 60], maxZoom: 19 }); } catch (e) { /* keeps the view */ }
+}
 
 let hintT = null;
 function hint(t, ms) {
