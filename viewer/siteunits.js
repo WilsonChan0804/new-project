@@ -15,6 +15,7 @@ import * as PZ from "./planzoom.js";
 import { wallGeom, polyWallGeom } from "./unitwalls.js";
 import * as PT from "./plantools.js";
 import * as ME from "./measure.js";
+import * as FP from "./furnplace.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const cap = (el, ev) => { try { el.setPointerCapture(ev.pointerId); } catch (e) { /* a synthetic or finished pointer */ } };
@@ -44,7 +45,7 @@ export function init(ctx) {
   P.addEventListener("change", onChange);
   P.addEventListener("click", onClick);
   P.addEventListener("contextmenu", onTabMenu);
-  const RR = $("#st-uright"); if (RR) RR.addEventListener("click", (ev) => { const b = ev.target.closest("[data-lcshow]"); if (b) lcShow(+b.dataset.lcshow); });
+  const RR = $("#st-uright"); if (RR) RR.addEventListener("click", (ev) => { const b = ev.target.closest("[data-lcshow]"); if (b) lcShow(+b.dataset.lcshow); if (ev.target.closest("[data-refurn]")) refurnish(null); });
   P.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches("input")) ev.target.blur(); });
   document.addEventListener("keydown", (ev) => {
     if (!ON || !(ev.ctrlKey || ev.metaKey) || ev.target.closest("input,select,textarea")) return;
@@ -68,11 +69,13 @@ export function init(ctx) {
     { id: "lib", key: "l", label: "Doors, windows, openings library", group: "Add", run: () => { if (!can()) return false; PT.toggleLibrary(); drawPlan(); } },
     { id: "alines", key: "a", label: "Area lines: off / saleable / GFA / both", group: "View", run: cyc("lwk-viewer:un-alines", ["off", "saleable", "gfa", "both"]) },
     { id: "dims", key: "m", label: "Dimensions: inside rooms / wall centres / overall / off", group: "View", run: cyc("lwk-viewer:un-dims", ["chains", "centre", "overall", "off"]) },
+    { id: "udim", key: "k", label: "Dimension (two points: kept on the plan)", group: "Add", run: () => { if (!can()) return false; UD = null; return tool("udim")(); } },
     { id: "measure", key: "q", label: "Measure (two points; parallel faces: the clear width)", group: "View", run: () => { if (!ON) return false; TOOL = TOOL === "measure" ? "select" : "measure"; SEL = null; drawPlan(); } },
   ], [
     { keys: "Ctrl+Z / Ctrl+Y", label: "Undo / redo", group: "Edit" }, { keys: "Delete", label: "Remove the selected (a wall: opened)", group: "Edit" }, { keys: "Esc", label: "Select tool, clear the selection", group: "Edit" },
     { keys: "Space / R", label: "Turn the selected fitting or balcony 90°, or the one about to be placed", group: "Edit" }, { keys: "Space", label: "A selected door: its swing round its four ways (hinge, in / out)", group: "Edit" }, { keys: "F", label: "Flip the selected door's hinge", group: "Edit" }, { keys: "Right-click", label: "Menu: door type, delete…", group: "Edit" },
-    { keys: "Alt + drag a wall", label: "Move the whole aligned line", group: "Edit" }, { keys: "Wheel / pinch", label: "Zoom", group: "View" }, { keys: "Drag the empty plan", label: "Pan", group: "View" },
+    { keys: "Drag a wall", label: "Move that wall only (a room longer than it steps; the others stay)", group: "Edit" }, { keys: "Alt + drag a wall", label: "Move the whole aligned line", group: "Edit" },
+    { keys: "Shift / Ctrl + click a wall", label: "Select more walls (or Shift + drag a box): set their type, thickness, façade, GFA line together", group: "Edit" }, { keys: "Right-click a dimension", label: "Hide it, or delete one you added; show the hidden ones again", group: "Edit" }, { keys: "Wheel / pinch", label: "Zoom", group: "View" }, { keys: "Drag the empty plan", label: "Pan", group: "View" },
   ], "3 · Units");
 }
 /* the step bar's line for 3 · Units */
@@ -406,6 +409,11 @@ const hatchDefs = (S) => `<defs>${MARKER}${PS.defs(S, "hp")}</defs>`;
 const ROOMFILL0 = { LD: "#fbf3d5", MBR: "#fbf3d5", BR: "#fbf3d5", STUDY: "#fbf3d5", BATH: "#eef6f4", ENS: "#eef6f4", LOBBY: "#fbf3d5", OKIT: "#fbf3d5", KIT: "#f9efd8", STORE: "#f3f1ea" };
 const ALINES = () => { try { return localStorage.getItem("lwk-viewer:un-alines") || "off"; } catch (e) { return "off"; } };
 let SEL = null;      // {t: "wall"|"door"|"win"|"fix", i | key}
+let SELW = [];       // more walls selected with it (Shift / Ctrl + click, Shift + drag a box): their keys
+let BOX = null;
+let BRO = false;     // drawing for the brochure      // a selection box being dragged: [x0, y0, x1, y1] on the plan, metres
+/* the walls selected: the first, then the rest */
+const selKeys = () => (SEL && SEL.t === "wall" ? [SEL.key, ...SELW.filter((k) => k !== SEL.key)] : []);
 let TOOL = "select"; // select | door | window | split-x | split-y | room | fix:<kind>
 let HOVW = null;      // a library opening dragged over a wall: {e, along}
 let ROOMK = "BR";     // the kind a drawn room gets
@@ -419,24 +427,27 @@ const PTAB = () => { try { return localStorage.getItem("lwk-viewer:un-ptab") || 
 const LANG = () => { try { return localStorage.getItem("lwk-viewer:un-lang") || "both"; } catch (e) { return "both"; } };
 /* what + Balcony / UP adds outside a wall: its depth from the wall and its length along it; a bay's parts */
 const XADD = {
-  bay: { label: "Bay: balcony + UP + A/C", depth: 1.2, parts: [{ kind: "bal", len: 1.7 }, { kind: "up", len: 1.25 }, { kind: "acp", len: 0.6 }] },
-  bal: { label: "Balcony", depth: 1.2, len: 1.7 },
-  up: { label: "Utility platform", depth: 1.2, len: 1.25 },
+  bay: { label: "Bay: balcony + UP + A/C", depth: 1.25, parts: [{ kind: "bal", len: 1.6 }, { kind: "up", len: 1.2 }, { kind: "acp", len: 0.6 }] },
+  bal: { label: "Balcony", depth: 1.25, len: 1.6 },
+  up: { label: "Utility platform", depth: 1.25, len: 1.2 },
   acp: { label: "A/C platform", depth: 0.6, len: 1.0 },
   pd: { label: "Pipe duct", depth: 0.4, len: 0.6 },
 };
-const PART_LEN = { bal: 1.7, up: 1.25, acp: 0.6 };
+const PART_LEN = { bal: 1.6, up: 1.2, acp: 0.6 };
 /* the areas a balcony, utility platform and A/C platform are kept at: change one side, the other follows (unless "keep area" is off) */
 export const XAREA = { bal: 2.0, up: 1.5, acp: 0.8 };
-const up2 = (v) => Math.ceil(v * 100 - 1e-6) / 100;
+/* the side typed is kept (moved a mm or so if it must be) and the other found, so the area is exactly
+   2.000 / 1.500 m² - at the minimum for the exemption, never over (what is over counts in GFA) */
 export function keepArea(e, changed) {
   if (e.free) return e;
   if (e.kind in XAREA) {
-    if (changed === "w") e.h = up2(XAREA[e.kind] / e.w); else e.w = up2(XAREA[e.kind] / e.h);
+    if (changed === "w") [e.w, e.h] = U.exactPair(XAREA[e.kind], e.w); else [e.h, e.w] = U.exactPair(XAREA[e.kind], e.h);
   } else if (e.kind === "bay") {
-    const vert = e.h >= e.w, depth = vert ? e.w : e.h;
+    const vert = e.h >= e.w, depth0 = vert ? e.w : e.h;
     if ((vert && changed === "w") || (!vert && changed === "h")) {
-      for (const q of e.parts || []) if (q.kind in XAREA) q.len = up2(XAREA[q.kind] / depth);
+      const As = (e.parts || []).filter((q) => q.kind in XAREA).map((q) => XAREA[q.kind]), depth = U.exactDepth(As, depth0);
+      if (vert) e.w = depth; else e.h = depth;
+      for (const q of e.parts || []) if (q.kind in XAREA) q.len = U.exactPair(XAREA[q.kind], depth)[1];
       const L = +(e.parts || []).reduce((a, q) => a + (+q.len || 0), 0).toFixed(3);
       if (vert) e.h = L; else e.w = L;
     }
@@ -602,9 +613,13 @@ function drawPlan() {
   else for (const m of ["blk", "pc", "rc"]) for (const r of GEO.rects) if (r.m === m) g += `<rect x="${sx(r.x0)}" y="${sy(r.y0)}" width="${(r.x1 - r.x0) * SC}" height="${(r.y1 - r.y0) * SC}" fill="${FILL[m]}" />`;
   for (const l of GEO.lines) g += `<line x1="${sx(l.x1)}" y1="${sy(l.y1)}" x2="${sx(l.x2)}" y2="${sy(l.y2)}" stroke="${l.k === "join" ? "#555" : S.ink}" stroke-width="${(l.k === "join" ? 0.45 : l.k === "blk" ? LW * 0.8 : LW) * PS.weight(S, "cut")}" stroke-linecap="square" />`;
   if (SEL && SEL.t === "wall") {
-    if (GEO.polys) { for (const q of GEO.polys) if (q.key === SEL.key) g += `<polygon points="${PP(q)}" fill="#f28022" fill-opacity="0.25" stroke="#f28022" stroke-width="2" pointer-events="none" />`; }
-    else for (const r of GEO.rects) if (r.key === SEL.key) g += `<rect x="${sx(r.x0)}" y="${sy(r.y0)}" width="${(r.x1 - r.x0) * SC}" height="${(r.y1 - r.y0) * SC}" fill="#f28022" fill-opacity="0.25" stroke="#f28022" stroke-width="2" pointer-events="none" />`;
+    const KS = new Set(selKeys());
+    if (GEO.polys) { for (const q of GEO.polys) if (KS.has(q.key)) g += `<polygon points="${PP(q)}" fill="#f28022" fill-opacity="0.25" stroke="#f28022" stroke-width="2" pointer-events="none" />`; }
+    else for (const r of GEO.rects) if (KS.has(r.key)) g += `<rect x="${sx(r.x0)}" y="${sy(r.y0)}" width="${(r.x1 - r.x0) * SC}" height="${(r.y1 - r.y0) * SC}" fill="#f28022" fill-opacity="0.25" stroke="#f28022" stroke-width="2" pointer-events="none" />`;
+    // a curtain wall or an open partition (no band): its line
+    for (const e of f.edges) if (KS.has(e.key) && (e.facade === "cw" || U.isOpen(u, e))) g += `<line x1="${sx(e.x1)}" y1="${sy(e.y1)}" x2="${sx(e.x2)}" y2="${sy(e.y2)}" stroke="#f28022" stroke-width="4" stroke-opacity="0.6" pointer-events="none" />`;
   }
+  if (BOX) g += `<rect x="${sx(Math.min(BOX[0], BOX[2]))}" y="${sy(Math.min(BOX[1], BOX[3]))}" width="${Math.abs(BOX[2] - BOX[0]) * SC}" height="${Math.abs(BOX[3] - BOX[1]) * SC}" fill="rgba(31,111,235,.08)" stroke="#1f6feb" stroke-dasharray="4 3" pointer-events="none" />`;
   // the curtain walls
   for (const e0 of f.edges) {
     if (!(e0.kind === "ext" && e0.facade === "cw")) continue;
@@ -774,6 +789,17 @@ function drawPlan() {
     for (const [c, X, Y] of [["n", (B.x0 + B.x1) / 2, B.y0], ["s", (B.x0 + B.x1) / 2, B.y1], ["w", B.x0, (B.y0 + B.y1) / 2], ["e", B.x1, (B.y0 + B.y1) / 2]])
       g += `<circle class="un-fh" data-fh="${SEL.i}:${c}" cx="${sx(X)}" cy="${sy(Y)}" r="5" fill="#fff" stroke="#f28022" stroke-width="2" style="cursor:${c === "n" || c === "s" ? "ns" : "ew"}-resize"><title>Drag to make it ${c === "n" || c === "s" ? "deeper / shallower" : "wider / narrower"} (to a wall face; Alt: free)</title></circle>`;
   }
+  // the selected outer wall's GFA line: its piece drawn, a handle to nudge it in or out (10 mm steps)
+  if (SEL && SEL.t === "wall" && selKeys().length === 1 && C.can() && !PRES) {
+    const e = f.edges.find((q) => q.key === SEL.key);
+    if (e && e.kind !== "part") {
+      const N = faceNormal(e), off = U.faceOff(u, e, "gfa"), L = e.len || 1;
+      const A = [e.x1 + N[0] * off, e.y1 + N[1] * off], B = [e.x2 + N[0] * off, e.y2 + N[1] * off], M = [(A[0] + B[0]) / 2 + (e.x2 - e.x1) / L * Math.min(0.6, L / 4), (A[1] + B[1]) / 2 + (e.y2 - e.y1) / L * Math.min(0.6, L / 4)];
+      const hx = sx(M[0]), hy = sy(M[1]), rot = Math.abs(N[0]) > Math.abs(N[1]) ? 90 : 0;
+      g += `<line x1="${sx(A[0])}" y1="${sy(A[1])}" x2="${sx(B[0])}" y2="${sy(B[1])}" stroke="#1565c0" stroke-width="2" stroke-dasharray="6 3" pointer-events="none" />`;
+      g += `<g class="un-gh" data-gh="${esc(e.key)}"><circle cx="${hx}" cy="${hy}" r="8" fill="#fff" stroke="#1565c0" stroke-width="1.5" data-gh="${esc(e.key)}" /><path d="M${hx},${hy - 5} l-3,3.5 h6 z M${hx},${hy + 5} l-3,-3.5 h6 z" fill="#1565c0" transform="rotate(${rot} ${hx} ${hy})" pointer-events="none" /><title>The GFA line on this face (${fL(off)} ${uL()} off the wall's centre line): drag to nudge it in or out</title></g>`;
+    }
+  }
   // the selected wall's temporary dimensions (as Revit): the clear width of the room each side of it - click one to type
   if (SEL && SEL.t === "wall" && C.can()) {
     const e = f.edges.find((q) => q.key === SEL.key);
@@ -805,7 +831,7 @@ function drawPlan() {
       <text x="${X}" y="${Y + fs * (two ? 2 : 1) + 2}" text-anchor="middle" font-size="${lv ? fs : fs - 3}" font-weight="${lv ? 700 : 400}" fill="${lv ? "#b4520a" : "#5b6b7b"}" pointer-events="none">${size}</text>`);
   }
   // the saleable and GFA lines, to check the figures
-  const AL = ALINES();
+  const AL = BRO ? "off" : ALINES();   // not on the brochure
   if (AL !== "off") {
     const ring = (rg, col, dash) => rg.rings.map((pts) => `<polygon points="${pts.map(([x, y]) => sx(x) + "," + sy(y)).join(" ")}" fill="none" stroke="${col}" stroke-width="1.6" stroke-dasharray="${dash}" pointer-events="none" />`).join("");
     const exs2 = U.expandBays(u.extras || []).filter((e) => e.kind === "bal" || e.kind === "up");
@@ -854,13 +880,32 @@ function presMarks(bw, bh) {
   return g;
 }
 /* the plan as a clean SVG: no hit areas, handles or editing marks, the patterns with it */
+/* the plan as it is seen, for a file or the brochure: the page's own styles written onto each
+   element (a copy has no style sheet: a strip with no fill of its own prints black), what is
+   hidden or only for editing taken out */
+function cleanNode(svg) {
+  const c = svg.cloneNode(true), src = [svg, ...svg.querySelectorAll("*")], dst = [c, ...c.querySelectorAll("*")];
+  const gone = [];
+  src.forEach((el, k) => {
+    const d = dst[k]; if (!d || k === 0) return;
+    let cs = null; try { cs = getComputedStyle(el); } catch (e) {}
+    if (!cs) return;
+    if (cs.display === "none" || cs.visibility === "hidden" || +cs.opacity === 0) { gone.push(d); return; }
+    if (/^(rect|polygon|path|circle|ellipse|line|polyline|text)$/.test(el.tagName)) {
+      if (cs.fill === "rgba(0, 0, 0, 0)" || cs.fill === "transparent") d.setAttribute("fill", "none"); else if (!el.getAttribute("fill") && cs.fill) d.setAttribute("fill", cs.fill);
+      if (!el.getAttribute("stroke") && cs.stroke && cs.stroke !== "none") d.setAttribute("stroke", cs.stroke);
+    }
+  });
+  gone.forEach((x) => x.remove());
+  c.querySelectorAll("[class*=hit], .un-fhit, [data-wend], .un-drag, .un-pv, .un-pm, .un-fh, .un-td, .un-zh, .un-z, .un-gh, .un-udl, .pt-bar").forEach((x) => x.remove());
+  const A = ["data-di", "data-fi", "data-rid", "data-wi", "data-xi", "data-zi", "data-cd", "data-pe", "data-ek", "data-gh"];
+  c.querySelectorAll(A.map((a) => "[" + a + "]").join(",")).forEach((x) => { for (const a of A) x.removeAttribute(a); });
+  c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  return c;
+}
 function cleanSvg() {
   const svg = $("#st-uplan svg"); if (!svg) return "";
-  const c = svg.cloneNode(true);
-  c.querySelectorAll("[class*=hit], .un-fhit, [data-wend], .un-drag, .un-pv, .un-pm, .un-fh, .un-td, .un-zh, .un-z, .pt-bar").forEach((x) => x.remove());
-  c.querySelectorAll("[data-di],[data-fi],[data-rid],[data-wi],[data-xi],[data-zi],[data-cd],[data-pe]").forEach((x) => { for (const a of ["data-di", "data-fi", "data-rid", "data-wi", "data-xi", "data-zi", "data-cd", "data-pe"]) x.removeAttribute(a); });
-  c.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  return '<?xml version="1.0" encoding="UTF-8"?>\n' + c.outerHTML;
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + cleanNode(svg).outerHTML;
 }
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 /* the plan exported for a presentation: SVG, or PNG at 2x / 3x its size (drawn as in the presentation view) */
@@ -923,8 +968,10 @@ function topBar() {
     G.push([T("door", "door", "Door: click a wall", "D"), T("window", "window", "Window: click an external wall", "W"), { id: "lib", icon: "library", title: "Doors, windows and openings: drag one onto a wall", on: PT.libraryOpen() }]);
     G.push([{ html: sel("data-xadd", [["", "Balcony / UP …"], ...Object.entries(XADD).map(([k, v]) => [k, v.label])], TOOL.startsWith("x:") ? TOOL.slice(2) : "", "Then click an external wall: it goes outside it") }, { html: `<select data-fixadd data-pick="fix" title="A fitting or furniture: then click a room to place it (Space or R turns it)" class="pt-sel"><option value="">Fitting / furniture …</option>${fixOpts(TOOL.startsWith("fix:") ? TOOL.slice(4) : "")}</select>` }]);
   }
+  if (can) G.push([T("udim", "dimension", "Dimension: click two points (they snap to the walls' faces and corners) - it stays on the plan and the brochure; drag its line to move it, click its figure to type (the wall at its second point moves), right-click to delete. Right-click any dimension string to hide it", "K")]);
   G.push([T("measure", "measure", "Measure: click two points (they snap to the walls' faces and corners; two parallel faces give the clear width); Esc clears", "Q")]);
   G.push([{ html: sel("data-alines", [["off", "Area lines: off"], ["saleable", "Saleable line"], ["gfa", "GFA line"], ["both", "Saleable + GFA"]], ALINES(), "The saleable and GFA lines") }, { html: sel("data-dims", [["chains", "Dims: inside rooms"], ["centre", "Dims: wall centres"], ["overall", "Dims: overall"], ["off", "Dims: off"]], DIMS(), "Dimensions: each room's clear size inside its walls (and the walls), or to the walls' centre lines") }, { html: sel("data-ulang", [["both", "名 Names: 中 / EN"], ["en", "Names: English"], ["zh", "名稱：中文"]], LANG(), "The room names: bilingual, English or Chinese") }, { html: sel("data-ulen", [["mm", "Units: mm"], ["cm", "Units: cm"], ["m", "Units: m"]], LEN(), "The lengths on the plan and in the panel: millimetres, centimetres or metres") }]);
+  if (can) G.push([{ id: "refurn", icon: "fixture", title: "Re-arrange the furniture: each piece against a wall of its room, clear of the doors' swings and the 600 mm in front of them, a 600 mm way kept to every door and bed. The fittings (bath, WC, basin, counter) stay; a piece you placed by hand and marked “keep” stays. Shift + click: only the selected room" }]);
   if (can) G.push([{ id: "undo", icon: "undo", title: "Undo", key: "Ctrl+Z" }, { id: "redo", icon: "redo", title: "Redo", key: "Ctrl+Y" }]);
   G.push([{ id: "pview", icon: "palette", title: "Presentation: the plan style (the walls' hatches by material, the rooms' fills, the line weights) and the presentation view (no editing marks, a scale bar and north point)", on: PRES },
     { id: "brochure", icon: "pdf", title: "Print and export: the brochure (one A4 a unit), the plan as SVG or PNG, the unit schedule (Excel)" }]);
@@ -938,13 +985,12 @@ function brochure(which) {
   const pages = [];
   try {
     host.setAttribute("style", keep.style + ";width:1000px;height:1100px;position:fixed;left:-5000px;top:0");
-    SEL = null; SELR = null; TOOL = "select"; keep.pres = PRES; PRES = true;
+    SEL = null; SELR = null; SELW = []; TOOL = "select"; keep.pres = PRES; PRES = true; BRO = true;
     (which || [st.sel]).forEach((i) => {
       const u = st.list[i]; if (!u) return;
       st.sel = i; ZFOR = null; drawPlan();
       const svg = host.querySelector("svg"); if (!svg) return;
-      const c = svg.cloneNode(true);
-      c.querySelectorAll("[class*=hit], .un-fhit, [data-wend], .pt-bar").forEach((x) => x.remove());
+      const c = cleanNode(svg);
       c.setAttribute("viewBox", `0 0 ${svg.clientWidth || 1000} ${svg.clientHeight || 1100}`); c.removeAttribute("width"); c.removeAttribute("height");
       const f = U.figures(ensure(u)), ft = (m) => Math.round(m * U.M2_FT2);
       const row = (l, m) => (m > 0 ? `<tr><td>${esc(l)}</td><td>${m.toFixed(3)} m²</td><td>${ft(m).toLocaleString("en-GB")} ft²</td></tr>` : "");
@@ -954,7 +1000,7 @@ function brochure(which) {
         <footer><svg width="34" height="44" viewBox="0 0 34 44"><path d="M17 2 L28 40 L17 32 L6 40 Z" fill="#222"/><text x="17" y="44" text-anchor="middle" font-size="9">N</text></svg><small>The saleable area as defined in the Residential Properties (First-hand Sales) Ordinance (Cap. 621): the unit's floor area to the outside of its external walls and the middle of the walls it shares; balcony, utility platform and A/C platform listed apart. For a scheme study, not for sale.</small></footer></section>`);
     });
   } finally {
-    PRES = keep.pres; host.setAttribute("style", keep.style); st.sel = keep.sel; SEL = keep.SEL; TOOL = keep.TOOL; SELR = keep.SELR; ZFOR = keep.sel; try { Object.assign(ZM, JSON.parse(keep.z)); } catch (e) {} drawPlan();
+    PRES = keep.pres; BRO = false; host.setAttribute("style", keep.style); st.sel = keep.sel; SEL = keep.SEL; TOOL = keep.TOOL; SELR = keep.SELR; ZFOR = keep.sel; try { Object.assign(ZM, JSON.parse(keep.z)); } catch (e) {} drawPlan();
   }
   const w = window.open("", "_blank"); if (!w) return toast("Allow pop-ups to print the brochure", true);
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Unit plans</title><style>
@@ -968,6 +1014,15 @@ function brochure(which) {
     @media screen { body { background: #e8eaed; } .pg { background: #fff; width: 186mm; margin: 10mm auto; padding: 12mm; box-shadow: 0 2px 10px rgba(0,0,0,.15); } }
   </style></head><body>${pages.join("")}<script>setTimeout(() => window.print(), 400);<\/script></body></html>`);
   w.document.close();
+}
+/* the furniture placed again, clear of the doors with a way through (furnplace.js) */
+function refurnish(room) {
+  const u = cur(); if (!u || !C.can()) return;
+  const r = FP.placeFurniture(ensure(u), room ? { room } : {});
+  u.fixtures = r.fixtures;
+  changed();
+  const lc = FP.routeChecks(u).length + U.layoutChecks(u).filter((c) => c.k === "door").length;
+  toast(r.left.length ? `Furniture re-arranged; ${r.left.length} piece${r.left.length > 1 ? "s" : ""} found no better place (left where ${r.left.length > 1 ? "they were" : "it was"}): ${[...new Set(r.left.map((q) => FIXK[q.kind] || q.kind))].join(", ")}` : lc ? `Furniture re-arranged; ${lc} check${lc > 1 ? "s" : ""} still to look at (the fittings or the doors themselves)` : "Furniture re-arranged: clear of the doors, a way through to every room");
 }
 /* the unit schedule: every unit in 3 · Units with its areas (Excel) */
 async function unitsXlsx() {
@@ -989,10 +1044,11 @@ async function unitsXlsx() {
 /* the layout checks (doors, getting in, the bath, the kitchen, the fittings): an amber card each, Show picks what it is about */
 let LASTLC = [];
 function lcHtml(u) {
-  LASTLC = U.layoutChecks(u);
+  LASTLC = U.layoutChecks(u).concat(FP.routeChecks(u));
   if (!LASTLC.length) return `<section class="un-okcard" title="Doors and their swings, getting into every room, the bathroom's fittings and clear spaces, the kitchen counter, fittings overlapping or across walls">✓ Layout: doors, rooms, bath and kitchen usable</section>`;
-  const KL = { door: "Door", access: "Getting in", bath: "Bathroom", kitchen: "Kitchen", fit: "Fitting" };
-  return `<div class="un-lchead">Layout · ${LASTLC.length} to look at</div>` + LASTLC.map((c, i) => `<section class="un-warncard un-lc"><b>▲</b><span><small>${KL[c.k] || ""}</small>${esc(c.msg)}</span>${c.ref ? `<button type="button" class="linkbtn" data-lcshow="${i}">Show</button>` : ""}</section>`).join("");
+  const KL = { door: "Door", access: "Getting in", bath: "Bathroom", kitchen: "Kitchen", fit: "Fitting", route: "Way through" };
+  return `<div class="un-lchead">Layout · ${LASTLC.length} to look at</div>` + LASTLC.map((c, i) => `<section class="un-warncard un-lc"><b>▲</b><span><small>${KL[c.k] || ""}</small>${esc(c.msg)}</span>${c.ref ? `<button type="button" class="linkbtn" data-lcshow="${i}">Show</button>` : ""}</section>`).join("")
+    + (C.can() && LASTLC.some((c) => c.k === "route" || c.k === "door") ? `<button type="button" class="un-add" data-refurn="1" title="Each piece of furniture against a wall of its room, clear of the doors' swings and the 600 mm in front of them, keeping a 600 mm way to every door and bed (the fittings stay)">⟲ Re-arrange the furniture</button>` : "");
 }
 function lcShow(i) {
   const c = LASTLC[i]; if (!c || !c.ref) return;
@@ -1003,7 +1059,7 @@ function lcShow(i) {
 }
 function areasHtml(u, f) {
   const conc = f.balEx + f.upEx + f.acpFree + f.acpCapEx + f.cwEx + f.pcEx, within = f.enclosed;
-  const rows = [["Within the line", within, within, Math.max(0, f.enclosed - f.cwEx - f.pcEx), "#ebcb86"], ["Balcony", f.bal, f.bal, f.bal - f.balEx, "#8fbf8f"], ["Utility platform", f.up, f.up, f.up - f.upEx, "#8faedc"], ["A/C platform", f.acp, null, null, "#b5b1aa"]].filter((r) => r[1] > 1e-6 || r[0] === "Within the line");
+  const rows = [["Within the line", within, within, Math.max(0, f.gfaIn), "#ebcb86"], ["Balcony", f.bal, f.bal, f.bal - f.balEx, "#8fbf8f"], ["Utility platform", f.up, f.up, f.up - f.upEx, "#8faedc"], ["A/C platform", f.acp, null, null, "#b5b1aa"]].filter((r) => r[1] > 1e-6 || r[0] === "Within the line");
   const tot = rows.reduce((a, r) => a + r[1], 0) || 1, sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
   const c = (v) => (v == null ? "—" : f3(v));
   return `<section class="st-card un-areas">
@@ -1043,7 +1099,7 @@ function typedMove(u, axis, at, D, seed) {
     if (!hit) return false;
     v = U.moveEdge(u, r.id, hit.i, D * hit.sg, true);
     if (v === u) return false;
-  } else v = U.moveLine(u, axis, at, D, null, null, seed, true);
+  } else { v = U.moveWall(u, axis, at, D, seed, null, null, true); if (v === u) v = U.moveLine(u, axis, at, D, null, null, seed, true); }
   const cl = clearAll(v);
   if (cl.boxes.some((c) => c.x1 - c.x0 < 0.5 - 1e-6 || c.y1 - c.y0 < 0.5 - 1e-6)) { toast("A room is 0.5 m inside its walls at least", true); return false; }
   const st0 = store(); st0.list[st0.sel] = v; changed(); return true;
@@ -1069,6 +1125,21 @@ function dimInput(el, value, apply) {
 /* a dimension clicked: a temporary one of the selected wall ("b" the room before it, "a" after) or a chain's room piece */
 function onDimClick(el) {
   const u0 = cur(); if (!u0 || !C.can()) return;
+  if (el.dataset.ud != null) {
+    // a dimension of the user's: the wall at its second point moves (its rooms only), the dimension with it
+    const i = +el.dataset.ud, d = (u0.dimsUser || [])[i]; if (!d) return;
+    const G = udGeom(d), now = RP(G.len), uu = ensure(u0), f = U.figures(uu);
+    const h = G.h, sg = h ? Math.sign(d.b[0] - d.a[0]) || 1 : Math.sign(d.b[1] - d.a[1]) || 1;
+    const e = f.edges.find((q) => !U.isOpen(uu, q) && !q.angled && (h ? q.x1 === q.x2 && Math.abs(q.x1 - d.b[0]) <= U.tOfU(uu, q) / 2 + 0.011 && Math.min(q.y1, q.y2) - 0.01 <= d.b[1] && Math.max(q.y1, q.y2) + 0.01 >= d.b[1]
+      : q.y1 === q.y2 && Math.abs(q.y1 - d.b[1]) <= U.tOfU(uu, q) / 2 + 0.011 && Math.min(q.x1, q.x2) - 0.01 <= d.b[0] && Math.max(q.x1, q.x2) + 0.01 >= d.b[0]));
+    dimInput(el, iL(now), (x) => {
+      const D = (x - now) * sg;
+      if (!e) { toast("No wall at this dimension's second point to move", true); return; }
+      const ok = typedMove(uu, h ? "x" : "y", h ? e.x1 : e.y1, D, [e.a, e.b].filter(Boolean));
+      if (ok) { const v = cur(), dd = v && (v.dimsUser || [])[i]; if (dd) { dd.b[h ? 0 : 1] = RP(dd.b[h ? 0 : 1] + D); changed(); } }
+    });
+    return;
+  }
   if (el.dataset.pe) {
     const [rid, k] = el.dataset.pe.split(":"), r = u0.rooms.find((q) => q.id === rid); if (!r) return;
     const E = U.edgeOf(r, +k);
@@ -1081,6 +1152,13 @@ function onDimClick(el) {
     if (!e || !r) return;
     const v = e.x1 === e.x2, c = clearBox(r, rects), now = v ? RP(c.x1) - RP(c.x0) : RP(c.y1) - RP(c.y0);
     dimInput(el, iL(now), (x) => { const D = x - now; typedMove(u, v ? "x" : "y", v ? e.x1 : e.y1, side === "b" ? D : -D, [e.a, e.b].filter(Boolean)); });
+    return;
+  }
+  if (el.dataset.cd && /^z\d+:/.test(el.dataset.cd)) {
+    // a zone's own width / depth (an open kitchen): its far edge moves, the walls do not
+    const [zs, k] = el.dataset.cd.split(":"), zi = +zs.slice(1), z = (u0.zones || [])[zi]; if (!z) return;
+    const shown = pL(el.textContent) || RP(k === "w" ? z.w : z.h), kk = k === "w" ? "w" : "h";
+    dimInput(el, iL(shown), (x) => { const v = Math.round((+z[kk] + x - shown) * 1000) / 1000; if (!(v > 0.3)) return toast("A zone is 0.3 m at least", true); z[kk] = v; changed(); });
     return;
   }
   if (el.dataset.cd) {
@@ -1188,8 +1266,11 @@ function dims(u, f, sx, sy) {
   const tw = (t) => t.length * dfs * 0.6 + 4;
   // a piece too narrow for its figure: the figure outside the chain (away from the plan), near and far by turns, with a short leader
   const CH = (window.__unChains = []);   // for the tests: each chain's figures
-  const chainH = (vals, Y, pieces, out = -1) => {
+  const HIDE = new Set(u.dimsHide || []);
+  const chainH = (vals, Y, pieces, out = -1, key) => {
     const v = uniq(vals); if (v.length < 2) return;
+    if (key && HIDE.has(key)) return;
+    const g0 = g.length;
     CH.push({ dir: "h", Y, figs: v.slice(1).map((q, i) => fL(q - v[i])) });
     g += `<line x1="${sx(v[0])}" y1="${Y}" x2="${sx(v[v.length - 1])}" y2="${Y}" stroke="#333" stroke-width="0.8" />`;
     let k = 0;
@@ -1200,9 +1281,12 @@ function dims(u, f, sx, sy) {
       const dy = out * (dfs + 3) * (k++ % 2 ? 1.9 : 1), ty = Y + dy + (dy > 0 ? dfs * 0.8 : -2);
       g += `<line x1="${X}" y1="${Y}" x2="${X}" y2="${Y + dy * 0.6}" stroke="#666" stroke-width="0.5" /><text x="${X}" y="${ty}" text-anchor="middle" font-size="${dfs * 0.9}" fill="#444"${cdOf(pieces, v[i - 1], q)}>${t}</text>`;
     });
+    if (key) g = g.slice(0, g0) + `<g data-dk="${key}"><rect x="${sx(v[0])}" y="${Y - 6}" width="${sx(v[v.length - 1]) - sx(v[0])}" height="12" fill="transparent" data-dk="${key}" />` + g.slice(g0) + `</g>`;
   };
-  const chainV = (vals, X, pieces, out = -1) => {
+  const chainV = (vals, X, pieces, out = -1, key) => {
     const v = uniq(vals); if (v.length < 2) return;
+    if (key && HIDE.has(key)) return;
+    const g0 = g.length;
     CH.push({ dir: "v", X, figs: v.slice(1).map((q, i) => fL(q - v[i])) });
     g += `<line x1="${X}" y1="${sy(v[0])}" x2="${X}" y2="${sy(v[v.length - 1])}" stroke="#333" stroke-width="0.8" />`;
     let k = 0;
@@ -1213,6 +1297,7 @@ function dims(u, f, sx, sy) {
       const dx = out * (dfs + 3) * (k++ % 2 ? 1.9 : 1), tx = X + dx + (dx > 0 ? dfs * 0.8 : -2);
       g += `<line x1="${X}" y1="${Y}" x2="${X + dx * 0.6}" y2="${Y}" stroke="#666" stroke-width="0.5" /><text x="${tx}" y="${Y}" text-anchor="middle" font-size="${dfs * 0.9}" fill="#444" transform="rotate(-90 ${tx} ${Y})"${cdOf(pieces, v[i - 1], q)}>${t}</text>`;
     });
+    if (key) g = g.slice(0, g0) + `<g data-dk="${key}"><rect x="${X - 6}" y="${sy(v[0])}" width="12" height="${sy(v[v.length - 1]) - sy(v[0])}" fill="transparent" data-dk="${key}" />` + g.slice(g0) + `</g>`;
   };
   const top = sy(oy0) - DO, bot = sy(oy1) + DO, lef = sx(ox0) - DO, rig = sx(ox1) + DO;
   // the walls' outer faces (the overall), from the walls as built
@@ -1220,11 +1305,40 @@ function dims(u, f, sx, sy) {
   if (mode === "chains") {
     // inside each room (its clear width) and the walls between, to the outer faces: as the sales brochures
     const C = (r) => clearBox(r, WR);
-    const side = (rs, k) => { const ps = rs.map((r) => { const c = C(r); return k === "w" ? { a: c.x0, b: c.x1, cd: r.id + ":w" } : { a: c.y0, b: c.y1, cd: r.id + ":h" }; }); return { vals: ps.flatMap((p) => [p.a, p.b]), ps }; };
-    const T = side(R.filter((r) => Math.abs(r.y - y0) < e), "w"), B = side(R.filter((r) => Math.abs(r.y + r.h - y1) < e), "w");
-    const Lf = side(R.filter((r) => Math.abs(r.x - x0) < e), "h"), Rt = side(R.filter((r) => Math.abs(r.x + r.w - x1) < e), "h");
-    chainH([ofx0, ofx1, ...T.vals], top, T.ps, -1); chainH([ofx0, ofx1, ...B.vals], bot, B.ps, 1);
-    chainV([ofy0, ofy1, ...Lf.vals], lef, Lf.ps, -1); chainV([ofy0, ofy1, ...Rt.vals], rig, Rt.ps, 1);
+    // a space's pieces (an L-shaped living room, its foyer) side by side: one clear width, inner face to inner face, not
+    // ticked where its pieces meet (no wall there); a kitchen / zone drawn in it gets its own ticks
+    const side = (rs, k, edge) => {
+      const raw = rs.map((r) => { const c = C(r); return k === "w" ? { a: c.x0, b: c.x1, cd: r.id + ":w", sp: U.spaceOf(r) } : { a: c.y0, b: c.y1, cd: r.id + ":h", sp: U.spaceOf(r) }; }).sort((p, q) => p.a - q.a);
+      const ps = [];
+      for (const p of raw) { const l = ps[ps.length - 1]; if (l && l.sp === p.sp && p.a <= l.b + 0.02) { l.b = Math.max(l.b, p.b); l.cd = l.joined ? l.cd : l.cd; l.joined = true; } else ps.push(Object.assign({}, p)); }
+      for (const p of ps) if (p.joined) delete p.cd;
+      // the zones (an open kitchen) on this side: their own extent, clear of the walls
+      (u.zones || []).forEach((z, zi) => {
+        const zx0 = +z.x, zx1 = +z.x + +z.w, zy0 = +z.y, zy1 = +z.y + +z.h;
+        const onSide = edge === "t" ? Math.abs(zy0 - y0) < 0.05 : edge === "b" ? Math.abs(zy1 - y1) < 0.05 : edge === "l" ? Math.abs(zx0 - x0) < 0.05 : Math.abs(zx1 - x1) < 0.05;
+        if (!onSide) return;
+        let a = k === "w" ? zx0 : zy0, b = k === "w" ? zx1 : zy1;
+        const host = ps.find((p) => Math.min(p.b, b) - Math.max(p.a, a) > 0.05); if (!host) return;
+        a = Math.max(a, host.a); b = Math.min(b, host.b);
+        if (b - a > 0.05) ps.push({ a, b, cd: "z" + zi + ":" + k, zone: true });
+      });
+      return { vals: ps.flatMap((p) => [p.a, p.b]), ps };
+    };
+    const T = side(R.filter((r) => Math.abs(r.y - y0) < e), "w", "t"), B = side(R.filter((r) => Math.abs(r.y + r.h - y1) < e), "w", "b");
+    const Lf = side(R.filter((r) => Math.abs(r.x - x0) < e), "h", "l"), Rt = side(R.filter((r) => Math.abs(r.x + r.w - x1) < e), "h", "r");
+    chainH([ofx0, ofx1, ...T.vals], top, T.ps, -1, "chain:t"); chainH([ofx0, ofx1, ...B.vals], bot, B.ps, 1, "chain:b");
+    chainV([ofy0, ofy1, ...Lf.vals], lef, Lf.ps, -1, "chain:l"); chainV([ofy0, ofy1, ...Rt.vals], rig, Rt.ps, 1, "chain:r");
+    // a room on no outer chain (set back on a stepped outline, or inside): its clear width / depth inside it, face to face
+    const onW = new Set([...T.ps, ...B.ps].map((p) => p.cd)), onH = new Set([...Lf.ps, ...Rt.ps].map((p) => p.cd));
+    const seenSp = new Set();
+    for (const r of R) {
+      if (U.isPoly(r) || r.w * SC < 50 || r.h * SC < 50) continue;
+      const sp = U.spaceOf(r); if (R.some((q) => q !== r && U.spaceOf(q) === sp)) continue;   // a piece of a bigger space: its outline is not one box
+      if (seenSp.has(sp)) continue; seenSp.add(sp);
+      const c = C(r), hide = new Set(u.dimsHide || []);
+      if (!onW.has(r.id + ":w") && !hide.has("in:" + r.id + ":w")) { const Y = sy(c.y0) + Math.min(22, (c.y1 - c.y0) * SC * 0.18); g += inDim(sx(c.x0), Y, sx(c.x1), Y, fL(RP(c.x1) - RP(c.x0)), r.id + ":w", dfs, "in:" + r.id + ":w"); }
+      if (!onH.has(r.id + ":h") && !hide.has("in:" + r.id + ":h")) { const X = sx(c.x0) + Math.min(22, (c.x1 - c.x0) * SC * 0.18); g += inDim(X, sy(c.y0), X, sy(c.y1), fL(RP(c.y1) - RP(c.y0)), r.id + ":h", dfs, "in:" + r.id + ":h"); }
+    }
   } else if (mode === "centre") {
     chainH(R.filter((r) => Math.abs(r.y - y0) < e).flatMap((r) => [r.x, r.x + r.w]), top);
     chainH(R.filter((r) => Math.abs(r.y + r.h - y1) < e).flatMap((r) => [r.x, r.x + r.w]), bot);
@@ -1233,10 +1347,49 @@ function dims(u, f, sx, sy) {
   }
   // overall: to the walls' outer faces (to the centre lines with the centre-line chains)
   if (mode === "centre") { chainH([x0, x1], top - DO * 0.85); chainV([y0, y1], rig + DO * 0.85); }
-  else { chainH([ofx0, ofx1], top - DO * 0.85); chainV([ofy0, ofy1], rig + DO * 0.85); }
-  return g;
+  else { chainH([ofx0, ofx1], top - DO * 0.85, null, -1, "chain:ow"); chainV([ofy0, ofy1], rig + DO * 0.85, null, 1, "chain:oh"); }
+  return g + userDims(u, sx, sy, dfs);
 }
 
+/* the dimensions the user adds (u.dimsUser: [{a, b, dir: h | v, off}], metres; off: the line's distance off a-b,
+   + to the right / down): each with extension lines, its figure to click and type (the wall at its b end moves) */
+let UD = null;   // a dimension being drawn: {a, hover}
+function udGeom(d) {
+  const h = d.dir !== "v", a = d.a, b = d.b, o = +d.off || 0;
+  // horizontal: measured along x, the line at y = a.y + off; vertical: along y, at x = a.x + off
+  const L = h ? [[a[0], a[1] + o], [b[0], a[1] + o]] : [[a[0] + o, a[1]], [a[0] + o, b[1]]];
+  return { h, L, len: Math.abs(h ? b[0] - a[0] : b[1] - a[1]) };
+}
+function userDims(u, sx, sy, fs) {
+  let g = "";
+  const one = (d, i, ghost) => {
+    const G = udGeom(d), [P, Q] = G.L, c = ghost ? "#1f6feb" : "#333";
+    const X1 = sx(P[0]), Y1 = sy(P[1]), X2 = sx(Q[0]), Y2 = sy(Q[1]);
+    let q = `<line x1="${sx(d.a[0])}" y1="${sy(d.a[1])}" x2="${X1}" y2="${Y1}" stroke="${c}" stroke-width="0.5" stroke-dasharray="2 2" pointer-events="none" /><line x1="${sx(d.b[0])}" y1="${sy(d.b[1])}" x2="${X2}" y2="${Y2}" stroke="${c}" stroke-width="0.5" stroke-dasharray="2 2" pointer-events="none" />`;
+    q += `<line x1="${X1}" y1="${Y1}" x2="${X2}" y2="${Y2}" stroke="${c}" stroke-width="0.8" pointer-events="none" />`;
+    for (const [X, Y] of [[X1, Y1], [X2, Y2]]) q += `<line x1="${X - 4}" y1="${Y + 4}" x2="${X + 4}" y2="${Y - 4}" stroke="${c}" pointer-events="none" />`;
+    if (!ghost) q += `<line x1="${X1}" y1="${Y1}" x2="${X2}" y2="${Y2}" stroke="transparent" stroke-width="10" data-udl="${i}" class="un-udl"><title>Drag to move the dimension line; right-click to delete it</title></line>`;
+    const mx = (X1 + X2) / 2, my = (Y1 + Y2) / 2, t = fL(RP(G.len));
+    q += G.h ? `<text x="${mx}" y="${my - 3}" text-anchor="middle" font-size="${fs}" fill="${c}"${ghost ? ' pointer-events="none"' : ` data-ud="${i}" class="un-cd"`}>${t}</text>`
+      : `<text x="${mx - 3}" y="${my}" text-anchor="middle" font-size="${fs}" fill="${c}" transform="rotate(-90 ${mx - 3} ${my})"${ghost ? ' pointer-events="none"' : ` data-ud="${i}" class="un-cd"`}>${t}</text>`;
+    return `<g class="un-ud">${q}</g>`;
+  };
+  (u.dimsUser || []).forEach((d, i) => { g += one(d, i, false); });
+  if (TOOL === "udim" && UD && UD.a && UD.hover) g += one(udNew(UD.a, UD.hover), -1, true);
+  if (TOOL === "udim" && UD && UD.hover) g += `<circle cx="${sx(UD.hover[0])}" cy="${sy(UD.hover[1])}" r="4" fill="none" stroke="#1f6feb" stroke-width="1.5" pointer-events="none" />`;
+  return g;
+}
+/* a new dimension from a to b: along the way they are further apart, its line 400 mm off a */
+function udNew(a, b) {
+  const h = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+  return { a: a.map(RP), b: b.map(RP), dir: h ? "h" : "v", off: -0.4 };
+}
+/* a dimension inside a room, face to face (ticks at both ends), its figure clickable to type */
+function inDim(xa, ya, xb, yb, t, cd, fs, key) {
+  const v = Math.abs(xa - xb) < 0.5, mx = (xa + xb) / 2, my = (ya + yb) / 2;
+  const tk = (X, Y) => `<line x1="${X - 3.5}" y1="${Y + 3.5}" x2="${X + 3.5}" y2="${Y - 3.5}" stroke="#555" stroke-width="0.8" />`;
+  return `<g class="un-idim" data-dk="${esc(key || "")}"><line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="#555" stroke-width="3" stroke-opacity="0" data-dk="${esc(key || "")}" /><line x1="${xa}" y1="${ya}" x2="${xb}" y2="${yb}" stroke="#555" stroke-width="0.6" pointer-events="none" />${tk(xa, ya)}${tk(xb, yb)}<text x="${v ? mx - 3 : mx}" y="${v ? my : my - 3}" text-anchor="middle" font-size="${fs * 0.95}" fill="#333"${v ? ` transform="rotate(-90 ${mx - 3} ${my})"` : ""} data-cd="${esc(cd)}" class="un-cd">${t}</text></g>`;
+}
 /* a fitting or a piece of furniture as on the office's plans: drawn at rotation 0 in its own box, then turned */
 /* a fitting or a piece of furniture for another plan (Floors): sx / sy its plan to screen, k its pixels a metre, faint */
 export function fixtureSvg(x, sx, sy, k) { return `<g pointer-events="none" opacity="0.55">${fixture(x, sx, sy, false, -1, k).replace(/ class="un-fix"| class="un-fhit"| data-fi="-1"/g, "")}</g>`; }
@@ -1254,12 +1407,34 @@ function fixture0(x, sx, sy, sel, i, k0) {
   const Ln = (a, b, c, d, w = th, dash = "") => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="${st}" stroke-width="${w}"${dash ? ` stroke-dasharray="${dash}"` : ""} />`;
   const Ci = (a, b, r, w = th) => `<circle cx="${a}" cy="${b}" r="${Math.max(0.5, r)}" fill="none" stroke="${st}" stroke-width="${w}" />`;
   const m = Math.min(W, H);
+  // a rounded box; the details (cushions, pillows, hangers) only where there is room on screen for them
+  const RR = (a, b, c, e2, r, w = sw, fill = "#fff") => `<rect x="${a}" y="${b}" width="${Math.max(0, c)}" height="${Math.max(0, e2)}" rx="${Math.max(0, r)}" fill="${fill}" stroke="${st}" stroke-width="${w}" />`;
+  const DET = SC_ >= 28, mm = (v) => v * SC_ / 1000;
   let d = "";
   switch (DRAWAS[x.kind] || x.kind) {
-    case "tv": d = R(0, 0, W, H) + Ln(W * 0.2, H * 0.35, W * 0.8, H * 0.35, th * 1.6) + `<text x="${W / 2}" y="${H * 0.85}" text-anchor="middle" font-size="${Math.max(4, Math.min(W, H) * 0.4)}" fill="${st}">TV</text>`; break;
+    case "tv": {
+      // a low TV cabinet against the wall, the screen standing on it (thin, a little in from the back)
+      d = RR(0, 0, W, H, mm(20)) + (DET ? Ln(W * 0.5, mm(30), W * 0.5, H - mm(30), th * 0.6, "2 2") : "");
+      d += RR(W * 0.14, H * 0.22, W * 0.72, Math.max(mm(40), H * 0.16), mm(8), th * 1.2, "#e9ecef");
+      break;
+    }
     case "shoe": d = R(0, 0, W, H) + Ln(0, 0, W, H) + Ln(W, 0, 0, H); break;
-    case "bath": d = R(0, 0, W, H) + `<rect x="${W * 0.06}" y="${H * 0.1}" width="${W * 0.88}" height="${H * 0.8}" rx="${m * 0.3}" fill="none" stroke="${st}" stroke-width="${th}" />` + Ci(W * 0.85, H / 2, m * 0.05); break;
-    case "shower": d = R(0, 0, W, H) + Ln(0, 0, W, H) + Ln(W, 0, 0, H) + Ci(W / 2, H / 2, m * 0.07) + Ci(W / 2, H / 2, m * 0.03); break;
+    case "bath": {
+      // a built-in bath: its rim, the tub rounded, the waste and the mixer at the foot
+      const L = W >= H, inX = L ? W * 0.05 : W * 0.1, inY = L ? H * 0.1 : H * 0.05;
+      d = R(0, 0, W, H) + RR(inX, inY, W - 2 * inX, H - 2 * inY, m * 0.32, th);
+      d += L ? Ci(W * 0.88, H / 2, m * 0.05) + RR(W - inX * 0.8, H * 0.38, inX * 0.5, H * 0.24, 1, th * 0.8) : Ci(W / 2, H * 0.88, m * 0.05) + RR(W * 0.38, H - inY * 0.8, W * 0.24, inY * 0.5, 1, th * 0.8);
+      break;
+    }
+    case "shower": {
+      // a shower tray: its fall to a square grate, the glass screen along the open side (y = H), the head at the back
+      d = R(0, 0, W, H) + RR(mm(30), mm(30), W - mm(60), H - mm(60), mm(30), th * 0.7, "none");
+      const g2 = Math.max(mm(90), m * 0.1);
+      d += `<rect x="${W / 2 - g2 / 2}" y="${H / 2 - g2 / 2}" width="${g2}" height="${g2}" fill="none" stroke="${st}" stroke-width="${th * 0.8}" />`;
+      if (DET) { for (let k = 1; k < 4; k++) d += Ln(W / 2 - g2 / 2 + g2 * k / 4, H / 2 - g2 / 2, W / 2 - g2 / 2 + g2 * k / 4, H / 2 + g2 / 2, th * 0.4); d += Ln(mm(30), mm(30), W / 2 - g2 / 2, H / 2 - g2 / 2, th * 0.35) + Ln(W - mm(30), mm(30), W / 2 + g2 / 2, H / 2 - g2 / 2, th * 0.35) + Ln(mm(30), H - mm(30), W / 2 - g2 / 2, H / 2 + g2 / 2, th * 0.35) + Ln(W - mm(30), H - mm(30), W / 2 + g2 / 2, H / 2 + g2 / 2, th * 0.35); }
+      d += Ln(0, H - mm(15), W, H - mm(15), th * 1.8) + Ci(W / 2, mm(90), Math.max(1.5, mm(70)), th * 0.8);
+      break;
+    }
     case "wc": {
       // a close-coupled WC: the cistern with its lid and push button against the wall, the pan narrowing to it, the seat and its opening
       const P = (x, y) => `${(W * x).toFixed(2)} ${(H * y).toFixed(2)}`;
@@ -1270,13 +1445,22 @@ function fixture0(x, sx, sy, sel, i, k0) {
         Ln(W * 0.3, H * 0.3, W * 0.7, H * 0.3, th * 0.8);
       break;
     }
-    case "basin": d = R(0, 0, W, H) + `<ellipse cx="${W / 2}" cy="${H * 0.55}" rx="${W * 0.34}" ry="${H * 0.32}" fill="none" stroke="${st}" stroke-width="${th}" />` + Ci(W / 2, H * 0.14, m * 0.05); break;
+    case "basin": {
+      // a basin in a vanity top: the bowl, its rim, the waste, the mixer at the back
+      d = RR(0, 0, W, H, mm(15)) + `<ellipse cx="${W / 2}" cy="${H * 0.56}" rx="${W * 0.36}" ry="${H * 0.33}" fill="#fff" stroke="${st}" stroke-width="${th}" />`;
+      if (DET) d += `<ellipse cx="${W / 2}" cy="${H * 0.58}" rx="${W * 0.28}" ry="${H * 0.25}" fill="none" stroke="${st}" stroke-width="${th * 0.5}" />` + Ci(W / 2, H * 0.6, m * 0.035, th * 0.6);
+      d += RR(W / 2 - m * 0.05, H * 0.06, m * 0.1, H * 0.14, 1, th * 0.8) + Ln(W / 2, H * 0.2, W / 2, H * 0.3, th);
+      break;
+    }
     case "counter": {
       // a kitchen counter: its front line dashed (the wall cabinets above), a sink and a two-ring hob
       const L = W >= H, sw2 = L ? Math.min(W * 0.32, 0.55 * SC_) : W * 0.7, sh2 = L ? H * 0.7 : Math.min(H * 0.32, 0.55 * SC_);
       d = R(0, 0, W, H) + (L ? Ln(0, H * 0.9, W, H * 0.9, th, "4 2") : Ln(W * 0.9, 0, W * 0.9, H, th, "4 2"));
       const sxx = L ? W * 0.12 : (W - sw2) / 2, syy = L ? (H - sh2) / 2 : H * 0.12;
-      d += `<rect x="${sxx}" y="${syy}" width="${sw2}" height="${sh2}" rx="3" fill="#fff" stroke="${st}" stroke-width="${th}" />` + Ci(sxx + sw2 / 2, syy + sh2 / 2, m * 0.06);
+      // a sink and its drainer: the bowl, its waste, the ribs of the drainer beside it
+      const bw2 = L ? sw2 * 0.55 : sw2, bh2 = L ? sh2 : sh2 * 0.55;
+      d += `<rect x="${sxx}" y="${syy}" width="${sw2}" height="${sh2}" rx="3" fill="#fff" stroke="${st}" stroke-width="${th}" />` + RR(sxx + (L ? sw2 * 0.05 : sw2 * 0.08), syy + (L ? sh2 * 0.08 : sh2 * 0.05), bw2 - (L ? sw2 * 0.08 : sw2 * 0.16), bh2 - (L ? sh2 * 0.16 : sh2 * 0.08), 3, th * 0.7) + Ci(sxx + (L ? bw2 / 2 : sw2 / 2), syy + (L ? sh2 / 2 : bh2 / 2), m * 0.05);
+      if (DET) for (let k = 1; k < 5; k++) d += L ? Ln(sxx + bw2 + (sw2 - bw2) * k / 5, syy + sh2 * 0.15, sxx + bw2 + (sw2 - bw2) * k / 5, syy + sh2 * 0.85, th * 0.45) : Ln(sxx + sw2 * 0.15, syy + bh2 + (sh2 - bh2) * k / 5, sxx + sw2 * 0.85, syy + bh2 + (sh2 - bh2) * k / 5, th * 0.45);
       const hx = L ? W * 0.72 : W / 2, hy = L ? H / 2 : H * 0.72, r1 = m * 0.17;
       d += L ? Ci(hx - r1 * 1.15, hy, r1) + Ci(hx + r1 * 1.15, hy, r1 * 0.8) : Ci(hx, hy - r1 * 1.15, r1) + Ci(hx, hy + r1 * 1.15, r1 * 0.8);
       break;
@@ -1286,21 +1470,42 @@ function fixture0(x, sx, sy, sel, i, k0) {
     case "fridge": d = R(0, 0, W, H) + Ln(0, H * 0.12, W, H * 0.12) + `<text x="${W / 2}" y="${H * 0.62}" text-anchor="middle" font-size="${Math.max(5, m * 0.28)}" fill="${st}">REF</text>`; break;
     case "wm": d = R(0, 0, W, H) + Ci(W / 2, H / 2, m * 0.34) + Ci(W / 2, H / 2, m * 0.2) + `<text x="${W / 2}" y="${H * 0.95}" text-anchor="middle" font-size="${Math.max(4, m * 0.14)}" fill="${st}">${{ wd: "W/D", dryer: "D" }[x.kind] || "W/M"}</text>` + (x.kind === "wd" ? Ln(0, H * 0.08, W, H * 0.08) : ""); break;
     case "wardrobe": {
-      d = `<rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="${st}" stroke-width="${sw}" />` + Ln(0, H / 2, W, H / 2, th, "3 2");
-      const n2 = Math.max(2, Math.round(W / (0.12 * SC_)));
-      for (let k = 1; k < n2; k++) d += Ln(W * k / n2, H * 0.2, W * k / n2, H * 0.8, 0.35);
+      // a wardrobe, its doors on y = H: the rail along the middle and the hangers on it, a little slanted
+      d = R(0, 0, W, H) + Ln(mm(30), H / 2, W - mm(30), H / 2, th);
+      if (DET) {
+        const n2 = Math.max(3, Math.round(W / (0.09 * SC_)));
+        for (let k = 1; k < n2; k++) { const X = W * k / n2, j = (k % 3 - 1) * mm(25); d += Ln(X - j, H * 0.15, X + j, H * 0.85, th * 0.55); }
+      }
+      d += Ln(0, H - mm(10), W, H - mm(10), th * 0.6, "4 2") + Ln(W / 2, H - mm(60), W / 2, H, th * 0.6);
       break;
     }
     case "bed": {
-      // a bed, its head at the top: pillows (two on a double), the cover folded back at one corner
-      const dbl = W > 1.2 * SC_;
-      d = R(0, 0, W, H) + (dbl ? R(W * 0.06, H * 0.04, W * 0.4, H * 0.14) + R(W * 0.54, H * 0.04, W * 0.4, H * 0.14) : R(W * 0.12, H * 0.04, W * 0.76, H * 0.14));
-      d += Ln(0, H * 0.22, W, H * 0.22) + `<path d="M ${W * 0.55} ${H * 0.22} L ${W} ${H * 0.22} L ${W} ${H * 0.5} Z" fill="#fff" stroke="${st}" stroke-width="${th}" />` + Ln(W * 0.55, H * 0.22, W, H * 0.5);
+      // a bed, its head at the top: the headboard, soft pillows (two on a double), the duvet turned down and folded back at a corner
+      const dbl = W > 1.2 * SC_, hb = Math.max(mm(50), H * 0.035), ph = Math.min(mm(330), H * 0.16), py = hb + mm(40);
+      d = RR(0, 0, W, H, mm(40)) + RR(0, 0, W, hb, mm(15), sw, "#f1f3f5");
+      const pil = (a, w2) => RR(a, py, w2, ph, Math.min(ph, w2) * 0.35, th) + (DET ? `<path d="M ${a + w2 * 0.15} ${py + ph * 0.5} q ${w2 * 0.35} ${-ph * 0.18} ${w2 * 0.7} 0" fill="none" stroke="${st}" stroke-width="${th * 0.45}" />` : "");
+      d += dbl ? pil(W * 0.07, W * 0.4) + pil(W * 0.53, W * 0.4) : pil(W * 0.14, W * 0.72);
+      const ty = py + ph + mm(60), fy = ty + Math.min(mm(220), H * 0.1);
+      d += `<path d="M 0 ${ty} Q ${W / 2} ${ty - mm(30)} ${W} ${ty}" fill="none" stroke="${st}" stroke-width="${th}" />` + Ln(0, fy, W, fy, th * 0.8);
+      d += `<path d="M ${W * 0.58} ${fy} L ${W} ${fy} L ${W} ${fy + (W * 0.42)}" fill="#fff" stroke="${st}" stroke-width="${th}" />` + `<path d="M ${W * 0.58} ${fy} Q ${W * 0.8} ${fy + W * 0.12} ${W} ${fy + W * 0.42}" fill="none" stroke="${st}" stroke-width="${th}" />`;
+      if (DET) d += `<path d="M ${W * 0.12} ${H * 0.72} q ${W * 0.2} ${mm(40)} ${W * 0.38} 0" fill="none" stroke="${st}" stroke-width="${th * 0.4}" />` + `<path d="M ${W * 0.3} ${H * 0.86} q ${W * 0.18} ${mm(30)} ${W * 0.34} 0" fill="none" stroke="${st}" stroke-width="${th * 0.4}" />`;
       if (x.kind === "bunk") d += Ln(0, 0, W, H, th, "4 3") + Ln(W, 0, 0, H, th, "4 3");
       break;
     }
-    case "sofa": d = R(0, 0, W, H) + R(0, 0, W, H * 0.25) + R(0, H * 0.25, W * 0.1, H * 0.75) + R(W * 0.9, H * 0.25, W * 0.1, H * 0.75) + Ln(W / 2, H * 0.25, W / 2, H); break;
-    case "armchair": d = R(0, 0, W, H) + R(0, 0, W, H * 0.25) + R(0, H * 0.25, W * 0.16, H * 0.75) + R(W * 0.84, H * 0.25, W * 0.16, H * 0.75); break;
+    case "sofa": case "armchair": {
+      // a sofa, its back on y = 0: rounded arms, the back cushions, the seat cushions (one a seat, about 650 mm)
+      const ar = Math.min(mm(200), W * (x.kind === "armchair" ? 0.18 : 0.1)), bk = Math.min(mm(220), H * 0.26), r0 = mm(60);
+      d = RR(0, 0, W, H, r0);
+      d += RR(0, 0, ar, H, r0, sw) + RR(W - ar, 0, ar, H, r0, sw);
+      const n2 = x.kind === "armchair" ? 1 : Math.max(1, Math.round((W - 2 * ar) / (0.65 * SC_))), sw3 = (W - 2 * ar) / n2;
+      for (let k = 0; k < n2; k++) {
+        const a = ar + sw3 * k;
+        d += RR(a + mm(10), mm(20), sw3 - mm(20), bk - mm(10), mm(50), th);
+        d += RR(a + mm(10), bk + mm(20), sw3 - mm(20), H - bk - mm(60), mm(45), th);
+        if (DET) d += `<path d="M ${a + sw3 * 0.25} ${bk + (H - bk) * 0.45} q ${sw3 * 0.25} ${mm(25)} ${sw3 * 0.5} 0" fill="none" stroke="${st}" stroke-width="${th * 0.4}" />`;
+      }
+      break;
+    }
     case "sofal": {
       // an L-shaped sofa: its back along the top and down the right, a seat each way
       const dp = Math.min(0.9 * SC_, W * 0.45, H * 0.6), bk = dp * 0.25;
@@ -1353,13 +1558,25 @@ function fixture0(x, sx, sy, sel, i, k0) {
     case "oven": d = R(0, 0, W, H) + `<rect x="${W * 0.12}" y="${H * 0.2}" width="${W * 0.76}" height="${H * 0.6}" fill="none" stroke="${st}" stroke-width="${th}" />` + `<text x="${W / 2}" y="${H * 0.6}" text-anchor="middle" font-size="${Math.max(5, m * 0.24)}" fill="${st}">OV</text>`; break;
     case "dw": d = R(0, 0, W, H) + Ln(0, H * 0.15, W, H * 0.15) + `<text x="${W / 2}" y="${H * 0.65}" text-anchor="middle" font-size="${Math.max(5, m * 0.24)}" fill="${st}">DW</text>`; break;
     case "dining": {
-      // the chairs evenly along each long side, each in the middle of its share: 2 a side (dining for 4), 3 (for 6)
-      const n = { dining2: 1, dining6: 3, dining8: 4 }[x.kind] || 2, slot = W / n, cw = Math.min(slot * 0.85, 0.45 * SC_), ch = Math.min(H * 0.32, 0.42 * SC_);
-      for (let k = 0; k < n; k++) { const cx0 = slot * (k + 0.5) - cw / 2; d += R(cx0, -ch * 0.75, cw, ch) + R(cx0, H - ch * 0.25, cw, ch); }
-      d += R(0, 0, W, H);
+      // the chairs tucked in evenly along each long side (2 a side for 4, 3 for 6): a rounded seat, its back away from the table
+      const n = { dining2: 1, dining6: 3, dining8: 4 }[x.kind] || 2, slot = W / n, cw = Math.min(slot * 0.8, 0.44 * SC_), ch = Math.min(H * 0.34, 0.44 * SC_);
+      const chair = (cx0, top) => {
+        const y0 = top ? -ch * 0.7 : H - ch * 0.3, by = top ? y0 : y0 + ch - mm(60);
+        return RR(cx0, y0, cw, ch, mm(60), sw) + RR(cx0 + mm(15), by, cw - mm(30), mm(60), mm(25), th, "#f1f3f5");
+      };
+      for (let k = 0; k < n; k++) { const cx0 = slot * (k + 0.5) - cw / 2; d += chair(cx0, true) + chair(cx0, false); }
+      d += RR(0, 0, W, H, mm(25));
+      if (DET) d += RR(mm(40), mm(40), W - mm(80), H - mm(80), mm(15), th * 0.4, "none");
       break;
     }
-    case "desk": d = R(0, 0, W, H) + `<rect x="${W * 0.35}" y="${H * 0.75}" width="${W * 0.3}" height="${H * 0.5}" rx="3" fill="#fff" stroke="${st}" stroke-width="${th}" />`; break;
+    case "desk": {
+      // a desk on y = 0 and its chair pulled out (round seat, its back)
+      d = RR(0, 0, W, H, mm(15));
+      const cr = Math.min(mm(230), W * 0.22), cx0 = W / 2, cy0 = H + cr * 0.55;
+      d += `<circle cx="${cx0}" cy="${cy0}" r="${cr}" fill="#fff" stroke="${st}" stroke-width="${sw}" />` + `<path d="M ${cx0 - cr * 0.85} ${cy0 + cr * 0.35} Q ${cx0} ${cy0 + cr * 1.25} ${cx0 + cr * 0.85} ${cy0 + cr * 0.35}" fill="none" stroke="${st}" stroke-width="${th * 1.6}" />`;
+      if (DET) d += RR(W * 0.3, H * 0.15, W * 0.4, H * 0.3, 2, th * 0.6, "none");
+      break;
+    }
     default: d = R(0, 0, W, H);
   }
   return `<g class="un-fix" data-fi="${i}" transform="translate(${cx} ${cy}) rotate(${rot}) translate(${-W / 2} ${-H / 2})">${d}<rect class="un-fhit" data-fi="${i}" x="0" y="0" width="${W}" height="${H}" fill="transparent" /></g>`;
@@ -1400,11 +1617,36 @@ export function slideSvg(a, b, t, o, vert, st, d, sel, sx, sy) {
   return g;
 }
 
+/* an outer wall's outward normal on the plan (y down) */
+function faceNormal(e) {
+  if (e.face === "n") return [0, -1]; if (e.face === "s") return [0, 1]; if (e.face === "e") return [1, 0]; if (e.face === "w") return [-1, 0];
+  if (e.nx != null) return [e.nx, e.ny];
+  const L = e.len || 1; return [(e.y2 - e.y1) / L, -(e.x2 - e.x1) / L];
+}
 /* the small menu by what is selected */
 function popup(u, f, sx, sy, bw = 9999, bh = 9999) {
   if (!SEL || !C.can()) return "";
   let at = null, html = "";
-  if (SEL.t === "wall") {
+  const gfaSel = (os, kinds) => {
+    // the GFA line of these faces: the unit's setting, a face, or nudged (mm, outward)
+    const tos = [...new Set(os.map((o) => (o.gfa && o.gfa.to) || ""))], offs = [...new Set(os.map((o) => Math.round(((o.gfa && o.gfa.off) || 0) * 1000)))];
+    if (kinds.every((k) => k === "part")) return "";
+    return `<label title="Where the GFA line runs on this face (the dashed blue line): drag its ↕ handle on the plan to nudge it">GFA line <select data-pwg>${[["", "unit setting"], ["outer", "outer face"], ["centre", "centre"], ["inner", "inner face"]].map(([k, l]) => `<option value="${k}"${tos.length === 1 && tos[0] === k ? " selected" : ""}>${l}</option>`).join("")}${tos.length > 1 ? `<option selected disabled>mixed</option>` : ""}</select></label><label>± <input type="number" step="10" data-pwgo value="${offs.length === 1 ? offs[0] : ""}" placeholder="${offs.length > 1 ? "mixed" : "0"}" style="width:5em"> mm</label>`;
+  };
+  const KS = selKeys();
+  if (SEL.t === "wall" && KS.length > 1) {
+    const es = KS.map((k) => f.edges.find((q) => q.key === k)).filter(Boolean); if (!es.length) return "";
+    const e0 = es[0]; at = [sx((e0.x1 + e0.x2) / 2), sy((e0.y1 + e0.y2) / 2)];
+    const os = es.map((e) => u.walls[e.key] || {}), kinds = es.map((e) => e.kind), outer = kinds.every((k) => k !== "part"), ext = kinds.every((k) => k === "ext");
+    const ts = [...new Set(es.map((e) => iL((u.walls[e.key] || {}).t != null ? u.walls[e.key].t : U.tOfU(u, e))))], fs = [...new Set(os.map((o) => o.f || u.facadeType || "rc"))];
+    html = `<b>${es.length} walls</b> <small>${fL(es.reduce((s2, e) => s2 + e.len, 0))} ${uL()} in all · Shift / Ctrl + click adds or takes out one</small>
+      ${outer ? `<span class="un-seg"><button type="button" data-pw="kind-ext"${kinds.every((k) => k === "ext") ? ' class="on"' : ""}>External</button><button type="button" data-pw="kind-party"${kinds.every((k) => k === "party") ? ' class="on"' : ""}>Party</button></span>` : ""}
+      ${ext ? `<label>façade <select data-pwf>${Object.entries(U.FACADES).map(([k, q]) => `<option value="${k}"${fs.length === 1 && fs[0] === k ? " selected" : ""}>${q.label}</option>`).join("")}${fs.length > 1 ? `<option selected disabled>mixed</option>` : ""}</select></label>` : ""}
+      <label>thickness <input type="number" step="${stepL()}" min="0" data-pwt value="${ts.length === 1 ? ts[0] : ""}" placeholder="${ts.length > 1 ? "mixed" : ""}"> ${uL()}</label>
+      ${gfaSel(os, kinds)}
+      ${kinds.every((k) => k === "part") ? `<button type="button" data-pw="toggle">Delete walls</button>` : ""}
+      <button type="button" data-pw="clear">Clear the selection</button>`;
+  } else if (SEL.t === "wall") {
     const e = f.edges.find((q) => q.key === SEL.key); if (!e) return "";
     at = [sx((e.x1 + e.x2) / 2), sy((e.y1 + e.y2) / 2)];
     const o = u.walls[e.key] || {}, open = U.isOpen(u, e), def = e.kind === "ext" ? u.wall : e.kind === "party" ? u.party : u.part;
@@ -1415,7 +1657,8 @@ function popup(u, f, sx, sy, bw = 9999, bh = 9999) {
       ${e.kind !== "part" ? `<span class="un-seg"><button type="button" data-pw="kind-ext"${e.kind === "ext" ? ' class="on"' : ""}>External</button><button type="button" data-pw="kind-party"${e.kind === "party" ? ' class="on"' : ""}>Party</button></span>${o.kind ? `<small>this wall only</small>` : ""}` : ""}
       ${e.kind === "ext" ? `<label>façade <select data-pwf>${Object.entries(U.FACADES).map(([k, q]) => `<option value="${k}"${(o.f || u.facadeType || "rc") === k ? " selected" : ""}>${q.label}</option>`).join("")}</select></label>` : ""}
       <label>thickness <input type="number" step="${stepL()}" min="0" data-pwt value="${o.t != null ? iL(o.t) : ""}" placeholder="${iL(e.kind === "ext" && U.FACADES[o.f || u.facadeType || "rc"].t != null ? U.FACADES[o.f || u.facadeType || "rc"].t : def)}"> ${uL()}</label>
-      <button type="button" data-pw="door">+ Door here</button>${e.kind !== "part" ? `<button type="button" data-pw="win">+ Window here</button>` : ""}`;
+      ${gfaSel([o], [e.kind])}
+      <button type="button" data-pw="door">+ Door here</button>${e.kind !== "part" ? `<button type="button" data-pw="win">+ Window here</button>` : ""}<small>Shift + click: more walls</small>`;
   } else if (SEL.t === "door") {
     const d = u.doors[SEL.i], r = d && u.rooms.find((q) => q.id === d.room); if (!r) return "";
     const [a, b] = sideSeg(r, d.side, +d.at || 0, +d.w || 0.8); at = [sx((a[0] + b[0]) / 2), sy((a[1] + b[1]) / 2)];
@@ -1441,7 +1684,7 @@ function popup(u, f, sx, sy, bw = 9999, bh = 9999) {
   } else if (SEL.t === "fix") {
     const x = u.fixtures[SEL.i]; if (!x) return "";
     at = [sx(x.x + x.w), sy(x.y)];
-    html = `<b>${esc(FIXK[x.kind] || x.kind)}</b> <button type="button" data-pf="rot">⟳ Rotate 90°</button><label><input type="number" step="${stepL()}" data-pfw value="${iL(x.w)}"> × <input type="number" step="${stepL()}" data-pfh value="${iL(x.h)}"> ${uL()}</label><button type="button" data-pf="del">Remove</button><small>drag to move</small>`;
+    html = `<b>${esc(FIXK[x.kind] || x.kind)}</b> <button type="button" data-pf="rot">⟳ Rotate 90°</button><label><input type="number" step="${stepL()}" data-pfw value="${iL(x.w)}"> × <input type="number" step="${stepL()}" data-pfh value="${iL(x.h)}"> ${uL()}</label><button type="button" data-pf="del">Remove</button>${FURN.has(x.kind) ? `<button type="button" data-pf="keep" class="${x.fixed ? "on" : ""}" title="Kept where it is when the furniture is re-arranged (a piece moved by hand is kept)">${x.fixed ? "✓ Kept here" : "Keep here"}</button>` : ""}<small>drag to move</small>`;
   }
   if (!at) return "";
   const pw = Math.min(360, bw - 16), L = Math.max(8, Math.min(at[0] + 12, bw - pw - 8)), T = Math.max(56, Math.min(at[1] + 12, bh - 150));
@@ -1559,8 +1802,17 @@ function placeOpening(hit, id, w) {
 function onContext(ev) {
   const u0 = cur(); if (!u0 || !C.can()) return;
   ev.preventDefault();
-  const u = ensure(u0), t = ev.target, f = U.figures(u), hit = wallUnder(ev, 0.4), M2 = [];
+  // what is under the pointer (a drag in progress captures the pointer: the event then names the plan, not the thing)
+  const u = ensure(u0), t = (document.elementFromPoint && document.elementFromPoint(ev.clientX, ev.clientY)) || ev.target, f = U.figures(u), hit = wallUnder(ev, 0.4), M2 = [];
   const del = (fn) => ({ label: "Delete", key: "Del", danger: true, action: () => { fn(); SEL = null; changed(); } });
+  const dk = t.closest && t.closest("[data-dk]"), udl = t.dataset.udl != null ? +t.dataset.udl : t.dataset.ud != null ? +t.dataset.ud : null;
+  if (udl != null) { M2.push({ label: "Delete this dimension", danger: true, action: () => { u0.dimsUser.splice(udl, 1); changed(); } }); PT.ctx(ev, M2); return; }
+  if (dk && dk.dataset.dk) {
+    M2.push({ label: "Hide this dimension", action: () => { (u0.dimsHide = u0.dimsHide || []).push(dk.dataset.dk); changed(); } });
+    if ((u0.dimsHide || []).length) M2.push({ label: `Show the hidden dimensions again (${u0.dimsHide.length})`, action: () => { delete u0.dimsHide; changed(); } });
+    M2.push({ label: "Add a dimension (K)", action: () => { TOOL = "udim"; UD = null; SEL = null; drawPlan(); } });
+    PT.ctx(ev, M2); return;
+  }
   if (t.dataset.pv != null && SELR) { const k = +t.dataset.pv; M2.push({ label: "Take this corner out", action: () => { const v = U.removeVertex(u, SELR, k); if (v === u) return toast("A room keeps three corners at least, and does not fold", true); const st0 = store(); st0.list[st0.sel] = v; changed(); } }); PT.ctx(ev, M2); return; }
   if (t.dataset.di != null) { const i = +t.dataset.di; SEL = { t: "door", i }; drawPlan(); M2.push(...[["hinged", "Hinged door"], ["door2", "French door (double)"], ["sliding2", "Sliding door"], ["opening", "Opening"]].map(([k, l]) => ({ label: "Make it: " + l, action: () => { if (k === "hinged") delete u.doors[i].type; else u.doors[i].type = k; changed(); } })), { label: "Flip the hinge", action: () => { const dd = u.doors[i]; dd.hinge = dd.hinge === "end" ? "start" : "end"; changed(); } },
       ...["start", "end"].map((en) => ({ label: en === "start" ? "⇤ Push to the wall" : "Push to the wall ⇥", action: () => { const dd = u.doors[i], st = U.doorStops(u, dd).filter((q) => q.end === en); if (!st.length) return toast("No wall meets this side", true); const at0 = +dd.at || 0; dd.at = st.reduce((m, q) => (Math.abs(q.at - at0) < Math.abs(m.at - at0) ? q : m)).at; changed(); } })), "-", del(() => u.doors.splice(i, 1))); }
@@ -1584,6 +1836,7 @@ function onContext(ev) {
     const sp = (ax) => () => { const v = U.splitRoom(u, r.id, ax, ax === "x" ? P[0] - r.x : P[1] - r.y); if (v === u) return toast("Too near the room's edge", true); const st0 = store(); st0.list[st0.sel] = v; changed(); };
     if (U.isPoly(r)) M2.push({ label: "Select it (drag its corners)", action: () => { SELR = r.id; SEL = null; render(); } });
     else M2.push({ label: "Split │ here", action: sp("x") }, { label: "Split ─ here", action: sp("y") }, { label: "Make it a polygon (drag its corners)", action: () => { const v = JSON.parse(JSON.stringify(u)); U.toPoly(v, r.id); const st0 = store(); st0.list[st0.sel] = v; SELR = r.id; changed(); } });
+    if ((u0.dimsHide || []).length) M2.push({ label: `Show the hidden dimensions again (${u0.dimsHide.length})`, action: () => { delete u0.dimsHide; changed(); } });
     const fc = PT.clip.get("fixture"); if (fc) M2.push({ label: "Paste the fitting here", action: () => { const q = fc.data; u.fixtures.push(Object.assign({}, q, { x: +(P[0] - q.w / 2).toFixed(2), y: +(P[1] - q.h / 2).toFixed(2) })); changed(); } });
   } else return;
   void f;
@@ -1600,10 +1853,12 @@ function wirePlan() {
     if (t.dataset.ulen != null) { try { localStorage.setItem("lwk-viewer:un-len", t.value); } catch (e) {} render(); return drawPlan(); }
     if (t.dataset.roomk != null) { ROOMK = t.value; TOOL = "room"; return drawPlan(); }
     if (t.dataset.xadd != null) { TOOL = t.value ? "x:" + t.value : "select"; SEL = null; return drawPlan(); }
-    if (t.dataset.pxw != null || t.dataset.pxh != null) { const e = u.extras[SEL.i]; const v = Math.max(0.2, Math.round((pL(t.value) || 0) * 20) / 20); if (t.dataset.pxw != null) e.w = v; else e.h = v; keepArea(e, t.dataset.pxw != null ? "w" : "h"); return changed(); }
+    if (t.dataset.pxw != null || t.dataset.pxh != null) { const e = u.extras[SEL.i]; const v = Math.max(0.2, Math.round((pL(t.value) || 0) * 1000) / 1000); if (t.dataset.pxw != null) e.w = v; else e.h = v; keepArea(e, t.dataset.pxw != null ? "w" : "h"); return changed(); }
     if (t.dataset.pxfree != null) { const e = u.extras[SEL.i]; if (t.checked) delete e.free; else e.free = true; if (!e.free) keepArea(e, e.h >= e.w ? "w" : "h"); return changed(); }
     if (t.dataset.fixadd != null) { TOOL = t.value ? "fix:" + t.value : "select"; FIXROT = 0; GHOST = null; SEL = null; return drawPlan(); }
-    if (t.dataset.pwf != null) { const o = u.walls[SEL.key] = u.walls[SEL.key] || {}; o.f = t.value; if (t.value === "cw") u.windows = u.windows.filter((w) => !(w.room === SEL.key.split(":")[0] && w.side === SEL.key.split(":")[1])); return changed(); }
+    if (t.dataset.pwf != null) { for (const k of selKeys()) { const o = u.walls[k] = u.walls[k] || {}; o.f = t.value; if (t.value === "cw") u.windows = u.windows.filter((w) => !(w.room === k.split(":")[0] && w.side === k.split(":")[1])); } return changed(); }
+    if (t.dataset.pwg != null) { for (const k of selKeys()) { const o = u.walls[k] = u.walls[k] || {}, g0 = o.gfa || {}; if (t.value) g0.to = t.value; else delete g0.to; if (g0.to || g0.off) o.gfa = g0; else delete o.gfa; } return changed(); }
+    if (t.dataset.pwgo != null) { const v = Math.round(Number(t.value) || 0) / 1000; for (const k of selKeys()) { const o = u.walls[k] = u.walls[k] || {}, g0 = o.gfa || {}; if (v) g0.off = v; else delete g0.off; if (g0.to || g0.off) o.gfa = g0; else delete o.gfa; } return changed(); }
     if (t.dataset.pws != null || t.dataset.pwe != null) {
       const e = U.figures(u).edges.find((q) => q.key === SEL.key); if (!e) return;
       const o = u.walls[SEL.key] = u.walls[SEL.key] || {}, [a, b] = U.solidPart(u, e), v = Math.round((pL(t.value) || 0) * 20) / 20;
@@ -1613,7 +1868,7 @@ function wirePlan() {
     }
     if (t.dataset.pzw != null || t.dataset.pzh != null) { const z = u.zones[SEL.i]; const v = Math.max(0.3, Math.round((pL(t.value) || 0) * 20) / 20); if (t.dataset.pzw != null) z.w = v; else z.h = v; return changed(); }
     if (t.dataset.pwa != null) { const o = u.walls[SEL.key] = u.walls[SEL.key] || {}; if (t.value) o.align = t.value; else delete o.align; return changed(); }
-    if (t.dataset.pwt != null) { const o = u.walls[SEL.key] = u.walls[SEL.key] || {}; if (t.value === "") delete o.t; else o.t = Math.max(0, pL(t.value)); return changed(); }
+    if (t.dataset.pwt != null) { for (const k of selKeys()) { const o = u.walls[k] = u.walls[k] || {}; if (t.value === "") delete o.t; else o.t = Math.max(0, pL(t.value)); } return changed(); }
     if (t.dataset.pdt != null) { const dd = u.doors[SEL.i]; if (t.value === "hinged") delete dd.type; else dd.type = t.value; return changed(); }
     if (t.dataset.pdnib != null) { u.doorNib = +t.value || 0; if (!u.doorNib) delete u.doorNib; return changed(); }
     if (t.dataset.pdw != null) { u.doors[SEL.i].w = Math.max(0.5, pL(t.value) || 0.8); return changed(); }
@@ -1629,6 +1884,19 @@ function wirePlan() {
     const d = t.dataset;
     if (d.tool) { TOOL = d.tool; SEL = null; PDRAW = null; return drawPlan(); }
     const f = U.figures(u);
+    if (d.pw === "clear") { SELW = []; SEL = null; return drawPlan(); }
+    if (d.pw && selKeys().length > 1 && (d.pw === "kind-ext" || d.pw === "kind-party" || d.pw === "toggle")) {
+      for (const k of selKeys()) {
+        const e = f.edges.find((q) => q.key === k); if (!e) continue;
+        const o = u.walls[e.key] = u.walls[e.key] || {};
+        if (d.pw === "toggle") { if (e.kind === "part") o.open = true; continue; }
+        if (e.kind === "part") continue;
+        const kk = d.pw.slice(5), side = (u.partySides || []).includes(e.face) ? "party" : "ext";
+        if (kk === side) delete o.kind; else o.kind = kk;
+      }
+      if (d.pw === "toggle") { SEL = null; SELW = []; }
+      return changed();
+    }
     if (d.pw) {
       const e = f.edges.find((q) => q.key === SEL.key); if (!e) return;
       if (d.pw === "space") {
@@ -1665,7 +1933,7 @@ function wirePlan() {
       if (d.px === "rot") { [e.w, e.h] = [e.h, e.w]; return changed(); }
       if (d.px === "del") { u.extras.splice(SEL.i, 1); SEL = null; return changed(); }
     }
-    if (d.pxp) { const e = u.extras[SEL.i]; if (!e) return; if (e.kind !== "bay") { e.parts = [{ kind: e.kind in PART_LEN ? e.kind : "bal", len: +(Math.max(e.w, e.h)).toFixed(3) }]; e.kind = "bay"; } const L = e.free ? PART_LEN[d.pxp] : up2(XAREA[d.pxp] / (e.h >= e.w ? e.w : e.h)); e.parts.push({ kind: d.pxp, len: L }); if (e.h >= e.w) e.h = +(e.h + L).toFixed(3); else e.w = +(e.w + L).toFixed(3); return changed(); }
+    if (d.pxp) { const e = u.extras[SEL.i]; if (!e) return; if (e.kind !== "bay") { e.parts = [{ kind: e.kind in PART_LEN ? e.kind : "bal", len: +(Math.max(e.w, e.h)).toFixed(3) }]; e.kind = "bay"; } const L = e.free ? PART_LEN[d.pxp] : U.exactPair(XAREA[d.pxp], e.h >= e.w ? e.w : e.h)[1]; e.parts.push({ kind: d.pxp, len: L }); if (e.h >= e.w) e.h = +(e.h + L).toFixed(3); else e.w = +(e.w + L).toFixed(3); return changed(); }
     if (d.pxd != null) {
       const e = u.extras[SEL.i]; if (!e || e.kind !== "bay") return;
       const [q] = e.parts.splice(+d.pxd, 1), L = +q.len || 0;
@@ -1675,6 +1943,7 @@ function wirePlan() {
     }
     if (d.pz2 === "del") { u.zones.splice(SEL.i, 1); SEL = null; return changed(); }
     if (d.pwin === "del") { u.windows.splice(SEL.i, 1); SEL = null; return changed(); }
+    if (d.pf === "keep") { const x = u.fixtures[SEL.i]; if (x.fixed) delete x.fixed; else x.fixed = true; return changed(); }
     if (d.pf) { if (d.pf === "rot") u.fixtures[SEL.i] = U.rotateFixture(u.fixtures[SEL.i]); if (d.pf === "del") { u.fixtures.splice(SEL.i, 1); SEL = null; } return changed(); }
   };
   host.addEventListener("click", planClick);
@@ -1684,6 +1953,7 @@ function wirePlan() {
     tool: (id) => {
       if (id === "lib") { PT.toggleLibrary(); return drawPlan(); }
       if (id === "undo") return undo(-1);
+      if (id === "refurn") { const e2 = window.event; return refurnish(e2 && e2.shiftKey && SELR ? SELR : null); }
       if (id === "redo") return undo(1);
       if (id === "brochure") { const st = store(), bt = document.querySelector('[data-pt="brochure"]'), r0 = bt ? bt.getBoundingClientRect() : { left: 400, bottom: 120 }; return PT.ctx({ preventDefault() {}, clientX: r0.left, clientY: r0.bottom + 4 }, [{ label: `Brochure, this unit: ${(cur() || {}).name || "Unit"}`, action: () => brochure([st.sel]) }, { label: `Brochure, all ${st.list.length} units`, action: () => brochure(st.list.map((_, i) => i)) }, "-", { label: "The plan as SVG (clean, the patterns with it)", action: () => exportPlan("svg") }, { label: "The plan as PNG, 2x", action: () => exportPlan("png", 2) }, { label: "The plan as PNG, 3x (print, about 300 dpi at A4)", action: () => exportPlan("png", 3) }, "-", { label: "Unit schedule (Excel): every unit's areas", action: () => unitsXlsx() }]); }
       if (id === "uxlsx") return unitsXlsx();
@@ -1703,7 +1973,7 @@ function wirePlan() {
   host.addEventListener("pointerdown", (ev) => {
     const t = ev.target, u0 = cur(); if (!u0 || ev.target.closest(".un-bar,.un-pop,.pz-bar,.un-dimin")) return;
     // a dimension: type its figure
-    const dm = ev.button === 0 && t.closest && t.closest("[data-td],[data-cd]");
+    const dm = ev.button === 0 && t.closest && t.closest("[data-td],[data-cd],[data-ud]");
     if (dm && C.can()) { ev.preventDefault(); ev.stopPropagation(); setTimeout(() => onDimClick(dm), 0); return; }
     // a second finger: whatever was being dragged goes back, and the two pinch the plan
     if (PZ.down(ZM, ev)) {
@@ -1712,6 +1982,13 @@ function wirePlan() {
     }
     // the middle button: pan, whatever is under it
     if (ev.button === 1) { ev.preventDefault(); drag = { kind: "pan", x: ev.clientX, y: ev.clientY, px: ZM.px, py: ZM.py, moved: false }; cap(host, ev); return; }
+    if (TOOL === "udim" && ev.button === 0 && C.can()) {
+      ev.preventDefault();
+      const S0 = ME.snap(toPlan(ev), measureGeo(ensure(u0)), 12 / SC), Pp = S0 && S0.p ? S0.p : S0 && S0.length ? S0 : toPlan(ev);
+      if (!UD || !UD.a) { UD = { a: Pp, hover: Pp }; return drawPlan(); }
+      if (Math.hypot(Pp[0] - UD.a[0], Pp[1] - UD.a[1]) < 0.05) return;
+      (u0.dimsUser = u0.dimsUser || []).push(udNew(UD.a, Pp)); UD = null; return changed();
+    }
     if (TOOL === "measure" && ev.button === 0) { ev.preventDefault(); ME.click(MEAS, ME.snap(toPlan(ev), measureGeo(ensure(u0)), 12 / SC)); drawPlan(); return; }
     const u = ensure(u0), f = U.figures(u), P = toPlan(ev), can = C.can();
     // the polygon tool: each click a corner (to the 50 mm grid, or a room's corner or edge near); the first again, or Enter: done
@@ -1780,6 +2057,11 @@ function wirePlan() {
       }
       return;
     }
+    if (t.dataset.udl != null && can) { const i = +t.dataset.udl, d0 = (u.dimsUser || [])[i]; if (d0) { drag = { kind: "udl", i, P, off0: +d0.off || 0, h: d0.dir !== "v", moved: false }; cap(host, ev); ev.preventDefault(); return; } }
+    if (t.dataset.gh && can) {
+      const e = f.edges.find((q) => q.key === t.dataset.gh);
+      if (e) { drag = { kind: "gh", key: e.key, e, N: faceNormal(e), P, off0: U.faceOff(u, e, "gfa"), base: U.faceOff(u, e, "gfa", true), u0: JSON.parse(JSON.stringify(u)), moved: false }; cap(host, ev); ev.preventDefault(); return; }
+    }
     if (t.dataset.fh && can) { const [fi, c] = t.dataset.fh.split(":"); drag = { kind: "fh", i: +fi, c, P, u0: JSON.parse(JSON.stringify(u)), moved: false }; cap(host, ev); ev.preventDefault(); return; }
     if (t.dataset.zh && can) { const [zi, c] = t.dataset.zh.split(":"); drag = { kind: "zh", i: +zi, c, P, u0: JSON.parse(JSON.stringify(u)), moved: false }; }
     else if (t.dataset.zi != null) { SEL = { t: "z", i: +t.dataset.zi }; if (can) drag = { kind: "zone", i: +t.dataset.zi, P, u0: JSON.parse(JSON.stringify(u)), moved: false }; drawPlan(); }
@@ -1788,11 +2070,21 @@ function wirePlan() {
     else if (t.dataset.di != null) { SEL = { t: "door", i: +t.dataset.di }; if (can) drag = { kind: "door", i: +t.dataset.di, P, u0: JSON.parse(JSON.stringify(u)), moved: false }; drawPlan(); }
     else if (t.dataset.wi != null) { SEL = { t: "win", i: +t.dataset.wi }; if (can) drag = { kind: "win", i: +t.dataset.wi, P, u0: JSON.parse(JSON.stringify(u)), moved: false }; drawPlan(); }
     else if (t.dataset.fi != null) { SEL = { t: "fix", i: +t.dataset.fi }; if (can) drag = { kind: "fix", i: +t.dataset.fi, P, u0: JSON.parse(JSON.stringify(u)), moved: false }; drawPlan(); }
+    else if (t.dataset.ek && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+      // add or take out a wall from the selection
+      const k = t.dataset.ek, ks = selKeys();
+      if (!ks.length) { SEL = { t: "wall", key: k }; SELW = []; }
+      else if (ks.includes(k)) { const rest = ks.filter((q) => q !== k); SEL = rest.length ? { t: "wall", key: rest[0] } : null; SELW = rest.slice(1); }
+      else SELW = ks.slice(1).concat(k);
+      return drawPlan();
+    }
     else if (t.dataset.ek) {
       const e = f.edges.find((q) => q.key === t.dataset.ek);
+      if (!selKeys().includes(t.dataset.ek)) SELW = [];
       if (can && e) drag = { kind: "wall", e, key: e.key, x: ev.clientX, y: ev.clientY, u0: JSON.parse(JSON.stringify(u)), alt: ev.altKey, moved: false };
       else { SEL = { t: "wall", key: t.dataset.ek }; drawPlan(); }
     } else if (t.dataset.rid) { SELR = t.dataset.rid; SEL = null; render(); return; }
+    else if (ev.shiftKey && can) { drag = { kind: "box", P0: P, moved: false }; }
     else { drag = { kind: "pan", x: ev.clientX, y: ev.clientY, px: ZM.px, py: ZM.py, moved: false }; }
     if (drag) { cap(host, ev); ev.preventDefault(); }
   });
@@ -1800,6 +2092,7 @@ function wirePlan() {
     if (PZ.move(ZM, ev, host.getBoundingClientRect())) return drawPlan();
     if (!drag && TOOL.startsWith("fix:") && cur()) { GHOST = toPlan(ev); if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (!drag && TOOL === "poly" && cur() && PDRAW && PDRAW.pts.length) { PDRAW.hover = snapPoly(cur(), toPlan(ev), ev.altKey); if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
+    if (!drag && TOOL === "udim" && cur()) { const S0 = ME.snap(toPlan(ev), measureGeo(ensure(cur())), 12 / SC); UD = Object.assign(UD || {}, { hover: S0 && S0.p ? S0.p : S0 && S0.length ? S0 : toPlan(ev) }); if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (!drag && TOOL === "measure" && cur()) { MEAS.hover = ME.snap(toPlan(ev), measureGeo(ensure(cur())), 12 / SC); if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (!drag) return;
     if (drag.kind === "pan") {
@@ -1808,6 +2101,23 @@ function wirePlan() {
       drag.moved = true; ZM.px = drag.px + dx; ZM.py = drag.py + dy; return drawPlan();
     }
     const st = store(), P = toPlan(ev);
+    if (drag.kind === "udl") {
+      const u2 = cur(), d0 = u2 && (u2.dimsUser || [])[drag.i]; if (!d0) return;
+      const dd = drag.h ? P[1] - drag.P[1] : P[0] - drag.P[0];
+      if (!drag.moved && Math.abs(dd) * SC < 3) return;
+      drag.moved = true; d0.off = Math.round((drag.off0 + dd) * 20) / 20; return drawPlan();
+    }
+    if (drag.kind === "gh") {
+      const dist = (P[0] - drag.P[0]) * drag.N[0] + (P[1] - drag.P[1]) * drag.N[1];
+      if (!drag.moved && Math.abs(dist) * SC < 3) return;
+      drag.moved = true;
+      const v = JSON.parse(JSON.stringify(drag.u0)), o = v.walls[drag.key] = v.walls[drag.key] || {}, g0 = Object.assign({}, o.gfa || {});
+      const off = Math.round((drag.off0 + dist) * 100) / 100 - drag.base;
+      if (Math.abs(off) < 1e-6) delete g0.off; else g0.off = +off.toFixed(3);
+      if (g0.to || g0.off) o.gfa = g0; else delete o.gfa;
+      st.list[st.sel] = v; return render();
+    }
+    if (drag.kind === "box") { BOX = [drag.P0[0], drag.P0[1], P[0], P[1]]; drag.moved = Math.hypot(P[0] - drag.P0[0], P[1] - drag.P0[1]) > 0.05; if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (drag.kind === "newroom") { drag.P1 = snapRoom(cur(), P); return roomPreview(drag); }
     if (drag.kind === "pv") {
       const Q = snapPoly(drag.u0, P, ev.altKey, drag.P0);
@@ -1818,7 +2128,7 @@ function wirePlan() {
     if (drag.kind === "wall" && (drag.e.angled || U.hasPoly(drag.u0))) {
       // along the wall's normal; the room whose edge it is moves it, the rooms meeting it follow
       const e = drag.e, nx = e.nx != null ? e.nx : 0, ny = e.ny != null ? e.ny : 0, dist = ((ev.clientX - drag.x) * nx + (ev.clientY - drag.y) * ny) / SC;
-      if (Math.abs(dist) < 0.025 && !drag.moved) return;
+      if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 5) return;   // a click (a little jitter) selects, a drag moves
       drag.moved = true;
       st.list[st.sel] = U.moveEdge(drag.u0, e.ri || e.a, e.ei, dist);
       LIVE = { d: Math.round(dist * 200) / 200 };
@@ -1826,10 +2136,11 @@ function wirePlan() {
     }
     if (drag.kind === "wall") {
       const e = drag.e, v = e.x1 === e.x2, dist = v ? (ev.clientX - drag.x) / SC : (ev.clientY - drag.y) / SC;
-      if (Math.abs(dist) < 0.025 && !drag.moved) return;
+      if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 5) return;   // a click (a little jitter) selects, a drag moves
       drag.moved = true;
-      // just this piece of wall (its rooms); Alt: the whole line it is aligned with
-      st.list[st.sel] = U.moveLine(drag.u0, v ? "x" : "y", v ? e.x1 : e.y1, dist, null, null, drag.alt ? null : [e.a, e.b].filter(Boolean));
+      // this wall only (a room beside it longer than the wall steps); Alt: the whole line it is aligned with
+      st.list[st.sel] = drag.alt ? U.moveLine(drag.u0, v ? "x" : "y", v ? e.x1 : e.y1, dist, null, null, null)
+        : U.moveWall(drag.u0, v ? "x" : "y", v ? e.x1 : e.y1, dist, [e.a, e.b].filter(Boolean), v ? Math.min(e.y1, e.y2) : Math.min(e.x1, e.x2), v ? Math.max(e.y1, e.y2) : Math.max(e.x1, e.x2));
       LIVE = { axis: v ? "x" : "y", at: (v ? e.x1 : e.y1) + Math.round(dist * 20) / 20, d: Math.round(dist * 20) / 20 };
       return render();
     }
@@ -1850,7 +2161,7 @@ function wirePlan() {
       const L = E2 ? E2.len : o.side === "n" || o.side === "s" ? r.w : r.h, delta = E2 ? dx * E2.d[0] + dy * E2.d[1] : o.side === "n" || o.side === "s" ? dx : dy;
       const raw = (+o.at || 0) + delta, sn = drag.kind === "door" && !ev.altKey ? U.snapDoorAt(v, o, raw) : null;
       o.at = Math.max(0, Math.min(L - (+o.w || 0.8), sn != null ? sn : snapv(raw)));
-    } else if (drag.kind === "fix") { const x = v.fixtures[drag.i]; x.x = snapv(x.x + dx); x.y = snapv(x.y + dy); }
+    } else if (drag.kind === "fix") { const x = v.fixtures[drag.i]; x.x = snapv(x.x + dx); x.y = snapv(x.y + dy); if (FURN.has(x.kind)) x.fixed = true; /* moved by hand: kept when the furniture is re-arranged */ }
     else if (drag.kind === "fh") {
       // one edge of a fitting pulled: the other stays; to a wall face or centre line near (0.15 m), else 10 mm
       const x = v.fixtures[drag.i], B = fixBox(x), { xs, ys } = snapLines(v), c = drag.c;
@@ -1905,7 +2216,17 @@ function wirePlan() {
       SELR = nr.id; SEL = null;
       return changed();
     }
-    if (d.kind === "wall" && !d.moved) { SEL = { t: "wall", key: d.key }; return drawPlan(); }
+    if (d.kind === "wall" && !d.moved) { if (!(SEL && SEL.t === "wall" && selKeys().includes(d.key) && SELW.length)) { SEL = { t: "wall", key: d.key }; SELW = []; } else SEL = { t: "wall", key: d.key }; return drawPlan(); }
+    if (d.kind === "box") {
+      const B = BOX; BOX = null; if (!B || !d.moved) return drawPlan();
+      const x0 = Math.min(B[0], B[2]), x1 = Math.max(B[0], B[2]), y0 = Math.min(B[1], B[3]), y1 = Math.max(B[1], B[3]);
+      const inB = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+      // every wall the box takes in or crosses: a point along it inside
+      const hit = U.figures(cur()).edges.filter((e) => { for (let k = 0; k <= 20; k++) { const q = k / 20; if (inB(e.x1 + (e.x2 - e.x1) * q, e.y1 + (e.y2 - e.y1) * q)) return true; } return false; }).map((e) => e.key);
+      const ks = [...new Set(selKeys().concat(hit))];
+      if (ks.length) { SEL = { t: "wall", key: ks[0] }; SELW = ks.slice(1); }
+      return drawPlan();
+    }
     if (d.moved) changed(); else drawPlan();
   };
   host.addEventListener("pointerup", (ev) => { PZ.up(ZM, ev); end(); });
@@ -1918,6 +2239,7 @@ function wirePlan() {
     if (!ON || ev.target.closest("input,select,textarea")) return;
     if (TOOL === "poly" && PDRAW && (ev.key === "Enter" || ev.key === "Backspace")) { ev.preventDefault(); if (ev.key === "Enter") return finishPoly(); PDRAW.pts.pop(); return drawPlan(); }
     if (ev.key === "Escape" && PDRAW) { PDRAW = null; return drawPlan(); }
+    if (ev.key === "Escape" && TOOL === "udim" && UD && UD.a) { UD = null; return drawPlan(); }
     if (ev.key === "Escape") { if (TOOL === "measure" && (MEAS.a || MEAS.list.length)) { if (MEAS.a) MEAS.a = null; else ME.clear(MEAS); return drawPlan(); } TOOL = "select"; SEL = null; drawPlan(); }
     const u = cur(); if (!u || !C.can()) return;
     // Space (as in Revit): turn what is about to be placed, or the selected: a fitting 90°, a door's swing round its four ways
@@ -1930,8 +2252,8 @@ function wirePlan() {
     }
     if (ev.key === "Delete" || ev.key === "Backspace") {
       if (SEL.t === "door") u.doors.splice(SEL.i, 1); else if (SEL.t === "win") u.windows.splice(SEL.i, 1); else if (SEL.t === "fix") u.fixtures.splice(SEL.i, 1); else if (SEL.t === "x") u.extras.splice(SEL.i, 1); else if (SEL.t === "z") u.zones.splice(SEL.i, 1);
-      else if (SEL.t === "wall") { (u.walls[SEL.key] = u.walls[SEL.key] || {}).open = true; }
-      SEL = null; changed();
+      else if (SEL.t === "wall") { for (const k of selKeys()) { const e = U.figures(u).edges.find((q) => q.key === k); if (e && (e.kind === "part" || selKeys().length === 1)) (u.walls[k] = u.walls[k] || {}).open = true; } }
+      SEL = null; SELW = []; changed();
     }
     if (ev.key.toLowerCase() === "r" && SEL.t === "x") { const e = u.extras[SEL.i]; [e.w, e.h] = [e.h, e.w]; changed(); }
     if (ev.key.toLowerCase() === "r" && SEL.t === "fix") { u.fixtures[SEL.i] = U.rotateFixture(u.fixtures[SEL.i]); changed(); }

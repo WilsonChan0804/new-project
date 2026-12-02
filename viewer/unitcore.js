@@ -50,9 +50,10 @@ export const RULES = {
 /* the façade of an external wall: RC with windows, curtain wall, precast (NSPEW) */
 export const FACADES = {
   rc: { label: "RC wall with windows", t: null },
-  cw: { label: "Curtain wall", t: 0.15, src: "PNAP APP-2 para 6: projecting not more than 200 mm (domestic) from the structure, disregarded from GFA and SC; at least a 300 mm RC dwarf wall" },
+  cw: { label: "Curtain wall", t: 0.2, max: 0.2, src: "PNAP APP-2 para 6: a curtain wall projecting not more than 200 mm (domestic) beyond the structure is disregarded from GFA and site coverage - all of its thickness up to 200 mm; still in the saleable area (to its outer face); the RC structure behind it counts to its outer face; at least a 300 mm RC dwarf wall" },
   pc: { label: "Precast façade (NSPEW)", t: 0.15, max: 0.15, src: "JPN 2 / APP-151 item 11: non-structural prefabricated external wall, its thickness up to 150 mm exempted, under the 10% cap" },
 };
+const f3w = (x) => (Math.round(x * 1000 + 1e-6) / 1000).toFixed(3);
 const n = (x, d = 0) => (x === "" || x == null || isNaN(Number(x)) ? d : Number(x));
 const EPS = 1e-6;
 
@@ -194,6 +195,36 @@ export function isOpen(u, e) {
   return k === "LD+OKIT" || k === "LD+LOBBY" || (u.open || []).includes([e.a, e.b].sort().join("+"));
 }
 
+/* how far a face's line is off the wall's centre line, outward (metres): "saleable" - the
+   outer face of external walls, the middle of party walls; "gfa" - as set for the unit
+   (gfaExt, gfaParty) or for the face itself (walls[key].gfa = {to, off}); a curtain wall
+   at the structure behind it, a precast wall less what is exempt. base: without the face's own nudge */
+export function faceOff(u, e, mode = "saleable", base) {
+  if (!e) return 0;
+  const wall = n(u.wall, 0.1);
+  const facOf = (q) => ((u.walls || {})[q.key] || {}).f || u.facadeType || "rc";
+  // the GFA's lines, as the user sets them: external walls to their outer face (default), centre or inner face; party walls to their centre (default) or outer face
+  const gExt = mode === "gfa" ? u.gfaExt || "outer" : "outer", gParty = mode === "gfa" ? u.gfaParty || "centre" : "centre";
+  // a face's own GFA line (walls[key].gfa = {to: outer | centre | inner, off: metres outward}) over the unit's setting
+  const offOf = (e) => {
+    const g = mode === "gfa" ? ((u.walls || {})[e.key] || {}).gfa : null;
+    const d = offOf0(e);
+    if (!g || (e.cwDoor && !g.to)) return d;
+    const t = e.kind === "party" ? (e.t != null ? e.t : n(u.party, 0.15)) : e.t != null ? e.t : FACADES[facOf(e)] && FACADES[facOf(e)].t != null ? FACADES[facOf(e)].t : wall;
+    const b = g.to === "outer" ? t / 2 : g.to === "centre" ? 0 : g.to === "inner" ? -t / 2 : d;
+    return b + (base ? 0 : n(g.off, 0));
+  };
+  const offOf0 = (e) => {
+    if (e.kind === "party") return gParty === "outer" ? (e.t != null ? e.t : n(u.party, 0.15)) / 2 : 0;
+    const t = e.t != null ? e.t : FACADES[facOf(e)] && FACADES[facOf(e)].t != null ? FACADES[facOf(e)].t : wall, f = facOf(e);
+    const base = gExt === "centre" ? 0 : gExt === "inner" ? -t / 2 : t / 2;
+    // a curtain wall: the GFA line at the structure behind it (its inner face), all of it up to 200 mm exempt; any more counted
+    if (mode === "gfa" && f === "cw" && !e.cwDoor) return Math.min(t / 2 - Math.min(t, FACADES.cw.max), base);
+    if (mode === "gfa" && f === "pc") return gExt === "outer" ? t / 2 - Math.min(t, FACADES.pc.max) : base;
+    return base;
+  };
+  return offOf(e);
+}
 /* the rooms' outline as rings of points, each side moved off the room
    edges: "saleable" - to the outside face of external walls (t/2), the
    middle of party walls (0); "gfa" - the same but a curtain wall at the
@@ -205,17 +236,7 @@ export function outline(u, mode = "saleable", E0) {
   const E = E0 || edges(u), G = hasPoly(u) ? null : grid(rooms), inn = (i, j) => !!G.at(i, j);
   const wall = n(u.wall, 0.1);
   const facOf = (e) => ((u.walls || {})[e.key] || {}).f || u.facadeType || "rc";
-  // the GFA's lines, as the user sets them: external walls to their outer face (default), centre or inner face; party walls to their centre (default) or outer face
-  const gExt = mode === "gfa" ? u.gfaExt || "outer" : "outer", gParty = mode === "gfa" ? u.gfaParty || "centre" : "centre";
-  const offOf = (e) => {
-    if (!e) return 0;
-    if (e.kind === "party") return gParty === "outer" ? (e.t != null ? e.t : n(u.party, 0.15)) / 2 : 0;
-    const t = e.t != null ? e.t : FACADES[facOf(e)] && FACADES[facOf(e)].t != null ? FACADES[facOf(e)].t : wall, f = facOf(e);
-    const base = gExt === "centre" ? 0 : gExt === "inner" ? -t / 2 : t / 2;
-    if (mode === "gfa" && f === "cw" && !e.cwDoor) return Math.min(0, base);
-    if (mode === "gfa" && f === "pc") return gExt === "outer" ? t / 2 - Math.min(t, FACADES.pc.max) : base;
-    return base;
-  };
+  const offOf = (e) => faceOff(u, e, mode);
   // the GFA line: a curtain wall is exempt but its openable panels (its doors) are not - the line steps out to its outer face there
   if (mode === "gfa") { const E2 = splitCwDoors(u, E); if (E2) return polyOutline(E2, offOf); }
   if (hasPoly(u)) return polyOutline(E, offOf);
@@ -310,11 +331,12 @@ export function figures(u0) {
   const enclosed = ringS.rings.length ? ringS.area : area + extOut + 4 * (wall / 2) ** 2 * (extL > 0 ? 1 : 0);
   // façade concessions: a curtain wall's projection beyond the structure is not GFA (outside the cap); a precast wall's thickness up to 150 mm is exempt (under the cap)
   // a curtain wall's projection exempt, less its doors (openable panels: not exempt)
-  const cwEx = E.filter((e) => e.kind === "ext" && e.facade === "cw").reduce((s2, e) => s2 + (e.len - cwDoorCuts(u, e).reduce((a, [p, q]) => a + q - p, 0)) * e.t / 2, 0);
+  const cwEx = E.filter((e) => e.kind === "ext" && e.facade === "cw").reduce((s2, e) => s2 + (e.len - cwDoorCuts(u, e).reduce((a, [p, q]) => a + q - p, 0)) * Math.min(e.t, FACADES.cw.max), 0);
   const pcEx = E.filter((e) => e.kind === "ext" && e.facade === "pc").reduce((s2, e) => s2 + e.len * Math.min(e.t, FACADES.pc.max), 0);
   // inside the walls: each wall at its own thickness where it has one
   const tOf = (e) => (e.t != null ? e.t : e.kind === "ext" ? wall : e.kind === "party" ? party : pt);
-  const internal = Math.max(0, area - E.filter((e) => e.kind !== "part" || !isOpen(u, e)).reduce((s2, e) => s2 + (e.kind === "part" ? solidLen(u, e) : e.len) * tOf(e) / 2, 0));
+  // a partition sits across the rooms' line, half in each: all of it comes off; an outer wall's inner half
+  const internal = Math.max(0, area - E.filter((e) => e.kind !== "part" || !isOpen(u, e)).reduce((s2, e) => s2 + (e.kind === "part" ? solidLen(u, e) * tOf(e) : e.len * tOf(e) / 2), 0));
   void partL;
   const ex = expandBays(u.extras || []).map((e) => Object.assign({ area: e.splay ? n(e.w) * n(e.h) - n(e.splay) ** 2 / 2 : n(e.w) * n(e.h) }, e));
   const sum = (k) => ex.filter((e) => e.kind === k).reduce((s, e) => s + e.area, 0);
@@ -328,8 +350,9 @@ export function figures(u0) {
   const acpCapEx = acp - acpFree;
   const saleable = enclosed + bal + up;
   // to the lines chosen for the GFA: the GFA line's own area when they are not the usual ones
-  const usual = (u.gfaExt || "outer") === "outer" && (u.gfaParty || "centre") === "centre";
-  const gfa = (usual || !ringG.rings.length ? enclosed - cwEx - pcEx : ringG.area) + (bal - balEx) + (up - upEx);
+  // the GFA within its line is the line's own area (what is drawn), each face at its own setting
+  const gfaIn = ringG.rings.length ? ringG.area : enclosed - cwEx - pcEx;
+  const gfa = gfaIn + (bal - balEx) + (up - upEx);
   const warn = [];
   for (const r of rooms) {
     if (r.space && r.space !== r.id) continue;          // a piece of another room's space: that room is checked
@@ -351,14 +374,20 @@ export function figures(u0) {
     if (e.kind === "up" && e.area < RULES.up.min) warn.push(`Utility platform ${e.area.toFixed(2)} m² is under ${RULES.up.min} m²: no exemption (JPN 2)`);
     if (e.kind === "acp" && Math.min(n(e.w), n(e.h)) > RULES.acp.depth && !e.dfs) warn.push(`A/C platform over 750 mm deep: exempt only under the 10% cap unless it meets the external maintenance code (APP-19)`);
   }
-  if (bal && balOk * RULES.bal.share > balCap + 1e-9) warn.push(`Balcony exemption capped at ${balCap.toFixed(2)} m² for this unit`);
-  if (up && upOk * RULES.up.share > RULES.up.max + 1e-9) warn.push(`Utility platform exemption capped at ${RULES.up.max} m²`);
+  // over the most that is half exempt: the rest counts in GFA
+  const balLim = balCap / RULES.bal.share, upLim = RULES.up.max / RULES.up.share;
+  for (const e of ex) {
+    if (e.kind === "bal" && bal > balLim + 5e-4 && e === ex.filter((q) => q.kind === "bal").slice(-1)[0]) warn.push(`Balcony ${f3w(bal)} m² is over ${f3w(balLim)} m²: the ${f3w(bal - balLim)} m² over counts in GFA (JPN 1: half exempt, at most ${f3w(balCap)} m² - 1 m² or 2.5% of the UFA, ${f3w(internal)} m²)`);
+    if (e.kind === "up" && up > upLim + 5e-4 && e === ex.filter((q) => q.kind === "up").slice(-1)[0]) warn.push(`Utility platform ${f3w(up)} m² is over ${f3w(upLim)} m²: the ${f3w(up - upLim)} m² over counts in GFA (JPN 2: half exempt, at most ${RULES.up.max} m²)`);
+  }
+  if (bal && balOk * RULES.bal.share > balCap + 1e-9 && !(bal > balLim + 5e-4)) warn.push(`Balcony exemption capped at ${balCap.toFixed(2)} m² for this unit`);
+  if (up && upOk * RULES.up.share > RULES.up.max + 1e-9 && !(up > upLim + 5e-4)) warn.push(`Utility platform exemption capped at ${RULES.up.max} m²`);
   const xs = rooms.flatMap((r) => ptsOf(r).map((q) => q[0])), ys = rooms.flatMap((r) => ptsOf(r).map((q) => q[1]));
   const r3 = (x) => Math.round(x * 1000) / 1000;
   return {
     unit: u, edges: E, area: r3(area), internal: r3(internal), enclosed: r3(enclosed), bal: r3(bal), up: r3(up), acp: r3(acp),
     saleable: r3(saleable), saleableFt: Math.round(saleable * M2_FT2), gfa: r3(gfa), balEx: r3(balEx), upEx: r3(upEx), acpFree: r3(acpFree), acpCapEx: r3(acpCapEx),
-    cwEx: r3(cwEx), pcEx: r3(pcEx), ringS, ringG, ringArea: r3(ringS.area), gfaRing: r3(ringG.area),
+    cwEx: r3(cwEx), pcEx: r3(pcEx), gfaIn: r3(gfaIn), ringS, ringG, ringArea: r3(ringS.area), gfaRing: r3(ringG.area),
     capped: r3(balEx + upEx + acpCapEx + pcEx), efficiency: gfa ? r3(internal / gfa) : null, warn,
     W: xs.length ? Math.max(...xs) - Math.min(...xs) : 0, D: ys.length ? Math.max(...ys) - Math.min(...ys) : 0,
     box: xs.length ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] : [0, 0, 0, 0],
@@ -423,6 +452,186 @@ export function moveLine(u, axis, at, d, lo, hi, seed, exact) {
     o.at = +Math.max(0, Math.min(Math.max(0, len - w), n(o.at) - step)).toFixed(3);
   }
   for (const r of v.rooms) for (const k of ["x", "y", "w", "h"]) r[k] = +r[k].toFixed(3);
+  return v;
+}
+
+/* a balcony / UP at an area exactly (to the 3 decimals shown, never over): the other side
+   for side s, to the mm; when no mm length gives it, s itself moved the least (to the mm) that
+   does. -> [s, other] in metres */
+/* one depth for several parts at their areas (a bay): the depth moved the least that gives each its area */
+export function exactDepth(As, s) {
+  const ok = (a) => As.every((A) => { const b = Math.ceil((A / a) * 1000 - 1e-6) / 1000; return a * b >= A - 1e-9 && a * b < A + 5e-4 - 1e-9; });
+  const s0 = Math.round(s * 1000) / 1000;
+  if (ok(s0)) return s0;
+  for (let k = 1; k <= 80; k++) for (const sg of [-1, 1]) { const a = Math.round(s0 * 1000 + sg * k) / 1000; if (a > 0.3 && ok(a)) return a; }
+  return s0;
+}
+export function exactPair(A, s) {
+  const ok = (a, b) => a * b >= A - 1e-9 && a * b < A + 5e-4 - 1e-9;
+  const other = (a) => Math.ceil((A / a) * 1000 - 1e-6) / 1000;
+  const s0 = Math.round(s * 1000) / 1000;
+  if (ok(s0, other(s0))) return [s0, other(s0)];
+  for (let k = 1; k <= 60; k++) for (const sg of [-1, 1]) { const a = Math.round(s0 * 1000 + sg * k) / 1000; if (a > 0.3 && ok(a, other(a))) return [a, other(a)]; }
+  return [s0, other(s0)];
+}
+/* the balconies and UPs at their areas: a balcony at most twice its exempt cap (2 m², or more where 2.5% of the
+   UFA is over 1 m²) and at least 2 m², a UP 1.5 m² (JPN 1 / 2: what is over counts in GFA, under the minimum none
+   is exempt); a traced 2.001 or a 1.2 × 1.7 m (2.04) one set exactly - its depth kept where it can be (to the mm),
+   its length along the wall changed; a bay's parts each, the bay as long as they are */
+export function exactExtras(t) {
+  if (!t || !(t.rooms || []).length || !(t.extras || []).length) return t;
+  const MIN = { bal: RULES.bal.min, up: RULES.up.min };
+  let ufa = 0; try { ufa = figures(t).internal; } catch (e) { return t; }
+  const LIM = { bal: Math.max(MIN.bal, Math.min(RULES.bal.max, Math.max(RULES.bal.cap, RULES.bal.capPct * ufa)) / RULES.bal.share), up: RULES.up.max / RULES.up.share };
+  const xs = t.rooms.flatMap((r) => [n(r.x), n(r.x) + n(r.w)]), ys = t.rooms.flatMap((r) => [n(r.y), n(r.y) + n(r.h)]);
+  const X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys);
+  // only what is a hair off (traced, or a rounded size): a plan drawn with a larger balcony keeps it, and its warning says what counts
+  const goal = (k, a) => (a > LIM[k] + 5e-4 && a <= LIM[k] * 1.03 ? LIM[k] : a < MIN[k] - 1e-9 && a > MIN[k] * 0.97 ? MIN[k] : null);
+  // the length along the wall for an area at a depth: exact to the mm if it can be (at the minimum: never under it)
+  const lenFor = (A, d, isMin) => { const up = Math.ceil((A / d) * 1000 - 1e-6) / 1000, dn = Math.floor((A / d) * 1000 + 1e-6) / 1000; if (up * d < A + 5e-4 - 1e-9) return up; if (!isMin) return dn; return Math.ceil((A / d) * 10000 - 1e-6) / 10000; /* to a tenth of a mm: shown as the mm */ };
+  const note = (k, a, A) => { if (t.fixes) t.fixes.push(`the ${k === "bal" ? "balcony" : "utility platform"} at ${A.toFixed(3)} m² (${a.toFixed(3)} before): what is over counts in GFA`); };
+  const fits = (a, A) => a >= A - 1e-9 && a < A + 5e-4 - 1e-9;
+  // a new depth, the wall side kept: the outer face moves
+  const setDepth = (x, dk, D, top) => { const old = n(x[dk]); x[dk] = D; if (top) { const pk = dk === "h" ? "y" : "x"; x[pk] = +(n(x[pk]) + old - D).toFixed(4); } };
+  for (const x of t.extras) {
+    // which way is its depth: out from the north / south face (h), or east / west (w)
+    const ns = n(x.y) + n(x.h) <= Y0 + 0.05 || n(x.y) >= Y1 - 0.05, ew = n(x.x) + n(x.w) <= X0 + 0.05 || n(x.x) >= X1 - 0.05;
+    const dk = ns || !ew ? "h" : "w", lk = dk === "h" ? "w" : "h";
+    const top = dk === "h" ? n(x.y) + n(x.h) <= Y0 + 0.05 : n(x.x) + n(x.w) <= X0 + 0.05;   // off the north / west face: its far side moves
+    if (x.kind === "bay") {
+      // one depth for its parts: moved (to the mm) if a part at the minimum cannot be exact at it
+      const want = (x.parts || []).filter((q) => q.kind in MIN).map((q) => { const A = goal(q.kind, n(q.len) * n(x[dk])); return A === MIN[q.kind] ? A : null; }).filter((A) => A != null);
+      if (want.length) { const D = exactDepth(want, n(x[dk])); if (Math.abs(D - n(x[dk])) > 1e-9) setDepth(x, dk, D, top); }
+      const d = n(x[dk]); let L = 0, any = false;
+      for (const q of x.parts || []) {
+        if (q.kind in MIN) { const a = n(q.len) * d, A = goal(q.kind, a); if (A != null) { q.len = lenFor(A, d, A === MIN[q.kind]); note(q.kind, a, A); any = true; } }
+        L += n(q.len);
+      }
+      if (any) x[lk] = +L.toFixed(3);
+      continue;
+    }
+    if (!(x.kind in MIN)) continue;
+    const a = n(x.w) * n(x.h), A = goal(x.kind, a); if (A == null) continue;
+    x[lk] = lenFor(A, n(x[dk]), A === MIN[x.kind]);
+    if (!fits(n(x.w) * n(x.h), A) && A === MIN[x.kind]) { const D = exactDepth([A], n(x[dk])); setDepth(x, dk, D, top); x[lk] = lenFor(A, D, true); }
+    note(x.kind, a, A);
+  }
+  return t;
+}
+/* move one wall, not the line it is aligned with: the wall at x = X (axis "x") or y = Y
+   over [lo, hi] along it (null: the seed rooms' sides on the line) by d. A room whose side
+   on the line runs past that span is split there into pieces of the same space (open
+   walls between them, like an L-shaped living room), so only the piece on the span moves
+   and the room steps; other rooms on the line stay. Pieces left rectangles again are joined. */
+export function moveWall(u, axis, at, d, seed, lo, hi, exact) {
+  if (hasPoly(u)) return u;
+  const v = JSON.parse(JSON.stringify(u)), on = (a, b) => Math.abs(a - b) < 0.01;
+  const side = (r) => (axis === "x" ? [n(r.y), n(r.y) + n(r.h)] : [n(r.x), n(r.x) + n(r.w)]);
+  const touch = (r) => (axis === "x" ? on(n(r.x), at) || on(n(r.x) + n(r.w), at) : on(n(r.y), at) || on(n(r.y) + n(r.h), at));
+  if (lo == null || hi == null) {
+    const S = v.rooms.filter((r) => (seed || []).includes(r.id) && touch(r)).map(side);
+    if (!S.length) return u;
+    // a wall between two rooms: where they meet; a wall to the outside: the room's side
+    lo = Math.max(...S.map((q) => q[0])); hi = Math.min(...S.map((q) => q[1]));
+    if (hi - lo < 0.05) return u;
+  }
+  const ids = new Set(v.rooms.map((r) => r.id));
+  const fresh = (b) => { let k = 2, id; do id = b + "p" + k++; while (ids.has(id)); ids.add(id); return id; };
+  const moving = [];
+  for (const r of [...v.rooms]) {
+    if (!touch(r)) continue;
+    const [a0, a1] = side(r);
+    if (Math.min(a1, hi) - Math.max(a0, lo) < 0.01) continue;
+    const cuts = [a0, ...[lo, hi].filter((c) => c > a0 + 0.04 && c < a1 - 0.04), a1];
+    if (cuts.length === 2) { moving.push(r.id); continue; }
+    // split: the original keeps the biggest piece (its id, name, the walls set on it)
+    const parts = []; for (let k = 0; k < cuts.length - 1; k++) parts.push([cuts[k], cuts[k + 1]]);
+    const keep = parts.reduce((m, q) => (q[1] - q[0] > m[1] - m[0] ? q : m), parts[0]);
+    const sp = spaceOf(r), orig = Object.assign({}, r);
+    const pieceOf = new Map();
+    for (const q of parts) {
+      const P = q === keep ? r : Object.assign({}, orig, { id: fresh(r.id), space: sp, name: "" });
+      if (axis === "x") { P.y = +q[0].toFixed(4); P.h = +(q[1] - q[0]).toFixed(4); } else { P.x = +q[0].toFixed(4); P.w = +(q[1] - q[0]).toFixed(4); }
+      if (P !== r) { v.rooms.push(P); delete P.pts; }
+      pieceOf.set(q, P);
+      if (q[0] >= lo - 0.01 && q[1] <= hi + 0.01) moving.push(P.id);
+    }
+    if (r.space == null && [...pieceOf.values()].some((P) => P !== r)) { /* the pieces share the original's space (its id) */ }
+    // the walls set on the room's own faces go with each piece; doors and windows to the piece they are on
+    for (const P of pieceOf.values()) {
+      if (P === r) continue;
+      for (const f of ["n", "e", "s", "w"]) if (v.walls && v.walls[r.id + ":" + f]) v.walls[P.id + ":" + f] = JSON.parse(JSON.stringify(v.walls[r.id + ":" + f]));
+    }
+    const along = (o) => (axis === "x" ? o.side === "e" || o.side === "w" : o.side === "n" || o.side === "s");
+    for (const o of [...(v.doors || []), ...(v.windows || [])]) {
+      if (o.room !== r.id || o.edge != null) continue;
+      const base = axis === "x" ? n(orig.y) : n(orig.x);
+      if (along(o)) {
+        const mid = base + n(o.at) + n(o.w || 0.8) / 2;
+        const q = parts.find((pp) => mid >= pp[0] - 1e-6 && mid <= pp[1] + 1e-6) || keep, P = pieceOf.get(q);
+        o.room = P.id; o.at = +(n(o.at) - (q[0] - base)).toFixed(4);
+      } else {
+        // a door on an end face: the end piece
+        const endLo = axis === "x" ? o.side === "n" : o.side === "w";
+        const q = endLo ? parts[0] : parts[parts.length - 1]; o.room = pieceOf.get(q).id;
+      }
+    }
+  }
+  // the moved wall itself: only the rooms on the span (the original rooms' pieces there), nothing grows along the line
+  const step = exact ? Math.round(d * 2000) / 2000 : Math.round(d * 20) / 20;
+  if (!step) return u;
+  const mv = new Set(moving), started = new Set();
+  for (const r of v.rooms) {
+    if (!mv.has(r.id)) continue;
+    if (axis === "x") { if (on(r.x, at)) { r.x += step; r.w -= step; started.add(r.id); } else if (on(r.x + r.w, at)) r.w += step; }
+    else { if (on(r.y, at)) { r.y += step; r.h -= step; started.add(r.id); } else if (on(r.y + r.h, at)) r.h += step; }
+  }
+  for (const x of v.extras || []) {
+    const [p0, p1] = axis === "x" ? [n(x.y), n(x.y) + n(x.h)] : [n(x.x), n(x.x) + n(x.w)];
+    if (Math.min(p1, hi) - Math.max(p0, lo) < 0.01) continue;
+    if (axis === "x" && on(n(x.x), at)) x.x = +(n(x.x) + step).toFixed(4);
+    if (axis === "y" && on(n(x.y), at)) x.y = +(n(x.y) + step).toFixed(4);
+  }
+  if (v.rooms.some((r) => mv.has(r.id) && (axis === "x" ? r.w : r.h) < 0.5)) return u;
+  const rm = new Map(v.rooms.map((r) => [r.id, r]));
+  for (const o of [...(v.doors || []), ...(v.windows || [])]) {
+    if (!started.has(o.room) || o.edge != null) continue;
+    const r = rm.get(o.room), al = axis === "x" ? o.side === "n" || o.side === "s" : o.side === "e" || o.side === "w";
+    if (!al) continue;
+    const len = axis === "x" ? r.w : r.h, w = n(o.w || 0.8);
+    o.at = +Math.max(0, Math.min(Math.max(0, len - w), n(o.at) - step)).toFixed(3);
+  }
+  for (const r of v.rooms) for (const k of ["x", "y", "w", "h"]) r[k] = +(+r[k]).toFixed(4);
+  return mergePieces(v);
+}
+/* pieces of one space, of one kind, that make a rectangle together: one room again (doors and windows kept where they are) */
+export function mergePieces(v) {
+  const eq = (p, q) => Math.abs(p - q) < 0.005;
+  for (let again = true; again;) {
+    again = false;
+    for (const A of v.rooms) for (const B of v.rooms) {
+      if (A === B || spaceOf(A) !== spaceOf(B) || A.kind !== B.kind || A.pts || B.pts) continue;
+      if (!(B.space && B.id !== spaceOf(B)) && !(A.space && A.id !== spaceOf(A))) continue;
+      let R = null, ax = null;
+      if (eq(A.y, B.y) && eq(A.h, B.h) && eq(A.x + A.w, B.x)) { R = { x: A.x, y: A.y, w: +(A.w + B.w).toFixed(4), h: A.h }; ax = "x"; }
+      else if (eq(A.x, B.x) && eq(A.w, B.w) && eq(A.y + A.h, B.y)) { R = { x: A.x, y: A.y, w: A.w, h: +(A.h + B.h).toFixed(4) }; ax = "y"; }
+      if (!R) continue;
+      // the one kept: the space's own room (its id), else A
+      const keep = B.id === spaceOf(B) && !(A.id === spaceOf(A)) ? B : A, gone = keep === A ? B : A;
+      const dx = n(gone.x) - R.x, dy = n(gone.y) - R.y, dkx = n(keep.x) - R.x, dky = n(keep.y) - R.y;
+      for (const o of [...(v.doors || []), ...(v.windows || [])]) {
+        if (o.edge != null) continue;
+        const sh = (o.side === "n" || o.side === "s") ? (o.room === gone.id ? dx : o.room === keep.id ? dkx : 0) : (o.room === gone.id ? dy : o.room === keep.id ? dky : 0);
+        if (o.room === gone.id || o.room === keep.id) { o.at = +(n(o.at) + sh).toFixed(4); o.room = keep.id; }
+      }
+      if (v.walls) for (const f of ["n", "e", "s", "w"]) delete v.walls[gone.id + ":" + f];
+      Object.assign(keep, R);
+      if (keep.space === keep.id) delete keep.space;
+      v.rooms = v.rooms.filter((r) => r !== gone);
+      if (!v.rooms.some((r) => r !== keep && spaceOf(r) === spaceOf(keep)) && keep.space && keep.space !== keep.id && !v.rooms.some((r) => r.id === keep.space)) delete keep.space;
+      void ax; again = true; break;
+    }
+  }
   return v;
 }
 

@@ -25,9 +25,9 @@ const mvOut = U.moveLine(two, "x", 5.5, 0.5);
 ok(near(U.figures(mvOut).area, 16.5 + 1.5, 1e-9), "the outer wall moved 0.5 m: 1.5 m² more");
 // templates against their brochures
 for (const [k, t] of Object.entries(TEMPLATES)) if (t.ft2) { const f = U.figures(t); ok(Math.abs(f.saleableFt - t.ft2) / t.ft2 <= 0.03, `${k}: ${f.saleableFt} ft² against ${t.ft2} ft² (${t.src})`); }
-// concessions (the 1-room B: balcony 2.04, UP 1.5)
+// concessions (the 1-room B: its 1.2 × 1.7 balcony 2.04 set to exactly 2.000 - what is over would count in GFA; UP 1.5)
 const f1 = U.figures(TEMPLATES["1R-B"]);
-ok(near(f1.bal, 2.04, 1e-6) && near(f1.balEx, 1, 1e-9) && near(f1.upEx, 0.75, 1e-9), "balcony 2.04 m² exempt 1 m² (capped), UP exempt 0.75 m²");
+ok(near(f1.bal, 2, 5e-4) && f1.bal >= 2 && near(f1.balEx, 1, 1e-9) && near(f1.upEx, 0.75, 1e-9), "balcony 2.000 m² (was 2.04), exempt 1 m², UP exempt 0.75 m²");
 ok(near(f1.saleable, f1.enclosed + f1.bal + f1.up, 1e-9) && near(f1.gfa, f1.enclosed + f1.bal - 1 + f1.up - 0.75, 1e-9), "saleable adds the balcony and UP; the GFA adds what is not exempt");
 // the first form (rows) converts with the same areas
 const old = { wall: 0.2, party: 0.2, part: 0.1, rows: [{ depth: 2.4, rooms: [{ kind: "BR", w: 2.4 }, { kind: "BATH", w: 1.5 }] }, { depth: 3, rooms: [{ kind: "LD", w: 4.0 }] }], extras: [] };
@@ -66,7 +66,10 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   const e = f0.edges.find((q) => q.kind === "ext" && q.a === "m" && q.face === "w");
   T.walls = { [e.key]: { f: "cw" } };
   const fc = U.figures(T);
-  ok(near(fc.cwEx, e.len * 0.15 / 2, 1e-3) && near(fc.gfa, U.figures(Object.assign({}, T, { walls: { [e.key]: { t: 0.15 } } })).gfa - e.len * 0.075, 2e-3), "a curtain wall 150 mm: its outer half not GFA, outside the cap");
+  ok(near(fc.cwEx, e.len * 0.2, 1e-3) && near(fc.gfa, U.figures(Object.assign({}, T, { walls: { [e.key]: { t: 0.2 } } })).gfa - e.len * 0.2, 2e-3), `a curtain wall 200 mm: all of it not GFA, outside the cap (${fc.cwEx})`);
+  ok(near(fc.saleable, U.figures(Object.assign({}, T, { walls: { [e.key]: { t: 0.2 } } })).saleable, 1e-6), "a curtain wall: still in the saleable area, to its outer face");
+  const thick = U.figures(Object.assign({}, T, { walls: { [e.key]: { f: "cw", t: 0.3 } } }));
+  ok(near(thick.cwEx, e.len * 0.2, 1e-3), "a 300 mm curtain wall zone: only 200 mm exempt");
   T.walls = { [e.key]: { f: "pc" } };
   const fp = U.figures(T);
   ok(near(fp.pcEx, e.len * 0.15, 1e-3) && fp.capped > f0.capped, "a precast wall 150 mm: its thickness exempt, under the cap");
@@ -95,7 +98,7 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   const e = f0.edges.find((q) => q.kind === "part" && !U.isOpen(T, q) && q.len > 1.5);
   T.walls = { [e.key]: { s: 0, e: e.len / 2 } };
   const f1 = U.figures(T);
-  ok(near(U.solidLen(T, e), e.len / 2, 1e-9) && near(f1.internal - f0.internal, e.len / 2 * T.part / 2, 2e-3) && near(f1.area, f0.area, 1e-9), "a partition shortened to half: half its length × t/2 more usable floor, the same area");
+  ok(near(U.solidLen(T, e), e.len / 2, 1e-9) && near(f1.internal - f0.internal, e.len / 2 * T.part, 2e-3) && near(f1.area, f0.area, 1e-9), "a partition shortened to half: half its length × t more usable floor (a partition is half in each room), the same area");
 }
 // a wall dragged on its own: the open kitchen's line aligned with the MBR's wall
 {
@@ -297,12 +300,19 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   const cwU = { wall: 0.2, party: 0.2, part: 0.1, facade: "s", partySides: [], facadeType: "rc", extras: [], rooms: [R("a", "LD", 0, 0, 4, 5)], walls: { "a:s": { f: "cw" } } };
   const f0 = U.figures(cwU);
   const withDoor = Object.assign({}, cwU, { doors: [{ room: "a", side: "s", at: 1, w: 1.5, type: "sliding2" }] });
-  const f1d = U.figures(withDoor), t = 0.15;
-  ok(near(f0.cwEx, 4 * t / 2, 1e-3) && near(f1d.cwEx, (4 - 1.5) * t / 2, 1e-3), `the exempt projection: 4 m of curtain wall ${f0.cwEx}, less the 1.5 m door ${f1d.cwEx}`);
-  ok(near(f1d.gfa - f0.gfa, 1.5 * t / 2, 1e-3), `GFA larger by the door's 1.5 × ${t / 2} (${(f1d.gfa - f0.gfa).toFixed(4)})`);
+  const f1d = U.figures(withDoor), t = 0.2;
+  ok(near(f0.cwEx, 4 * t, 1e-3) && near(f1d.cwEx, (4 - 1.5) * t, 1e-3), `the exempt projection: 4 m of curtain wall ${f0.cwEx}, less the 1.5 m door ${f1d.cwEx}`);
+  ok(near(f1d.gfa - f0.gfa, 1.5 * t, 1e-3), `GFA larger by the door's 1.5 × ${t} (${(f1d.gfa - f0.gfa).toFixed(4)})`);
   const ring = f1d.ringG.rings[0], ys = [...new Set(ring.map((q) => q[1].toFixed(4)))];
-  ok(f1d.ringG.rings.length === 1 && ys.length === 3 && ring.some((q) => near(q[1], 5 + t / 2, 1e-6)) && ring.some((q) => near(q[1], 5, 1e-6)), "the GFA line steps out at the door: " + ys.join(", "));
-  ok(near(f1d.gfaRing, f0.gfaRing + 1.5 * t / 2, 1e-3), "the line's own area agrees");
+  ok(f1d.ringG.rings.length === 1 && ys.length === 3 && ring.some((q) => near(q[1], 5 + t / 2, 1e-6)) && ring.some((q) => near(q[1], 5 - t / 2, 1e-6)), "the GFA line steps out at the door: " + ys.join(", "));
+  ok(near(f1d.gfaRing, f0.gfaRing + 1.5 * t, 1e-3), "the line's own area agrees");
+  // the GFA line set face by face: the south wall to its inner face, then nudged 50 mm out
+  const rc = Object.assign({}, cwU, { walls: {} }), fr = U.figures(rc);
+  const inner = U.figures(Object.assign({}, rc, { walls: { "a:s": { gfa: { to: "inner" } } } }));
+  ok(near(fr.gfa - inner.gfa, (4 + 0.2) * 0.2, 1e-6), `one face to its inner face: GFA less (4 m + the corners) × 200 mm (${(fr.gfa - inner.gfa).toFixed(4)})`);
+  const nudge = U.figures(Object.assign({}, rc, { walls: { "a:s": { gfa: { to: "inner", off: 0.05 } } } }));
+  ok(near(nudge.gfa - inner.gfa, (4 + 0.2) * 0.05 - 0, 0.02) && nudge.gfa > inner.gfa, "nudged 50 mm out: a little more");
+  ok(near(nudge.saleable, fr.saleable, 1e-9), "the saleable line is not moved by the GFA line");
   const winOnly = Object.assign({}, cwU, { windows: [{ room: "a", side: "s", at: 1, w: 1.5 }] });
   ok(near(U.figures(winOnly).cwEx, f0.cwEx, 1e-9), "a window on the curtain wall stays exempt");
 }
@@ -356,6 +366,35 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   ok(U.layoutChecks(T).length === 0, "the studio with a shower tray and a wall-hung WC: its bathroom still complete");
   T.fixtures.push({ kind: "rug", x: 0.5, y: 0.5, w: 1.6, h: 1.2, rot: 0 }, { kind: "hood", x: 0.3, y: 2.75, w: 0.9, h: 0.5, rot: 180 });
   ok(U.layoutChecks(T).length === 0, "a rug under the bed and a hood over the counter: not clashes");
+}
+// one room's wall moved, not the line: the living room above the bath steps, the bedroom beside stays
+{
+  const u = { wall: 0.15, party: 0.15, part: 0.1, facade: "n", partySides: [], extras: [], rooms: [R("a", "LD", 0, 0, 4, 3), R("b", "BATH", 0, 3, 2, 2), R("c", "BR", 2, 3, 2, 2)],
+    doors: [{ room: "a", side: "s", at: 2.6, w: 0.8 }, { room: "a", side: "s", at: 0.5, w: 0.7 }], windows: [{ room: "a", side: "n", at: 2.5, w: 1.2 }] };
+  const v = U.moveWall(u, "y", 3, -0.5, ["a", "b"]);
+  const a = v.rooms.find((r) => r.id === "a"), b = v.rooms.find((r) => r.id === "b"), c = v.rooms.find((r) => r.id === "c"), p = v.rooms.find((r) => r.space === "a" && r.id !== "a");
+  ok(b.y === 2.5 && b.h === 2.5 && c.y === 3 && c.h === 2, "the bath grows up 0.5 m, the bedroom beside it does not move");
+  ok(a && p && a.h + 0 === 2.5 && p.h === 3 && near(a.w + p.w, 4, 1e-9), "the living room steps: its piece over the bath 2.5 m deep, the rest 3 m, one space");
+  ok(near(U.figures(v).area, U.figures(u).area, 1e-9), "the total area kept");
+  const dOn = (at) => v.doors.find((d) => near(d.at, at, 1e-6));
+  ok(v.doors.every((d) => { const r = v.rooms.find((q) => q.id === d.room); return d.at >= -1e-9 && d.at + d.w <= r.w + 1e-9; }) && dOn(0.6) && dOn(0.5), "each door on the piece it stands on, at the same place on the plan");
+  ok(U.edges(v).filter((e) => e.kind === "part" && U.isOpen(v, e)).length === 1, "the wall between the living room's pieces is open");
+  const back = U.moveWall(v, "y", 2.5, 0.5, ["a", "b"]);
+  ok(back.rooms.length === 3 && back.rooms.find((r) => r.id === "a").w === 4 && back.doors.some((d) => d.room === "a" && near(d.at, 2.6, 1e-6)), "moved back: the living room one rectangle again, its door where it was");
+  const all = U.moveLine(u, "y", 3, -0.5, null, null, null);
+  ok(all.rooms.find((r) => r.id === "c").y === 2.5, "Alt (the whole line): the bedroom moves too");
+}
+// a balcony and UP exactly at their areas; over the limit warns
+{
+  for (const [A, s0] of [[2, 1.2], [2, 1.45], [1.5, 1.2], [1.5, 1.6], [2, 1.291], [1.5, 0.97]]) {
+    const [a, b] = U.exactPair(A, s0), ar = Math.round(a * b * 1000 + 1e-6) / 1000;
+    ok(ar === A && a * b >= A - 1e-9 && Math.abs(a - s0) <= 0.06, `${A} m² from ${s0}: ${a} × ${b} = ${(a * b).toFixed(5)}`);
+  }
+  const u = { wall: 0.15, party: 0.15, part: 0.1, facade: "n", partySides: [], rooms: [R("a", "LD", 0, 0, 5, 6)], extras: [{ kind: "bal", x: 0, y: -1.2, w: 1.7, h: 1.2 }, { kind: "up", x: 1.7, y: -1.2, w: 1.26, h: 1.2 }] };
+  const w = U.figures(u).warn;
+  ok(w.some((x) => /Balcony 2\.040 m² is over 2\.000 m²: the 0\.040 m² over counts in GFA/.test(x)) && w.some((x) => /Utility platform 1\.512 m² is over 1\.500/.test(x)), "over 2 m² / 1.5 m² warns: " + w.filter((x) => /over/.test(x)).join(" | "));
+  const big = Object.assign({}, u, { rooms: [R("a", "LD", 0, 0, 10, 10)] });
+  ok(!U.figures(big).warn.some((x) => /Balcony .* is over/.test(x)), "a large flat (2.5% of its UFA over 1 m²): a 2.04 m² balcony is within");
 }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

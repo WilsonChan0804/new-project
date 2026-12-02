@@ -3,6 +3,7 @@
  * each checked against its saleable-area outline (LWK-CAL-SFA). Their doors,
  * bathrooms and kitchens corrected so that each is usable; what was changed is
  * in `fixes`. The fittings and furniture written out (not generated). */
+import { exactExtras } from "./unitcore.js";
 const R = (id, kind, name, x, y, w, h, o) => Object.assign({ id, kind, name, x, y, w, h }, o || {});
 const F = (kind, x, y, w, h, rot = 0) => ({ kind, x, y, w, h, rot });
 const SRC = "Reference plans (DWG, 2026-11)";
@@ -246,4 +247,4 @@ const MM = {
       "the kitchen door 800 and hinged so that it clears the fridge (they overlapped)"],
   },
 };
-export const REFS = Object.assign(REF0, Object.fromEntries(Object.entries(MM).map(([k, t]) => [k, fromMM(t)])));
+export const REFS = Object.fromEntries(Object.entries(Object.assign(REF0, Object.fromEntries(Object.entries(MM).map(([k, t]) => [k, fromMM(t)])))).map(([k, t]) => [k, exactExtras(t)]));

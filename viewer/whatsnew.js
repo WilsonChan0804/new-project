@@ -6,6 +6,16 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-20", date: "2 Dec 2026",
+    items: [
+      "**Units - the GFA line:** a **curtain wall** (200 mm by default) is now out of the GFA in full, up to 200 mm, and still in the saleable area; the RC structure counts to its outer face. Select an outer wall to set **its own GFA line** (outer face, centre, inner face, or ± mm) or drag the ↕ handle on the dashed blue line.",
+      "**Balcony 2.000 m², UP 1.500 m² exactly** (no more 2.001 / 1.504): one side kept, the other found to the mm. A balcony over twice its exempt part, or a UP over 1.5 m², warns with what counts in GFA (a larger balcony only where 2.5% of the UFA is over 1 m², JPN 1).",
+      "**Walls:** click one to select it, **Shift / Ctrl + click** or Shift + drag a box for more, and set their type, thickness, façade and GFA line together. **Dragging a wall moves that wall only** - a longer room beside it steps, the others stay (Alt: the whole line, as before).",
+      "**Dimensions** inner face to inner face, the open kitchen with its own; the **Dimension tool (K)** adds your own (snapped to the walls; click its figure to type and move the wall), and right-click hides any dimension.",
+      "**Furniture** drawn in more detail, and **Re-arrange the furniture** places it clear of the doors' swings with a 600 mm way to every room and bed (the fittings and what you placed by hand stay). The brochure no longer prints black strips over the walls, openings and curtain walls.",
+    ],
+  },
+  {
     version: "2027-04-19", date: "2 Dec 2026",
     items: [
       "**Issues both ways with Archicad (BCF):** an issue raised on an Archicad model now remembers that model, its element and the spot in the model's own coordinates. **BCF ▾ > Export BCF - issues on \"<model>\"** gives Archicad's Issue Organizer a file that points at the same elements and opens at the same view, wherever the model was placed here.",
