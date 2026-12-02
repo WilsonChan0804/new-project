@@ -6,6 +6,15 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-19", date: "2 Dec 2026",
+    items: [
+      "**Issues both ways with Archicad (BCF):** an issue raised on an Archicad model now remembers that model, its element and the spot in the model's own coordinates. **BCF ▾ > Export BCF - issues on \"<model>\"** gives Archicad's Issue Organizer a file that points at the same elements and opens at the same view, wherever the model was placed here.",
+      "**Back again:** **Import BCF** a file from Archicad's Issue Organizer (or BIMx issues) and the issues it already knows are **updated** - their status, title and new comments (signed with who wrote them) - instead of being added twice; importing the same file again changes nothing. New topics about one consultant model are placed in that model's coordinates.",
+      "The Archicad launcher also fetches the model's **open issues** each time it publishes: *Documents\\LWK Viewer\\<model> issues.bcfzip*, ready for Issue Organizer > Import.",
+      "BCF from the viewer now carries each issue's whole comment thread, not only its description.",
+    ],
+  },
+  {
     version: "2027-04-18", date: "1 Dec 2026",
     items: [
       "**Publish from Archicad 26+** (Windows): make a Publisher Set called *LWK Viewer* (the 3D view as IFC, the layouts as PDF) and double-click **LWK Viewer Publish (Archicad)** with the project open. Archicad publishes the set and it is sent: the IFC to the 3D page (converted on the server, shown as *IFC · synced*), each layout to Sheets. Published again, the model is replaced where it was placed.",

@@ -59,6 +59,28 @@ try { Publish-LWKSheet -Project $Project -File (Get-ChildItem $Files -Filter *.p
 catch { Ok ($_.Exception.Data["Status"] -eq 401 -or $_.Exception.Data["Status"] -eq 403) ("a bad token refused, not retried: " + $_.Exception.Message) }
 $s["token"] = $good; Save-LWKSettings $s
 
+# --- the open issues on that model, as BCF for Archicad
+$rid = $r.model.id
+Ok ($rid) "the published model's id comes back"
+$env:LWK_ISSUES_DIR = Join-Path $work "issues"
+$none = Save-LWKModelIssues -Project $Project -RefId $rid -Name "Test tower"
+Ok ($none.count -eq 0 -and -not $none.path) "no issues yet: no file"
+foreach ($k in 1..2) {
+    $it = @{ id = ("bcf-" + $tag + $k); placement = "3d"; ref_id = $rid; ifc_guid = "7YvctVUKr0kugbFTf53O9L"; ifc_mm = @(3000, 100, 1500);
+             ref_view = @{ eye_mm = @(3000, -10000, 1600); target_mm = @(3000, 0, 1600) }; model_mm = @(0, 0, 0);
+             issue = @{ guid = [guid]::NewGuid().ToString(); title = ("Wall issue " + $k); status = $(if ($k -eq 2) { "Closed" } else { "Open" }); description = "Check the wall" } }
+    Invoke-LWK -Path "/api/items" -Project $Project -Json $it | Out-Null
+}
+$got = Save-LWKModelIssues -Project $Project -RefId $rid -Name "Test tower"
+Ok ($got.count -eq 1 -and (Test-Path -LiteralPath $got.path) -and $got.path -like "*Test tower issues.bcfzip") ("the open issue saved for Archicad: " + $got.path)
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$z = [IO.Compression.ZipFile]::OpenRead($got.path)
+$names = @($z.Entries | ForEach-Object { $_.FullName })
+$z.Dispose()
+Ok (($names -contains "bcf.version") -and @($names | Where-Object { $_ -like "*/viewpoint.bcfv" }).Count -eq 1) ("a BCF zip: " + ($names -join ", "))
+$all = Save-LWKModelIssues -Project $Project -RefId $rid -Name "Test tower" -Closed
+Ok ($all.count -eq 2) "with the closed one too: 2"
+
 # --- the lwk.ps1 autocad mode: plotted PDFs + the DWG (a DXF here)
 $plot = Join-Path $work "plot"; New-Item -ItemType Directory -Path $plot | Out-Null
 Copy-Item (Get-ChildItem $Files -Filter *.pdf | Select-Object -First 1).FullName (Join-Path $plot "S$tag-01 Site plan.pdf")

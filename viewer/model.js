@@ -39,7 +39,7 @@ import { openMenu } from "./ctxmenu.js";
 import { createItemKit } from "./itembulk.js";
 import { createViewCube } from "./viewcube.js";
 import { typeOf, typeColor, typeOptions, shortDate } from "./issuetypes.js";
-import { buildBcf, buildAxisTest, buildTopTest, download, readBcf } from "./bcf.js";
+import { buildBcf, buildAxisTest, buildTopTest, download, readBcf, commentGuid, stableGuid } from "./bcf.js";
 import * as Store from "./store.js";
 import { startGoto, issueLink } from "./goto.js";
 import { fetchLwkm, parseLwkm, createLwkModel, writeMobileLwkm, ENVELOPE_CATS, pocheUniforms, useNodeMaterials,
@@ -7007,8 +7007,60 @@ async function importBcf(buf, name, frame = "auto") {
     nP++;
   }
   const shared = frame === "shared" ? true : frame === "internal" ? false : (nP > 0 && dSh < dInt);
-  const toScene = (m) => (shared ? sharedToScene(mmOf(m)) : internalToScene(mmOf(m)));
+  /* A file about one consultant model (Archicad's Issue Organizer, BIMx):
+     most of its elements are in that model, and its cameras and marks are in
+     that model's own coordinates - placed through it. */
+  let onRef = null;
+  if (frame === "auto") {
+    const withG = topics.filter((t) => t.guids.length);
+    const votes = new Map();
+    for (const rec of S.loaded.values()) {
+      if (!rec.ref || rec.ref.kind !== "ifc") continue;
+      let n = 0;
+      for (const t of withG) {
+        // an issue sent from here comes back: the model it was on counts most
+        const mine = S.items.find((it) => it.issue && it.issue.guid === t.guid);
+        if (mine && mine.ref_id === rec.ref.id) { n += 3; continue; }
+        try { if ((await rec.parts[0].model.getLocalIdsByGuids(t.guids.slice(0, 3))).some((x) => x != null)) n++; } catch (e) { /* not this one */ }
+      }
+      if (n) votes.set(rec, n);
+    }
+    // a tie (the same IFC twice): the one published last
+    const when = (rec) => String(rec.ref.published_at || rec.ref.at || "");
+    const best = [...votes.entries()].sort((a, b) => b[1] - a[1] || when(b[0]).localeCompare(when(a[0])))[0];
+    if (best && best[1] * 2 > withG.length) onRef = best[0];
+  }
+  const RF = onRef ? refFrame(onRef) : null;
+  const toScene = (m) => (RF ? RF.toScene(mmOf(m)) : shared ? sharedToScene(mmOf(m)) : internalToScene(mmOf(m)));
   const have = new Set(S.items.filter((it) => it.issue && it.issue.guid).map((it) => it.issue.guid));
+  const byGuid = new Map(S.items.filter((it) => it.issue && it.issue.guid && !it.deleted).map((it) => [it.issue.guid, it]));
+  /* A topic already here (sent to Archicad, now back): its status, title and
+     new comments go onto the issue - nothing is added twice. */
+  let updated = 0, unchanged = 0;
+  const merge = async (it0, t) => {
+    const it = JSON.parse(JSON.stringify(it0));       // a refused save leaves this page's copy as it was
+    const iss = it.issue;
+    const tg = iss.guid;
+    let ch = false;
+    if (t.status && t.status !== iss.status) { iss.status = t.status; ch = true; }
+    if (t.title && t.title !== iss.title) { iss.title = t.title; ch = true; }
+    if (!Array.isArray(iss.comments)) iss.comments = [];
+    const known = new Set(iss.comments.map((c) => commentGuid(c, tg)));
+    known.add(stableGuid(tg + "|description"));
+    // the server signs a new comment with who saves it: the BCF author is kept in its text
+    const signed = (c) => (c.author && c.author !== Store.author() ? `${c.author} (in ${name}): ` : "") + c.text;
+    const same = (c) => iss.comments.some((x) => [c.text.trim(), signed(c).trim()].includes((x.text || "").trim()))
+      || (iss.description || "").trim() === c.text.trim();
+    for (const c of t.comments) {
+      if ((c.guid && known.has(c.guid)) || same(c)) continue;
+      iss.comments.push({ id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), author: c.author, text: signed(c),
+                          at: c.at || new Date().toISOString(), bcf_guid: c.guid || undefined, bcf_author: c.author || undefined, from_bcf: name });
+      ch = true;
+    }
+    if (!ch) { unchanged++; return; }
+    it.imported = Object.assign({}, it.imported || {}, { updated_from: name, updated_at: new Date().toISOString() });
+    if (await putItem(it)) updated++;
+  };
   // IFC GUIDs to elements, for a pin on the selected element
   const guidPoint = async (guids) => {
     for (const rec of S.loaded.values()) {
@@ -7028,6 +7080,7 @@ async function importBcf(buf, name, frame = "auto") {
   };
   let added = 0, skipped = 0, placedBy = { mark: 0, element: 0, camera: 0 };
   for (const t of topics) {
+    if (t.guid && byGuid.has(t.guid)) { await merge(byGuid.get(t.guid), t); continue; }
     if (t.guid && have.has(t.guid)) { skipped++; continue; }
     let p = null, modelName = null;
     if (t.mark) { p = toScene(t.mark); placedBy.mark++; }
@@ -7069,7 +7122,9 @@ async function importBcf(buf, name, frame = "auto") {
       model_name: modelName,
       created_at: t.created || new Date().toISOString(),
       viewpoint, snapshot, markup: [],
-      imported: { from: name, at: new Date().toISOString(), frame: shared ? "shared" : "internal" },
+      imported: { from: name, at: new Date().toISOString(), frame: RF ? "model" : shared ? "shared" : "internal" },
+      // about a consultant model: kept with it, and its own coordinates for the way back
+      ...(onRef ? { ref_id: onRef.ref.id, ifc_mm: RF.toIfc(p) } : {}),
       issue: {
         guid: t.guid || uid(), title: t.title,
         type: /clash/i.test(t.type) ? "clash" : (/design|request|rfi/i.test(t.type) ? "design" : "general"),
@@ -7088,8 +7143,10 @@ async function importBcf(buf, name, frame = "auto") {
   }
   refreshPins();
   renderIssueList();
-  status(`${name}: ${added} issue(s) imported`
-    + (skipped ? `, ${skipped} skipped (already here or no position)` : "")
+  status(`${name}: ${added} new issue(s)`
+    + (updated ? `, ${updated} updated (status or comments)` : "") + (unchanged ? `, ${unchanged} unchanged` : "")
+    + (skipped ? `, ${skipped} skipped (no position)` : "")
+    + (onRef ? ` - on "${onRef.ref.name}", in its own coordinates.` : "")
     + ` - placed by marked point ${placedBy.mark}, by element ${placedBy.element}, by camera ${placedBy.camera}; `
     + `read as ${shared ? "shared" : "Revit internal"} coordinates`
     + (frame === "auto" ? " (worked out - if every issue is off by the same distance, delete them and import again choosing the other)." : "."));
@@ -7883,6 +7940,8 @@ async function buildIssue3D(p, f) {
     model_name: (p.hit && p.hit.name) || null,
     // the Revit element it is about: its ids for Revit (Select by ID, the add-in, BCF)
     element: (p.hit && elementInfo(p.hit.part, p.hit.localId, p.hit.guid)) || null,
+    // on a consultant model (an Archicad IFC ...): which, and where in its own coordinates (BCF)
+    ...refFields(p),
     created_at: new Date().toISOString(),
     viewpoint: p.shot ? p.shot.camera : null,
     /* the section box, plane, hidden elements, projection and floor in force
@@ -8689,7 +8748,7 @@ async function boot() {
     if (el) el.addEventListener("input", renderIssueList);
   }
 
-  $("#export-bcf").addEventListener("click", async () => {
+  const exportAll = async () => {
     try {
       status("Building BCF ...");
       const name = (S.manifest.source && S.manifest.source.title) || "issues";
@@ -8707,7 +8766,8 @@ async function boot() {
       status("BCF export failed: " + e.message);
       showError("bcf", e);
     }
-  });
+  };
+  $("#export-bcf").addEventListener("click", exportAll);
   $("#i3-save").addEventListener("click", saveIssue3D);
   const shBox = document.getElementById("i3-sheet");
   if (shBox) {
@@ -8725,6 +8785,13 @@ async function boot() {
     const r = bm.getBoundingClientRect();
     openMenu(r.left, r.bottom + 4, [
       { label: "Export BCF - download the issues", action: () => $("#export-bcf").click() },
+      /* one consultant model's issues: those on it, in its own coordinates,
+         its elements by IFC GUID - what Archicad's Issue Organizer (and other
+         IFC tools) import and point at */
+      ...[...S.loaded.values()].filter((x) => x.ref && refKinds(x.ref)).flatMap((rec) => [
+        { label: `Export BCF - issues on "${rec.ref.name}" (for Archicad / IFC tools)`, action: () => exportForRef(rec, false) },
+        { label: `Export BCF - issues on "${rec.ref.name}", closed ones too`, action: () => exportForRef(rec, true) },
+      ]),
       { label: "Import BCF - bring issues in ...", action: () => {
         // the coordinates picker opens under the BCF button
         const ib = $("#import-bcf");
@@ -8754,7 +8821,7 @@ async function boot() {
       box.style.left = Math.min(innerWidth - 300, r.left) + "px";
       box.style.top = (r.bottom + 4) + "px";
       box.innerHTML = `<div class="lp-head">Import BCF - the file's coordinates</div>`
-        + `<label><input type="radio" name="bcf-frame" value="auto" checked> Work it out (recommended)</label>`
+        + `<label><input type="radio" name="bcf-frame" value="auto" checked> Work it out (recommended) - also a file about one consultant model, from Archicad or BIMx</label>`
         + `<label><input type="radio" name="bcf-frame" value="internal"> Revit internal (from Revit add-ins, this viewer)</label>`
         + `<label><input type="radio" name="bcf-frame" value="shared"> Shared / survey (from IFC tools)</label>`
         + `<div class="lp-foot"><button class="ghost" data-a="cancel">Cancel</button><button data-a="go">Choose file ...</button></div>`;
@@ -9124,6 +9191,84 @@ function hostBox() {
     for (const p of rec.parts) { const b = worldBox(p); if (!b.isEmpty()) box.union(b); }
   }
   return box;
+}
+
+/* A consultant model's own coordinates - its IFC's, Z-up millimetres - and
+   the scene, both ways: what BCF to and from Archicad (or any IFC tool) is
+   in. world = T . o, o in the file's Y-up metres; T is the model's matrix
+   times its coordination matrix (a review model: its matrix alone). */
+function refFrame(rec) {
+  const p = rec && rec.parts && rec.parts[0];
+  if (!p || !p.object) return null;
+  p.object.updateMatrixWorld(true);
+  const T = p.object.matrixWorld.clone().multiply(p.coord || new THREE.Matrix4());
+  const Ti = T.clone().invert();
+  const r3 = (v) => Math.round(v * 10) / 10;
+  return {
+    toIfc: (v) => { const o = v.clone().applyMatrix4(Ti); return [r3(o.x * 1000), r3(-o.z * 1000), r3(o.y * 1000)]; },
+    toScene: (mm) => new THREE.Vector3(mm[0] / 1000, mm[2] / 1000, -mm[1] / 1000).applyMatrix4(T),
+  };
+}
+const refRec = (id) => S.loaded.get("ref:" + id) || null;
+const refKinds = (r) => r && (r.kind === "ifc" || r.kind === "mesh");
+
+/* The issues on one consultant model, in its own coordinates (BCF). An
+   older issue without ref_id counts when its element is in that model. */
+async function refIssues(rec, closedToo) {
+  const out = [];
+  const model = rec.parts[0].model;
+  for (const it of S.items) {
+    if (!it || it.deleted || !it.issue || it.placement !== "3d") continue;
+    if (!closedToo && it.issue.status === "Closed") continue;
+    let on = it.ref_id === rec.ref.id;
+    const g = it.ifc_guid || (it.element && it.element.ifc_guid);
+    if (!on && !it.ref_id && g) {
+      try { on = (await model.getLocalIdsByGuids([g]))[0] != null; } catch (e) { on = false; }
+    }
+    if (on) out.push(it);
+  }
+  return out;
+}
+
+async function exportForRef(rec, closedToo) {
+  try {
+    const F = refFrame(rec);
+    const items = await refIssues(rec, closedToo);
+    if (!items.length) { status(`No ${closedToo ? "" : "open "}issues on "${rec.ref.name}".`); return; }
+    const m = (a) => (a ? { x: a[0] / 1000, y: a[1] / 1000, z: a[2] / 1000 } : null);
+    const sv = (a) => new THREE.Vector3(fromMM(a[0]), fromMM(a[1]), fromMM(a[2]));
+    const coords = (it) => {
+      // kept when it was raised; else worked out now from where it is in the scene
+      const pt = it.ifc_mm || (it.model_mm && F.toIfc(sv(it.model_mm)));
+      const v = it.ref_view || (it.viewpoint && it.viewpoint.position_mm && it.viewpoint.target_mm
+        ? { eye_mm: F.toIfc(sv(it.viewpoint.position_mm)), target_mm: F.toIfc(sv(it.viewpoint.target_mm)) } : null);
+      return { point: m(pt), eye: v ? m(v.eye_mm) : null, target: v ? m(v.target_mm) : null };
+    };
+    const r = await buildBcf(items, rec.ref.name, { coords });
+    download(r.blob, `${rec.ref.name.replace(/[^\w.-]+/g, "_")} issues.bcfzip`, "BCF");
+    status(`Exported ${r.count} issue(s) on "${rec.ref.name}", in its own coordinates (${r.withCamera} with a camera) - `
+      + "in Archicad: Issue Organizer > Import, choose the file.");
+  } catch (e) {
+    status("BCF export failed: " + e.message);
+    showError("bcf", e);
+  }
+}
+
+/* The fields an issue raised on a consultant model's element keeps: its id,
+   the point and the camera in that model's own coordinates. */
+function refFields(p) {
+  const part = p.hit && p.hit.part;
+  const rec = part && part.isRef ? recOfPart(part) : null;
+  if (!rec || !refKinds(rec.ref)) return {};
+  const F = refFrame(rec);
+  if (!F) return {};
+  const out = { ref_id: rec.ref.id, ifc_mm: F.toIfc(p.point) };
+  const cam = p.shot && p.shot.camera;
+  if (cam && cam.position_mm && cam.target_mm) {
+    const v = (a) => new THREE.Vector3(fromMM(a[0]), fromMM(a[1]), fromMM(a[2]));
+    out.ref_view = { eye_mm: F.toIfc(v(cam.position_mm)), target_mm: F.toIfc(v(cam.target_mm)), fov: cam.fov || 60 };
+  }
+  return out;
 }
 
 /* original (Y-up metres) -> scene, for a placement */

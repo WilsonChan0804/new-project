@@ -1025,9 +1025,9 @@ DOC = [
     ]),
     H3('BCF: issues with Revit, Navisworks and others'),
     UL([
-        "**Export BCF** (3D page) and **BCF** (Sheets page) download a BCF 2.1 file with each issue's title, status, priority, dates, author, assignee, description, camera, selected element and snapshot. Plain comments without an issue are left out, as are the issue type, the comment thread and added photos.",
+        "**Export BCF** (3D page) and **BCF** (Sheets page) download a BCF 2.1 file with each issue's title, status, priority, dates, author, assignee, description, comments, camera, selected element and snapshot. Plain comments without an issue are left out, as are the issue type and added photos. With consultant models loaded, **BCF ▾** also offers **Export BCF - issues on *<model>***: only that model's issues, in **its own coordinates** and with its elements' IFC GUIDs - the file for **Archicad's Issue Organizer** (Import) or another IFC tool, which then opens each issue at the same element and view.",
         "The selected element is written with its IFC GUID **and its Revit ElementId** (AuthoringToolId), so Revit BCF tools such as Autodesk BCF Manager, BCFier and Revizto select it in Revit.",
-        '**Import BCF** (3D page only) reads BCF 2.0, 2.1 and 3.0 from Revit, Navisworks, Solibri or ACC. It first asks which coordinates the file uses: choose **Work it out (recommended)** unless you know. Issues already imported (same ID) are skipped.',
+        '**Import BCF** (3D page only) reads BCF 2.0, 2.1 and 3.0 from Revit, Navisworks, Solibri or ACC. It first asks which coordinates the file uses: choose **Work it out (recommended)** unless you know - a file about one consultant model (from Archicad\'s Issue Organizer or BIMx) is then read in that model\'s own coordinates. An issue that is already here (the same ID - for example one sent to Archicad and now back) is **updated**: its status, title and new comments, each signed with who wrote it; nothing is added twice, and importing the same file again changes nothing.',
     ]),
     H2('Issues and tasks together'),
     P('An issue says what is wrong; a task says who fixes it by when. The two are linked and each offers to close the other.'),

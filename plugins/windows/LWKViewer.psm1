@@ -205,7 +205,7 @@ function Publish-LWKFolder {
             $nm = $Name
             if (-not $nm) { $nm = [IO.Path]::GetFileNameWithoutExtension($m.Name) }
             $d = Publish-LWKModel -Project $Project -File $m.FullName -Source $Source -Name $nm
-            $out.model = [ordered]@{ file = $m.Name; updated = [bool]$d.updated; status = [string]$d.ref.status; version = $d.ref.version }
+            $out.model = [ordered]@{ file = $m.Name; updated = [bool]$d.updated; status = [string]$d.ref.status; version = $d.ref.version; id = [string]$d.ref.id }
         } catch { $out.errors += ($m.Name + ": " + $_.Exception.Message) }
     }
     foreach ($p in $pdfs) {
@@ -220,6 +220,37 @@ function Publish-LWKFolder {
     if (-not $Result) { $Result = Join-Path $Folder "result.json" }
     [IO.File]::WriteAllText($Result, ($out | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
     return $out
+}
+
+<# A consultant model's issues in the viewer, as BCF in that model's own
+   coordinates (GET /api/refs/<id>/issues.bcfzip): for Archicad's Issue
+   Organizer > Import. Saved only when there are any. -> @{ count; path } #>
+function Save-LWKModelIssues {
+    param([string]$Project, [string]$RefId, [string]$Name, [string]$Folder = "", [switch]$Closed)
+    if (-not $Folder) { $Folder = $env:LWK_ISSUES_DIR }
+    if (-not $Folder) {
+        $docs = [Environment]::GetFolderPath("MyDocuments")
+        if (-not $docs) { $docs = $HOME }
+        $Folder = Join-Path $docs "LWK Viewer"
+    }
+    if (-not (Test-Path -LiteralPath $Folder)) { New-Item -ItemType Directory -Path $Folder -Force | Out-Null }
+    $safe = ($Name -replace '[\/:*?"<>|]+', '_')
+    $path = Join-Path $Folder ($safe + " issues.bcfzip")
+    $tmp = $path + ".part"
+    $h = @{ "X-Viewer-Token" = (Get-LWKSetting "token"); "X-Project" = $Project; "User-Agent" = "LWK-Viewer-Sync-Windows/$script:Version" }
+    $url = (Get-LWKServer (Get-LWKSetting "server")) + "/api/refs/" + [uri]::EscapeDataString($RefId) + "/issues.bcfzip?closed=" + $(if ($Closed) { "1" } else { "0" })
+    try {
+        $r = Invoke-WebRequest -Uri $url -Headers $h -UseBasicParsing -OutFile $tmp -PassThru -TimeoutSec 600
+    } catch {
+        $e = Get-LWKError $_
+        throw ("The issues were not fetched: " + $e.Message)
+    }
+    $n = 0
+    $v = $r.Headers["X-Issues"]
+    if ($v -is [array]) { $v = $v[0] }
+    if ($v) { $n = [int]$v }
+    if ($n -gt 0) { Move-Item -LiteralPath $tmp -Destination $path -Force } else { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; $path = "" }
+    return @{ count = $n; path = $path }
 }
 
 <# ---------------------------------------------------------------- Archicad
@@ -289,4 +320,4 @@ function Publish-LWKArchicad {
 
 Export-ModuleMember -Function Get-LWKSettingsPath, Get-LWKSettings, Save-LWKSettings, Get-LWKSetting, Set-LWKSetting, Split-LWKSheetName,
     Get-LWKServer, Invoke-LWK, Connect-LWKViewer, Publish-LWKModel, Publish-LWKSheet, Publish-LWKCad, Publish-LWKFolder,
-    Find-LWKArchicad, Invoke-LWKArchicad, Wait-LWKQuiet, Publish-LWKArchicad
+    Find-LWKArchicad, Invoke-LWKArchicad, Wait-LWKQuiet, Publish-LWKArchicad, Save-LWKModelIssues

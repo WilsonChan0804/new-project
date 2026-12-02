@@ -44,6 +44,26 @@ this PC only), then sends what it made.
 set yourself in Archicad to any folder, then **drag that folder onto**
 *LWK Viewer Publish (Archicad)* - it sends what is in it.
 
+## Issues both ways (BCF)
+
+Archicad keeps its own issues in the **Issue Organizer**; the viewer keeps the
+team's. They meet through BCF, the standard issue file, matched by each
+element's IFC GUID:
+
+- **Out to Archicad:** each time you publish, the launcher also saves the
+  model's **open issues** from the viewer as
+  `Documents\LWK Viewer\<name> issues.bcfzip` (when there are any) and shows the
+  file. In Archicad: **Issue Organizer > Import**, choose it - each issue opens
+  at its element and view. (Or on the viewer's 3D page: **⋯ > BCF ▾ > Export
+  BCF - issues on "<model>"**.)
+- **Back to the viewer:** in Archicad, **Issue Organizer > Export** (BCF 2.1) -
+  or the issues raised in BIMx - then on the viewer's 3D page **⋯ > BCF ▾ >
+  Import BCF**. Issues that came from the viewer are **updated** (status, title,
+  new comments) rather than added again; new ones are placed on the model.
+- Keep the IFC translator's **IFC GlobalId** setting as it is (Archicad's
+  default keeps each element's GUID from one export to the next): that is what
+  lets both sides find the same element.
+
 ## Notes
 
 - Windows only. Archicad on a Mac: publish the set, then upload the IFC on the

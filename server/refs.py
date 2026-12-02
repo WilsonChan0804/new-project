@@ -462,6 +462,23 @@ def register(app, core):
             write_refs(root, refs)
         return {"ref": r}
 
+    @app.get("/api/refs/{rid}/issues.bcfzip")
+    def refs_issues_bcf(request: Request, rid: str, closed: int = 0, x_viewer_token: str = Header(default="")):
+        """One consultant model's issues as BCF 2.1, in that model's own
+        coordinates and with its elements' IFC GUIDs: what Archicad's Issue
+        Organizer imports (the Archicad launcher fetches it when it publishes)."""
+        import bcfwrite
+        from fastapi.responses import Response
+        w, role, pid, root = project(request, x_viewer_token)
+        r = next((x for x in read_refs(root) if x.get("id") == rid), None)
+        if not r:
+            raise HTTPException(status_code=404, detail="No such consultant model")
+        items = bcfwrite.issues_of(core.store_for(pid).all_items()[1], rid, closed=bool(closed))
+        data, n = bcfwrite.build(items, core.CFG.get("snapshots"))
+        name = re.sub(r"[^A-Za-z0-9._ -]+", "_", r.get("name") or "model")[:60] or "model"
+        return Response(content=data, media_type="application/octet-stream",
+                        headers={"Content-Disposition": 'attachment; filename="%s issues.bcfzip"' % name, "X-Issues": str(n)})
+
     @app.delete("/api/refs/{rid}")
     async def refs_delete(request: Request, rid: str, x_viewer_token: str = Header(default="")):
         w, role, pid, root = project(request, x_viewer_token, "member")

@@ -4,7 +4,8 @@
     lwk.ps1 login     [-Server <address>] [-Project <id>]
     lwk.ps1 folder    -Folder <dir> -Project <id> -Source "<App>: <name>" [-Name <name>] [-Result <json>]
     lwk.ps1 autocad   -Folder <dir of plotted PDFs> -Dwg <file.dwg> [-XrefList <txt>] -Project <id> -Source "AutoCAD: <file>" [-Result <json>]
-    lwk.ps1 archicad  [-Project <id>] [-SetName "LWK Viewer"] [-Name <name in the viewer>] [-Folder <a folder published by hand>]
+    lwk.ps1 archicad  [-Project <id>] [-SetName "LWK Viewer"] [-Name <name in the viewer>] [-Folder <a folder published by hand>] [-NoIssues]
+                      (then the open issues on that model in the viewer, as BCF in Documents\LWK Viewer, for Archicad's Issue Organizer)
 
   Exit code 0: done; 1: not done (the reason is printed, and written to -Result).
 #>
@@ -13,7 +14,7 @@ param(
     [Parameter(Position = 0)][string]$Command = "",
     [string]$Server = "", [string]$Project = "", [string]$Folder = "", [string]$Source = "", [string]$Name = "",
     [string]$Result = "", [string]$Dwg = "", [string]$XrefList = "", [string]$SetName = "",
-    [System.Management.Automation.PSCredential]$Credential = $null, [int[]]$Ports = (19723..19744), [switch]$Pause
+    [System.Management.Automation.PSCredential]$Credential = $null, [int[]]$Ports = (19723..19744), [switch]$Pause, [switch]$NoIssues
 )
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "LWKViewer.psm1") -Force
@@ -96,6 +97,19 @@ try {
                 $r = Publish-LWKArchicad -Project $Project -SetName $SetName -Name $Name -Ports $Ports
             }
             Write-Host (Summary $r)
+            # the open issues on this model, for Archicad's Issue Organizer
+            if (-not $NoIssues -and $r.model -and $r.model.id) {
+                try {
+                    $iss = Save-LWKModelIssues -Project $Project -RefId $r.model.id -Name $Name
+                    $r.issues = $iss
+                    if ($iss.count) {
+                        Write-Host ("" + $iss.count + " open issue(s) on it in the viewer: in Archicad, Issue Organizer > Import, choose") -ForegroundColor Yellow
+                        Write-Host ("  " + $iss.path) -ForegroundColor Yellow
+                        if ($env:OS -eq "Windows_NT") { try { Start-Process explorer.exe -ArgumentList ('/select,"' + $iss.path + '"') } catch { } }
+                    } else { Write-Host "No open issues on it in the viewer." }
+                    if ($Result) { [IO.File]::WriteAllText($Result, ($r | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false)) }
+                } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow }
+            }
             Write-Host ("Open: " + $r.link)
             Done $(if (@($r.errors).Count) { 1 } else { 0 })
         }

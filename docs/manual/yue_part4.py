@@ -71,9 +71,9 @@ PART = [
     ]),
     H3('BCF：同 Revit、Navisworks 等等交換 issue'),
     UL([
-        '**Export BCF**（3D 版）同 **BCF**（Sheets 版）會下載一個 BCF 2.1 檔，入面有每個 issue 嘅標題、狀態、優先次序、日期、作者、負責人、描述、鏡頭、揀咗嘅元件同截圖。冇 issue 嘅普通 comment 唔會包括，issue 類型、comment 對話同加咗嘅相都唔會包括。',
+        '**Export BCF**（3D 版）同 **BCF**（Sheets 版）會下載一個 BCF 2.1 檔，入面有每個 issue 嘅標題、狀態、優先次序、日期、作者、負責人、描述、鏡頭、揀咗嘅元件同截圖。而家亦包括 comment 對話；冇 issue 嘅普通 comment、issue 類型同加咗嘅相就唔會包括。載入咗顧問 model 嘅話，**BCF ▾** 仲有 **Export BCF - issues on "<model>"**：只係嗰個 model 嘅 issue，用**佢自己嘅座標**同元件嘅 IFC GUID－呢個就係俾 **Archicad 嘅 Issue Organizer**（Import）或者其他 IFC 軟件用嘅檔，會喺同一件元件、同一個角度打開每個 issue。',
         '揀咗嘅元件會連佢嘅 IFC GUID **同 Revit ElementId**（AuthoringToolId）一齊寫入，所以 Autodesk BCF Manager、BCFier 同 Revizto 呢啲 Revit BCF 工具會喺 Revit 揀中佢。',
-        '**Import BCF**（只限 3D 版）讀 Revit、Navisworks、Solibri 或者 ACC 嘅 BCF 2.0、2.1 同 3.0。佢會先問個檔用邊套座標：除非你知，否則揀 **Work it out (recommended)**。已經 import 過（同一個 ID）嘅 issue 會跳過。',
+        '**Import BCF**（只限 3D 版）讀 Revit、Navisworks、Solibri 或者 ACC 嘅 BCF 2.0、2.1 同 3.0。佢會先問個檔用邊套座標：除非你知，否則揀 **Work it out (recommended)**－如果個檔係講某一個顧問 model 嘅（由 Archicad 嘅 Issue Organizer 或者 BIMx 出），就會用嗰個 model 自己嘅座標去讀。已經喺度嘅 issue（同一個 ID，例如送咗去 Archicad 再送返嚟）會**更新**：狀態、標題同新嘅 comment（會寫明邊個寫）；唔會加多一次，同一個檔再 import 都唔會有改變。',
     ]),
     H2('Issue 同 task 連埋一齊'),
     P('Issue 講咩出咗問題；task 講邊個幾時之前改好。兩樣連埋一齊，每一邊都會問你要唔要順手閂埋另一邊。'),

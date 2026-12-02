@@ -34,6 +34,25 @@ export function uuid() {
   });
 }
 
+/* The same text always gives the same GUID-shaped id: a comment keeps its
+   BCF Guid from one export to the next, so a file sent back from Archicad
+   (or any BCF tool) can be matched to what is here, and nothing doubles. */
+export function stableGuid(text) {
+  const h = [0x811c9dc5, 0x01000193, 0x6b43a9b5, 0x9e3779b9];
+  const s = String(text);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    for (let k = 0; k < 4; k++) h[k] = Math.imul(h[k] ^ (c + k * 31), 16777619) >>> 0;
+  }
+  const hex = h.map((x) => x.toString(16).padStart(8, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${"89ab"[parseInt(hex[16], 16) & 3]}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/* A viewer comment's BCF Guid: the one it came with, else made from its id. */
+export function commentGuid(c, topicGuid) {
+  return c.bcf_guid || stableGuid(topicGuid + "|" + (c.id || ((c.author || "") + "|" + (c.at || "") + "|" + (c.text || ""))));
+}
+
 /* Scene millimetres (Y-up) to BCF metres (Z-up). */
 export function toBcf(mm) {
   if (!mm) return null;
@@ -105,7 +124,7 @@ function paperPoint(item) {
   return p || item.paper_mm || null;
 }
 
-function markupXml(item, viewpointGuid, hasSnapshot) {
+function markupXml(item, viewpointGuid, hasSnapshot, co) {
   const iss = item.issue || {};
   const topicGuid = iss.guid || item.id || uuid();
   const created = isoDate(iss.created_at || item.created_at);
@@ -130,7 +149,9 @@ function markupXml(item, viewpointGuid, hasSnapshot) {
         + "model-mapped viewport, so no camera could be derived.");
     }
   }
-  if (pl.model_mm) {
+  if (co && co.point) {
+    where.push(`Model position: ${[co.point.x, co.point.y, co.point.z].map((n) => (n * 1000).toFixed(0)).join(", ")} mm (this model's own coordinates)`);
+  } else if (pl.model_mm) {
     where.push(`Model position: ${pl.model_mm.map((n) => n.toFixed(0)).join(", ")} mm`);
   }
 
@@ -158,12 +179,19 @@ function markupXml(item, viewpointGuid, hasSnapshot) {
   }
   xml += "  </Topic>\n";
 
-  if (iss.description) {
-    xml += `  <Comment Guid="${uuid()}">\n`;
-    xml += `    <Date>${created}</Date>\n`;
-    xml += `    <Author>${xmlEscape(author)}</Author>\n`;
-    xml += `    <Comment>${xmlEscape(iss.description)}</Comment>\n`;
-    if (viewpointGuid) xml += `    <Viewpoint Guid="${viewpointGuid}"/>\n`;
+  // the description as the first comment, then the issue's own comments
+  const comments = [];
+  if (iss.description) comments.push({ guid: stableGuid(topicGuid + "|description"), at: created, author, text: iss.description, vp: true });
+  for (const c of Array.isArray(iss.comments) ? iss.comments : []) {
+    if (!c || c.deleted || !String(c.text || "").trim()) continue;
+    comments.push({ guid: commentGuid(c, topicGuid), at: isoDate(c.at || created), author: c.author || author, text: c.text });
+  }
+  for (const c of comments) {
+    xml += `  <Comment Guid="${c.guid}">\n`;
+    xml += `    <Date>${c.at}</Date>\n`;
+    xml += `    <Author>${xmlEscape(c.author)}</Author>\n`;
+    xml += `    <Comment>${xmlEscape(c.text)}</Comment>\n`;
+    if (c.vp && viewpointGuid) xml += `    <Viewpoint Guid="${viewpointGuid}"/>\n`;
     xml += "  </Comment>\n";
   }
 
@@ -219,7 +247,7 @@ function markPoint(item, vp) {
   return toBcf(pl.model_mm);
 }
 
-function viewpointXml(item, guid) {
+function viewpointXml(item, guid, co) {
   const vp = item.viewpoint || derivedViewpoint(item);
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += `<VisualizationInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" `
@@ -237,15 +265,16 @@ function viewpointXml(item, guid) {
     xml += "  </Components>\n";
   }
 
-  const internal = vp && vp.position_internal_mm && vp.target_internal_mm;
-  const eyeSrc = internal ? vp.position_internal_mm
+  // in another model's own coordinates (opts.coords): its camera, no planes
+  const internal = !co && vp && vp.position_internal_mm && vp.target_internal_mm;
+  const eyeSrc = co ? null : internal ? vp.position_internal_mm
     : (vp && (vp.position_model_mm || vp.position_mm));
-  const tgtSrc = internal ? vp.target_internal_mm
+  const tgtSrc = co ? null : internal ? vp.target_internal_mm
     : (vp && (vp.target_model_mm || vp.target_mm));
-  if (eyeSrc && tgtSrc) {
+  if ((co && co.eye && co.target) || (eyeSrc && tgtSrc)) {
     const conv = internal ? internalToBcf : toBcf;
-    const eye = conv(eyeSrc);
-    const tgt = conv(tgtSrc);
+    const eye = co ? co.eye : conv(eyeSrc);
+    const tgt = co ? co.target : conv(tgtSrc);
     const dir = {
       x: tgt.x - eye.x, y: tgt.y - eye.y, z: tgt.z - eye.z,
     };
@@ -270,7 +299,7 @@ function viewpointXml(item, guid) {
     xml += vec("CameraViewPoint", eye) + "\n";
     xml += vec("CameraDirection", dir) + "\n";
     xml += vec("CameraUpVector", up) + "\n";
-    xml += `    <FieldOfView>${vp.fov || 60}</FieldOfView>\n`;
+    xml += `    <FieldOfView>${(vp && vp.fov) || 60}</FieldOfView>\n`;
     xml += "  </PerspectiveCamera>\n";
   }
 
@@ -278,7 +307,7 @@ function viewpointXml(item, guid) {
      Revit's BCF add-ins, Navisworks and Solibri draw a viewpoint's Lines in
      the model, so the spot is marked even when the camera is far off or
      the topic has no element attached. */
-  const mark = markPoint(item, vp);
+  const mark = co ? co.point : markPoint(item, vp);
   if (mark) {
     const h = 0.5;
     const seg = (a, b) => "    <Line>\n"
@@ -367,7 +396,10 @@ const VERSION_XML = '<?xml version="1.0" encoding="UTF-8"?>\n'
 
 /* Build a .bcfzip from viewer items. Only items carrying an issue are
    exported: plain markup is a comment on a drawing, not a tracked topic. */
-export async function buildBcf(items, project) {
+/* opts.coords(item) -> {point, eye, target} in BCF metres (Z-up), or null:
+   the topics in another frame than Revit's - a consultant model's own IFC
+   coordinates, for Archicad and other IFC tools. */
+export async function buildBcf(items, project, opts = {}) {
   const topics = items.filter((it) => it && it.issue && it.issue.title);
   if (!topics.length) throw new Error("No issues to export.");
 
@@ -382,9 +414,10 @@ export async function buildBcf(items, project) {
 
   for (const item of topics) {
     const vpGuid = uuid();
-    const derived = item.viewpoint ? null : derivedViewpoint(item);
+    const co = opts.coords ? opts.coords(item) : null;
+    const derived = item.viewpoint || co ? null : derivedViewpoint(item);
     const cam = item.viewpoint || derived;
-    const hasCamera = !!(cam
+    const hasCamera = co ? !!(co.eye && co.target) : !!(cam
       && (cam.position_internal_mm || cam.position_model_mm || cam.position_mm)
       && (cam.target_internal_mm || cam.target_model_mm || cam.target_mm));
 
@@ -392,21 +425,21 @@ export async function buildBcf(items, project) {
     if (snap) withSnapshot++;
     if (hasCamera) withCamera++;
     if (derived && hasCamera) derivedCount++;
-    if (hasCamera) {
+    if (hasCamera && !co) {
       if (cam.position_internal_mm) onInternal++;
       else onFallback++;
     }
 
     // A viewpoint folder is only written when there is something in it.
-    const wantViewpoint = hasCamera || !!placement(item).ifc_guid || !!markPoint(item, cam);
+    const wantViewpoint = hasCamera || !!placement(item).ifc_guid || !!(co ? co.point : markPoint(item, cam));
     const { xml, topicGuid } = markupXml(
-      item, wantViewpoint ? vpGuid : null, !!snap);
+      item, wantViewpoint ? vpGuid : null, !!snap, co);
 
     files.push({ name: `${topicGuid}/markup.bcf`, data: xml });
     if (wantViewpoint) {
       files.push({
         name: `${topicGuid}/viewpoint.bcfv`,
-        data: viewpointXml(item, vpGuid),
+        data: viewpointXml(item, vpGuid, co),
       });
     }
     if (snap) files.push({ name: `${topicGuid}/snapshot.png`, data: snap });
@@ -711,7 +744,7 @@ export async function readBcf(buf) {
     const status = (t.getAttribute("TopicStatus") || txt(t, "TopicStatus") || "Open").toLowerCase();
     const comments = [...mk.getElementsByTagName("Comment")]
       .filter((c) => c.parentNode && (c.parentNode.nodeName === "Markup" || c.parentNode.nodeName === "Comments"))
-      .map((c) => ({ author: txt(c, "Author") || "?", at: txt(c, "Date") || null,
+      .map((c) => ({ guid: c.getAttribute("Guid") || null, author: txt(c, "Author") || "?", at: txt(c, "Date") || null,
                      text: (c.getElementsByTagName("Comment")[0] || {}).textContent || "" }))
       .filter((c) => c.text.trim());
     // the first viewpoint (BCF 2: <Viewpoints>; 3: <Viewpoints><ViewPoint>)
