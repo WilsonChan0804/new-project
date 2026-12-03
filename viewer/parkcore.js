@@ -16,6 +16,8 @@
  *     under lease; all only where the spaces are EV charging-enabling.
  *     Loading / unloading: ground 100%, above ground 50%.
  */
+import { inset as insetPoly } from "./massingcore.js";
+import * as AP from "./arcpath.js";
 const n = (x, d = 0) => (x === "" || x == null || isNaN(Number(x)) ? d : Number(x));
 
 export const STALLS = {
@@ -157,6 +159,8 @@ function polysNear(A, B, e) {
   if (A.some((p) => inPoly(B, p[0], p[1])) || B.some((p) => inPoly(A, p[0], p[1]))) return true;
   const sd = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-12, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
   for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) { if (sd(A[i], B[j], B[(j + 1) % B.length]) <= e || sd(B[j], A[i], A[(i + 1) % A.length]) <= e) return true; }
+  // crossing with no corner inside (two aisles across each other)
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (segX(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true;
   return false;
 }
 /* lv = {bays, aisles, entries: [poly]} -> {reached: Set of bay indices, lost: [indices]} */
@@ -212,3 +216,278 @@ export function levelsOf(md, st) {
   return out.sort((a, b) => a.z0 - b.z0);
 }
 export const label = (l) => (l.below ? l.no : l.ground ? "G/F" : `${Math.round(l.z0 / Math.max(l.h, 1)) || ""}/F`.replace(/^\/F/, "1/F"));
+
+/* ======================================================================
+ * The car park driven by its aisles (release 2027-04-26): the areas any
+ * polygon, the entries, cores, columns on a grid, and the aisles - each
+ * side a row of stalls laid along it, so an edit to an aisle or a stall
+ * re-lays the row (a motorcycle in place of a car: the next ones move up).
+ * ==================================================================== */
+
+/* a stall at angle th (degrees from the aisle; 90 square, 0 parallel): its pitch along the aisle and its depth from it */
+export function stallSize(type, th = 90) {
+  const S = STALLS[type] || STALLS.car, a = n(th, 90) * Math.PI / 180;
+  if (n(th, 90) < 1) return { pitch: type === "car" || type === "dis" ? 6.0 : S.l, depth: S.w, along: true };   // parallel: 6.0 m a car (the office's figure; not in APP-111)
+  return { pitch: S.w / Math.sin(a), depth: S.l * Math.sin(a) + S.w * Math.cos(a) };
+}
+/* APP-111 Table 1: the aisle for an angle, one- or two-way (90°): desirable, minimum */
+export function aisleFor(th = 90, way = 1, veh = "car") {
+  const T = AISLE[veh] || AISLE.car, k = Math.round(n(th, 90));
+  if (k >= 89 && way === 2 && T["90-2"]) return { want: T["90-2"][0], min: T["90-2"][1] || T["90-2"][0], abs: T["90-2"][2] || T["90-2"][1] || T["90-2"][0] };
+  const ks = Object.keys(T).filter((q) => !/-/.test(q)).map(Number).sort((a, b) => a - b), kk = ks.reduce((m, q) => (Math.abs(q - k) < Math.abs(m - k) ? q : m), ks[0]);
+  const v = T[kk]; return { want: v[0], min: v[1] || v[0], abs: v[2] || v[1] || v[0] };
+}
+
+/* ---------- the grid: columns at its lines' crossings, the setting-out point o, along ang (degrees) */
+export function parseSpacings(s) {
+  // "8.1, 8.1, 7.5" or "8.1x5" (five of 8.1) or both
+  const out = [];
+  for (const part of String(s || "").split(/[,;\s]+/).filter(Boolean)) { const m = part.match(/^([\d.]+)\s*[x×*]\s*(\d+)$/i); if (m) { for (let k = 0; k < +m[2]; k++) out.push(+m[1]); } else if (+part > 0) out.push(+part); }
+  return out;
+}
+export function gridLines(g) {
+  if (!g || !g.on) return { u: [], v: [], lines: [] };
+  const a = n(g.ang) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), o = g.o || [0, 0];
+  const cum = (L) => { const out = [0]; for (const d of L || []) out.push(out[out.length - 1] + n(d)); return out; };
+  const U = cum(Array.isArray(g.xs) ? g.xs : parseSpacings(g.xs)), V = cum(Array.isArray(g.ys) ? g.ys : parseSpacings(g.ys));
+  const P = (u, v) => [o[0] + u * c - v * s, o[1] + u * s + v * c], ext = 1.5;
+  const lines = [...U.map((u, i) => ({ k: "u", i, a: P(u, V[0] - ext), b: P(u, V[V.length - 1] + ext), lab: String(i + 1) })), ...V.map((v, j) => ({ k: "v", j, a: P(U[0] - ext, v), b: P(U[U.length - 1] + ext, v), lab: String.fromCharCode(65 + (j % 26)) }))];
+  return { u: U, v: V, lines, P };
+}
+export function columns(g, extra = []) {
+  const out = [];
+  if (g && g.on) {
+    const G = gridLines(g), w = n((g.col || [])[0], 0.6), h = n((g.col || [])[1], w), off = new Set(g.colsOff || []);
+    G.u.forEach((u, i) => G.v.forEach((v, j) => { if (!off.has(i + "," + j)) out.push({ at: G.P(u, v), w, h, ang: n(g.ang), key: i + "," + j }); }));
+  }
+  for (const c of extra || []) out.push({ at: c.at, w: n(c.w, 0.6), h: n(c.h, n(c.w, 0.6)), ang: n(c.ang), extra: true });
+  return out.map((c) => Object.assign(c, { pts: boxAt(c.at, c.w, c.h, c.ang) }));
+}
+const boxAt = (at, w, h, angDeg) => { const a = n(angDeg) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => [at[0] + x * c - y * s, at[1] + x * s + y * c]); };
+
+/* ---------- the areas from the plate: the plate offset inward, one figure or one an edge */
+export function extentFromPlate(plate, off) { return insetPoly(plate, off); }
+
+/* ---------- geometry helpers: convex polygons overlapping (separating axes), points in any of polygons */
+export function convexOverlap(A, B, e = 0.01) {
+  for (const P of [A, B]) for (let i = 0; i < P.length; i++) {
+    const p = P[i], q = P[(i + 1) % P.length], ax = [-(q[1] - p[1]), q[0] - p[0]], L = Math.hypot(ax[0], ax[1]) || 1; ax[0] /= L; ax[1] /= L;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const r of A) { const d = r[0] * ax[0] + r[1] * ax[1]; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+    for (const r of B) { const d = r[0] * ax[0] + r[1] * ax[1]; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+    if (a1 <= b0 + e || b1 <= a0 + e) return false;
+  }
+  return true;
+}
+const bb = (P) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of P) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; } return [x0, y0, x1, y1]; };
+const bbHit = (a, b, e = 0) => a[0] < b[2] + e && b[0] < a[2] + e && a[1] < b[3] + e && b[1] < a[3] + e;
+/* a polygon (not convex, may be) and a convex one overlapping: an edge crossing, or one inside the other */
+function polyHit(Pc, Q) {
+  if (Q.some((q) => inPoly(Pc, q[0], q[1]))) return true;
+  if (Pc.some((p) => inPoly(Q, p[0], p[1]))) return true;
+  for (let i = 0; i < Pc.length; i++) for (let j = 0; j < Q.length; j++) if (segX(Pc[i], Pc[(i + 1) % Pc.length], Q[j], Q[(j + 1) % Q.length])) return true;
+  return false;
+}
+function segX(a, b, c, d) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); const d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d); return ((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9)); }
+/* a convex shape wholly inside one of the areas: its corners and a few points along its edges */
+function insideAny(Q, areas) {
+  const S = []; for (let i = 0; i < Q.length; i++) { const p = Q[i], q = Q[(i + 1) % Q.length]; S.push(p, [(p[0] * 2 + q[0]) / 3, (p[1] * 2 + q[1]) / 3], [(p[0] + q[0] * 2) / 3, (p[1] + q[1] * 2) / 3]); }
+  const shrink = (p) => { const c = [Q.reduce((s, r) => s + r[0], 0) / Q.length, Q.reduce((s, r) => s + r[1], 0) / Q.length]; return [p[0] + (c[0] - p[0]) * 0.004, p[1] + (c[1] - p[1]) * 0.004]; };
+  return areas.some((A) => S.every((p) => { const q = shrink(p); return inPoly(A, q[0], q[1]); }) && !A.some((v) => inPoly(Q, v[0], v[1]) && !onEdge(Q, v)));
+}
+const onEdge = (Q, v) => Q.some((p, i) => { const q = Q[(i + 1) % Q.length], dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1; const t = ((v[0] - p[0]) * dx + (v[1] - p[1]) * dy) / (L * L), d = Math.abs((v[0] - p[0]) * dy - (v[1] - p[1]) * dx) / L; return t >= -1e-6 && t <= 1 + 1e-6 && d < 0.02; });
+
+/* an aisle's band: the rectangle along its centre line, w wide */
+export function aisleBand(a) {
+  const [p, q] = a.path, L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], nl = [-d[1], d[0]], h = n(a.w, 6) / 2;
+  return [[p[0] + nl[0] * h, p[1] + nl[1] * h], [q[0] + nl[0] * h, q[1] + nl[1] * h], [q[0] - nl[0] * h, q[1] - nl[1] * h], [p[0] - nl[0] * h, p[1] - nl[1] * h]];
+}
+/* a stall on a side of an aisle at s along it: its outline (a parallelogram for an angled stall) */
+function stallAt(a, side, s, type, th) {
+  const [p, q] = a.path, L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], sg = side === "l" ? 1 : -1, nn = [-d[1] * sg, d[0] * sg], h = n(a.w, 6) / 2;
+  const z = stallSize(type, th), A = Math.max(1, n(th, 90)) * Math.PI / 180;
+  const o = [p[0] + d[0] * s + nn[0] * h, p[1] + d[1] * s + nn[1] * h];
+  if (z.along) return [o, [o[0] + d[0] * z.pitch, o[1] + d[1] * z.pitch], [o[0] + d[0] * z.pitch + nn[0] * z.depth, o[1] + d[1] * z.pitch + nn[1] * z.depth], [o[0] + nn[0] * z.depth, o[1] + nn[1] * z.depth]];
+  // the stall's long side leans along the aisle by its angle: e = cos d + sin n, as far as the depth
+  const e = [Math.cos(A) * d[0] + Math.sin(A) * nn[0], Math.cos(A) * d[1] + Math.sin(A) * nn[1]], le = z.depth / Math.sin(A);
+  return [o, [o[0] + d[0] * z.pitch, o[1] + d[1] * z.pitch], [o[0] + d[0] * z.pitch + e[0] * le, o[1] + d[1] * z.pitch + e[1] * le], [o[0] + e[0] * le, o[1] + e[1] * le]];
+}
+
+/* the rows laid: lv = {extents: [poly], obstacles: [poly] (columns, cores, obstacles, ramps), aisles, free: [{pts, type, ev}]}
+   -> {stalls: [{pts, type, ev, aisle, side, item (index | null), k}], bands: [poly]} */
+export function layoutRows(lv, step = 0.05) {
+  const areas = (lv.extents || []).filter((q) => q && q.length >= 3), aisles = lv.aisles || [];
+  const bands = aisles.map(aisleBand);
+  // the obstacles 20 mm smaller: three 2.5 m stalls fit the 7.5 m between 0.6 m columns on an 8.1 m grid, as they are meant to
+  const shrunk = (q) => { const c = [q.reduce((s2, p) => s2 + p[0], 0) / q.length, q.reduce((s2, p) => s2 + p[1], 0) / q.length]; return q.map((p) => { const dx = c[0] - p[0], dy = c[1] - p[1], L2 = Math.hypot(dx, dy) || 1, k = Math.min(0.02, L2 / 2) / L2; return [p[0] + dx * k, p[1] + dy * k]; }); };
+  const obs = (lv.obstacles || []).filter((q) => q && q.length >= 3).map((q0) => { const q = q0.length <= 8 ? shrunk(q0) : q0; return { q, b: bb(q) }; });
+  const placed = (lv.free || []).map((f) => ({ q: f.pts, b: bb(f.pts) }));
+  const out = [];
+  // a stall's place: true, or what is in its way (an obstacle or a stall placed: the stall can jump past it), or false
+  const ok = (Q) => {
+    const b = bb(Q);
+    if (areas.length && !insideAny(Q, areas)) return false;
+    for (const o of obs) if (bbHit(o.b, b) && polyHit(o.q, Q)) return o.q;
+    for (let i = 0; i < bands.length; i++) if (bbHit(bb(bands[i]), b, -0.02) && convexOverlap(bands[i], Q, 0.02)) return bands[i];
+    for (const o of placed) if (bbHit(o.b, b, -0.01) && convexOverlap(o.q, Q, 0.01)) return o.q;
+    return true;
+  };
+  aisles.forEach((a, ai) => {
+    const [p, q] = a.path, L = Math.hypot(q[0] - p[0], q[1] - p[1]), d = [(q[0] - p[0]) / (L || 1), (q[1] - p[1]) / (L || 1)];
+    for (const side of ["l", "r"]) {
+      const S = (a.sides || {})[side]; if (!S || S.off) continue;
+      const th = n(S.angle, 90), items = Array.isArray(S.items) ? S.items : [];
+      let s = Math.max(0, n(S.start)), k = 0;
+      const put = (type, ev, idx) => {
+        const z = stallSize(type, th);
+        // slide on to the next free place (a column, a core, the area's edge in the way)
+        for (; s + z.pitch <= L + 1e-6;) {
+          const Q = stallAt(a, side, s, type, th), r = ok(Q);
+          // in the way: on past it (its far side along the aisle), else a step on
+          if (r !== true) { if (r) { const pr = (q) => q[0] * d[0] + q[1] * d[1], jump = Math.max(...r.map(pr)) - Math.min(...Q.map(pr)); s += Math.max(step, Math.min(jump + 0.005, 60)); } else s += step; continue; }
+          { placed.push({ q: Q, b: bb(Q) }); out.push({ pts: Q.map((r) => [Math.round(r[0] * 1000) / 1000, Math.round(r[1] * 1000) / 1000]), type, ev: ev !== false, aisle: ai, side, item: idx, k: k++ }); s += z.pitch; return true; }
+        }
+        return false;
+      };
+      items.forEach((it, idx) => { if (it.gap) { s += n(it.gap, 2.5); return; } put(it.type || S.stall || "car", it.ev, idx); });
+      if (S.fill !== false) while (put(S.stall || "car", S.ev, null)) { /* to the end of the aisle */ }
+    }
+  });
+  for (const f of lv.free || []) out.push(Object.assign({ free: true }, f, { ev: f.ev !== false }));
+  return { stalls: out, bands };
+}
+
+/* the longest spans of a line (a to b) whose band of half-width h stays inside the areas and off the obstacles: [[a', b'], ...] */
+function spans(a, b, h, areas, obs, min = 6, step = 0.25) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], nl = [-d[1], d[0]], out = [];
+  const OB = (obs || []).map((q) => (q.q ? q : { q, b: bb(q) }));
+  let s0 = null;
+  // a slice of the band from t to t + step: its corners inside an area, and clear of every obstacle (a column in the aisle's middle too)
+  const free = (t) => {
+    const c = [a[0] + d[0] * t, a[1] + d[1] * t], e = [c[0] + d[0] * step, c[1] + d[1] * step];
+    const Q = [[c[0] + nl[0] * h, c[1] + nl[1] * h], [e[0] + nl[0] * h, e[1] + nl[1] * h], [e[0] - nl[0] * h, e[1] - nl[1] * h], [c[0] - nl[0] * h, c[1] - nl[1] * h]];
+    const C2 = [c, [c[0] + nl[0] * h, c[1] + nl[1] * h], [c[0] - nl[0] * h, c[1] - nl[1] * h]];
+    if (!C2.every((p) => areas.some((A) => inPoly(A, p[0], p[1])))) return false;
+    const qb = bb(Q);
+    for (const o of OB) if (bbHit(o.b, qb, -0.01) && polyHit(o.q, Q)) return false;
+    return true;
+  };
+  for (let t = 0; t <= L + 1e-9; t += step) { const f = free(t); if (f && s0 == null) s0 = t; if ((!f || t + step > L + 1e-9) && s0 != null) { const e = f ? t : t - step; if (e - s0 >= min) out.push([[a[0] + d[0] * s0, a[1] + d[1] * s0], [a[0] + d[0] * e, a[1] + d[1] * e]]); s0 = null; } }
+  return out;
+}
+/* the aisles laid out in the areas: parallel aisles along `angle` with a row each side (90° by default), a cross aisle at the
+   end nearest the entries, a short aisle in from each entry that meets none; the offsets across tried, the most stalls kept.
+   o = {angle, aisle (width), way, th (stall angle), stall, obstacles, entries: [{at}], grid} -> {aisles, n} */
+export function autoAisles(areas0, o = {}) {
+  const areas = (areas0 || []).filter((q) => q && q.length >= 3); if (!areas.length) return { aisles: [], n: 0 };
+  const ang = n(o.angle) * Math.PI / 180, d = [Math.cos(ang), Math.sin(ang)], nv = [-d[1], d[0]], th = n(o.th, 90), way = o.way === 2 ? 2 : 1;
+  const A = n(o.aisle, aisleFor(th, way).want), D = stallSize(o.stall || "car", th).depth, M = 2 * D + A;
+  const obs = (o.obstacles || []).filter((q) => q && q.length >= 3);
+  const all = areas.flat(), us = all.map((p) => p[0] * d[0] + p[1] * d[1]), vs = all.map((p) => p[0] * nv[0] + p[1] * nv[1]);
+  const U0 = Math.min(...us) - 1, U1 = Math.max(...us) + 1, V0 = Math.min(...vs), V1 = Math.max(...vs);
+  const P = (u, v) => [d[0] * u + nv[0] * v, d[1] * u + nv[1] * v];
+  const side = () => ({ angle: th, stall: o.stall || "car", items: [], fill: true, start: 0 });
+  const mk = (seg) => ({ path: seg.map((q) => [Math.round(q[0] * 1000) / 1000, Math.round(q[1] * 1000) / 1000]), w: A, way, sides: { l: side(), r: side() } });
+  const build = (dv) => {
+    const out = [];
+    let broken = 0;
+    // from the first that fits: an aisle along the edge with a row on one side too
+    let v0 = V0 + dv + D + A / 2; while (v0 - M >= V0 + A / 2 - 1e-9) v0 -= M;
+    for (let v = v0; v <= V1 - A / 2 + 1e-9; v += M) { const S2 = spans(P(U0, v), P(U1, v), A / 2, areas, obs); broken += Math.max(0, S2.length - 1); for (const sg of S2) out.push(mk(sg)); }
+    out.broken = broken;
+    // a cross aisle at the end nearest the entries (or the start), across the aisles
+    if (out.length > 1 && o.cross !== "none") {
+      const E = (o.entries || []).map((e) => e.at), uOf = (p) => p[0] * d[0] + p[1] * d[1];
+      const ends = out.map((a) => [uOf(a.path[0]), uOf(a.path[1])]);
+      const atStart = E.length ? E.reduce((s2, e) => s2 + uOf(e), 0) / E.length < (Math.min(...ends.map((q) => q[0])) + Math.max(...ends.map((q) => q[1]))) / 2 : o.cross !== "end";
+      const u0 = atStart ? Math.max(...ends.map((q) => q[0])) + A / 2 : Math.min(...ends.map((q) => q[1])) - A / 2, dir = atStart ? 1 : -1;
+      const vlo = Math.min(...out.map((a) => a.path[0][0] * nv[0] + a.path[0][1] * nv[1])), vhi = Math.max(...out.map((a) => a.path[0][0] * nv[0] + a.path[0][1] * nv[1]));
+      // the cross aisle where it runs on unbroken across the aisles (a column or a core in the way: a little further in)
+      let pick = null;
+      for (let k = 0; k <= 2 * M; k++) {
+        const u = u0 + dir * k * 0.5, S2 = spans(P(u, vlo - A / 2), P(u, vhi + A / 2), A / 2, areas, obs, 3);
+        const run = S2.reduce((m2, sg) => Math.max(m2, Math.hypot(sg[1][0] - sg[0][0], sg[1][1] - sg[0][1])), 0);
+        if (!pick || run > pick.run + 0.5) pick = { S2, run };
+        if (run >= vhi - vlo - 0.5) break;
+      }
+      for (const sg of pick.S2) { const x = mk(sg); x.cross = true; x.sides.l.fill = false; x.sides.r.fill = false; out.push(x); }
+    }
+    return out;
+  };
+  let best = null;
+  // the offsets across: every 0.5 m, and those that put a grid line on the rows' backs or the aisles' edges
+  const dvs = []; for (let dv = 0; dv < M - 1e-9; dv += 0.5) dvs.push(dv);
+  if (o.grid && o.grid.on) {
+    const G = gridLines(o.grid);
+    for (const ln of G.lines) {
+      const ld = [ln.b[0] - ln.a[0], ln.b[1] - ln.a[1]], LL = Math.hypot(ld[0], ld[1]) || 1;
+      if (Math.abs((ld[0] * d[0] + ld[1] * d[1]) / LL) < 0.99) continue;   // only the grid lines along the aisles
+      const gv = ln.a[0] * nv[0] + ln.a[1] * nv[1];
+      for (const k of [0, D, D + A, 2 * D + A]) dvs.push((((gv - k - V0) % M) + M) % M);
+    }
+    // an aisle's middle half-way between two grid lines (the columns out of it, at the rows' backs or between stalls)
+    const gv = G.lines.filter((ln) => { const ld = [ln.b[0] - ln.a[0], ln.b[1] - ln.a[1]], LL = Math.hypot(ld[0], ld[1]) || 1; return Math.abs((ld[0] * d[0] + ld[1] * d[1]) / LL) >= 0.99; }).map((ln) => ln.a[0] * nv[0] + ln.a[1] * nv[1]).sort((x, y) => x - y);
+    for (let i = 0; i < gv.length - 1; i++) { const mid = (gv[i] + gv[i + 1]) / 2; dvs.push((((mid - D - A / 2 - V0) % M) + M) % M); }
+  }
+  for (const dv of dvs) {
+    const as = build(dv); if (!as.length) continue;
+    // the stalls, less for an aisle broken (a column or a core across it: its rows cut off from each other)
+    const nS = layoutRows({ extents: areas, obstacles: obs, aisles: as }, 0.25).stalls.length, sc = nS - 4 * (as.broken || 0);
+    if (!best || sc > best.sc) best = { aisles: as, n: nS, sc };
+  }
+  if (!best) return { aisles: [], n: 0 };
+  // an entry that meets no aisle: a short aisle from it, square to the area's edge, to the nearest aisle
+  for (const e of o.entries || []) {
+    const bands = best.aisles.map(aisleBand); if (bands.some((B) => polysNear(B, [e.at, e.at, e.at], 1.0))) continue;
+    let bt = null;
+    for (const a of best.aisles) { const q = AP.nearest(a.path, e.at); if (!bt || q.d < bt.d) bt = q; }
+    if (bt && bt.d < 40) best.aisles.push(Object.assign(mk([e.at, bt.p]), { link: true, sides: { l: Object.assign(side(), { fill: false }), r: Object.assign(side(), { fill: false }) } }));
+  }
+  best.n = layoutRows({ extents: areas, obstacles: obs, aisles: best.aisles }).stalls.length;
+  return { aisles: best.aisles, n: best.n };
+}
+
+/* ---------- ramps: a centre line with arcs */
+export function rampGeom(r) {
+  const S = AP.sample(r.path || [], 0.4), w = n(r.w, r.twoWay ? 6 : r.kind === "helical" ? 3.65 : 3.5);
+  const len = AP.length(r.path || []), arcs = AP.arcs(r.path || []);
+  const rin = arcs.length ? Math.min(...arcs.map((a) => a.r - w / 2)) : null, rout = arcs.length ? Math.min(...arcs.map((a) => a.r + w / 2)) : null;
+  return { S, band: AP.band(S, w), len, w, arcs, rin, rout };
+}
+export function rampChecks2(r) {
+  const G = rampGeom(r), base = rampChecks({ kind: r.kind, veh: r.veh, dz: r.dz, len: G.len, w: G.w, twoWay: r.twoWay }), out = base.checks.slice();
+  if (G.arcs.length && r.kind !== "helical" && G.rin < RAMP.radius.straight - 1e-9) out.push({ lvl: "bad", msg: `inner radius ${G.rin.toFixed(1)} m at its bend: under ${RAMP.radius.straight} m (APP-111 Table 3)` });
+  if (r.kind === "helical" && G.arcs.length && G.rout < RAMP.radius.helical - 1e-9) out.push({ lvl: "bad", msg: `outer radius ${G.rout.toFixed(1)} m: under ${RAMP.radius.helical} m for a helical ramp (APP-111 Table 3)` });
+  return { grad: base.grad, checks: out, geom: G };
+}
+/* the ramp made as long as its rise needs at a gradient (1:target): its last segment longer or shorter (a straight tail after an arc) */
+export function fitToGradient(r, target) {
+  const want = Math.abs(n(r.dz)) * n(target, 10), P = (r.path || []).map((v) => ({ p: v.p.slice(), b: n(v.b) }));
+  if (P.length < 2 || !(want > 0)) return r;
+  const now = AP.length(P), dl = want - now, last = P[P.length - 2];
+  if (Math.abs(last.b) < 1e-9) {
+    const a = last.p, b = P[P.length - 1].p, L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nl = Math.max(1, L + dl);
+    P[P.length - 1].p = [a[0] + (b[0] - a[0]) / L * nl, a[1] + (b[1] - a[1]) / L * nl];
+  } else if (dl > 0) {
+    // after an arc: a straight tail along its end, as long as is wanting
+    const A = AP.arcOf(last.p, P[P.length - 1].p, last.b), e = P[P.length - 1].p, t = Math.atan2(e[1] - A.c[1], e[0] - A.c[0]) + Math.sign(A.sweep) * Math.PI / 2;
+    P.push({ p: [e[0] + Math.cos(t) * dl, e[1] + Math.sin(t) * dl], b: 0 });
+  } else {
+    // too long, ending on an arc: the arc made shorter (the same radius, less of a turn)
+    const A = AP.arcOf(last.p, P[P.length - 1].p, last.b), f = Math.max(0.1, (A.len + dl) / A.len), t = A.a0 + A.sweep * f;
+    P[P.length - 1].p = [A.c[0] + A.r * Math.cos(t), A.c[1] + A.r * Math.sin(t)]; last.b = Math.tan(A.sweep * f / 4);
+  }
+  return Object.assign({}, r, { path: P.map((v) => ({ p: [Math.round(v.p[0] * 1000) / 1000, Math.round(v.p[1] * 1000) / 1000], b: v.b })), target: n(target, 10) });
+}
+
+/* ---------- the dashboard: stalls by type per level and in all; m² a stall; stalls a 1,000 m² */
+export function dashboard(levels) {
+  const tot = { total: 0, ev: 0 }, rows = [];
+  for (const l of levels) {
+    const c = counts(l.stalls || []), a = n(l.area);
+    rows.push({ key: l.key, name: l.name, c, area: a, per: c.total ? a / c.total : null, k: a ? c.total / a * 1000 : null });
+    for (const [k, v] of Object.entries(c)) tot[k] = (tot[k] || 0) + v;
+  }
+  const A = rows.reduce((s, r) => s + r.area, 0);
+  return { rows, tot, area: A, per: tot.total ? A / tot.total : null };
+}

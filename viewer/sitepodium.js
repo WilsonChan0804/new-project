@@ -1,11 +1,12 @@
 /* Site study, stage 5: the podium and its car park. Each level of the blocks
  * on the ground (the basement, the ground, the podium floors) and the open
- * site at ground level: what is on it (car park, obstacles, ramps), the car
- * park filled with stalls and aisles, the checks (APP-111, BFA 2008), the
- * provision against HKPSG Ch. 8 and the GFA disregarded (APP-2 para 18).
- * The geometry and the rules are in parkcore.js; the level's plate is the
- * massing's (editing it here gives those floors their own plate, as on
- * 4 · Floors), and the roads are 2 · Massing's.
+ * site at ground level: the car park's areas (any polygon, from the plate or
+ * traced), its entries, the cores (the tower's carried down, or drawn), the
+ * structural grid and its columns, the aisles (each side a row of stalls,
+ * re-laid on every edit), ramps on a centre line with arcs, and the checks
+ * (APP-111, BFA 2008), the provision (HKPSG Ch. 8) and the GFA disregarded
+ * (APP-2 para 18). The geometry and the rules: parkcore.js, arcpath.js,
+ * snapper.js, tempdims.js.
  */
 import * as P from "./parkcore.js";
 import * as M from "./massingcore.js";
@@ -13,7 +14,9 @@ import * as RC from "./roadcore.js";
 import * as UC from "./unitcore.js";
 import * as FL from "./sitefloor.js";
 import * as PZ from "./planzoom.js";
-import * as PT from "./plantools.js";
+import * as AP from "./arcpath.js";
+import * as SN from "./snapper.js";
+import * as TD from "./tempdims.js";
 import { toast } from "./tasks-util.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -22,23 +25,27 @@ const f0 = (x) => (x == null || isNaN(x) ? "–" : Math.round(x).toLocaleString(
 const f1 = (x) => (x == null || isNaN(x) ? "–" : Number(x).toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 const f2 = (x) => (x == null || isNaN(x) ? "–" : Number(x).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const R3 = (v) => Math.round(v * 1000) / 1000;
-let C = null, ON = false, SEL = null, TOOL = "select", DRAG = null, HIST = [], HI = -1;
+const RP = (p) => [R3(p[0]), R3(p[1])];
+let C = null, ON = false, TOOL = "select", DRAG = null, DRAW = null, HIST = [], HI = -1, SNAPON = true;
+let SEL = [];              // [{t, i}] - t: stall | aisle | core | col | gcol | obst | ramp | ext | entry | grid
+let LAST = null;           // the last drawn level's derived figures: {l, d, rows, cols, obs, ...}
 const ZM = PZ.create();
 let SC = 4, OX = 0, OY = 0, VIEWKEY = "";
 
 export function init(ctx) {
   C = ctx;
   const host = $("#st-pplan");
-  $("#st-ppanel").addEventListener("change", onChange); $("#st-ppanel").addEventListener("click", onClick);
-  { const R = $("#st-pright"); if (R) { R.addEventListener("change", onChange); R.addEventListener("click", onClick); } }
-  host.addEventListener("click", onClick); host.addEventListener("change", onChange);
+  for (const el of [$("#st-ppanel"), $("#st-pright"), host]) if (el) { el.addEventListener("change", onChange); el.addEventListener("click", onClick); }
   wirePlan(host);
   document.addEventListener("keydown", (ev) => {
     if (!ON || ev.target.closest("input,select,textarea")) return;
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); return undo(ev.shiftKey ? 1 : -1); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y") { ev.preventDefault(); return undo(1); }
-    if (ev.key === "Escape") { TOOL = "select"; SEL = null; DRAG = null; return draw(); }
-    if ((ev.key === "Delete" || ev.key === "Backspace") && SEL && C.can()) { ev.preventDefault(); delSel(); }
+    if (ev.key === "Escape") { if (DRAW) { DRAW = null; return draw(); } TOOL = "select"; SEL = []; DRAG = null; return render(); }
+    if (ev.key === "Enter" && DRAW) { ev.preventDefault(); return finishDraw(); }
+    if ((ev.key === "Delete" || ev.key === "Backspace") && SEL.length && C.can()) { ev.preventDefault(); return delSel(); }
+    const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[ev.key];
+    if (k && SEL.length && C.can()) { ev.preventDefault(); const s = ev.shiftKey ? 1 : 0.1; moveSel([k[0] * s, k[1] * s]); return changed(); }
   });
 }
 export function show(on) {
@@ -49,7 +56,7 @@ export function show(on) {
 }
 export function refresh() { if (ON) render(); }
 
-/* ---------- the data: study.podium = {levels: {key: {bays, aisles, ramps, obst, zones, fill}}, prov, slab, sel} */
+/* ---------- the data: study.podium = {levels: {key: Level}, prov, slab, sel} */
 function store() {
   const s = C.study();
   const p = s.podium = s.podium && typeof s.podium === "object" ? s.podium : {};
@@ -58,12 +65,35 @@ function store() {
   if (p.slab == null) p.slab = 0.6;
   return p;
 }
-const lvData = (key) => { const p = store(); const d = p.levels[key] = p.levels[key] || {}; for (const k of ["bays", "aisles", "ramps", "obst", "zones"]) if (!Array.isArray(d[k])) d[k] = []; d.fill = Object.assign({ angle: 0, aisle: 6, cross: "start" }, d.fill || {}); return d; };
-function snap() { const j = JSON.stringify(store()); if (HIST[HI] === j) return; HIST = HIST.slice(0, HI + 1); HIST.push(j); if (HIST.length > 60) HIST.shift(); HI = HIST.length - 1; }
+function lvData(key) {
+  const p = store(), d = p.levels[key] = p.levels[key] || {};
+  for (const k of ["extents", "entries", "cores", "cols", "aisles", "free", "ramps", "obst"]) if (!Array.isArray(d[k])) d[k] = [];
+  d.fill = Object.assign({ angle: 0, way: 1, th: 90, stall: "car", cross: "start" }, d.fill || {});
+  d.grid = Object.assign({ on: false, o: [0, 0], ang: 0, xs: "8.1x6", ys: "8.1x4", col: [0.6, 0.6], colsOff: [] }, d.grid || {});
+  migrate(d);
+  return d;
+}
+/* the first form (rectangles and stalls placed): areas, stalls left where they were, aisles with no rows, ramps on a centre line */
+function migrate(d) {
+  if (Array.isArray(d.zones) && d.zones.length) { for (const z of d.zones) d.extents.push({ pts: z.pts, src: "draw" }); }
+  delete d.zones;
+  if (Array.isArray(d.bays) && d.bays.length) { for (const b of d.bays) d.free.push({ pts: b.pts, type: b.type || "car", ev: b.ev }); }
+  delete d.bays;
+  d.aisles = d.aisles.map((a) => (a.path ? a : rectAisle(a.pts))).filter(Boolean);
+  d.ramps = d.ramps.map((r) => (r.path ? r : Object.assign(rectRamp(r.pts), { to: r.to || "up", kind: r.kind || "straight", dz: r.dz, twoWay: r.twoWay })));
+}
+function longAxis(Q) {
+  const e1 = [Q[1][0] - Q[0][0], Q[1][1] - Q[0][1]], e2 = [Q[3][0] - Q[0][0], Q[3][1] - Q[0][1]], l1 = Math.hypot(...e1), l2 = Math.hypot(...e2);
+  const c = cen(Q), [e, L, w] = l1 >= l2 ? [e1, l1, l2] : [e2, l2, l1], u = [e[0] / (L || 1), e[1] / (L || 1)];
+  return { a: RP([c[0] - u[0] * L / 2, c[1] - u[1] * L / 2]), b: RP([c[0] + u[0] * L / 2, c[1] + u[1] * L / 2]), w: R3(w) };
+}
+function rectAisle(Q) { if (!Q || Q.length < 4) return null; const g = longAxis(Q); return { path: [g.a, g.b], w: g.w, way: 1, sides: { l: { angle: 90, stall: "car", items: [], fill: false }, r: { angle: 90, stall: "car", items: [], fill: false } } }; }
+function rectRamp(Q) { const g = longAxis(Q); return { path: [{ p: g.a, b: 0 }, { p: g.b, b: 0 }], w: g.w }; }
+function snap() { const j = JSON.stringify(store()); if (HIST[HI] === j) return; HIST = HIST.slice(0, HI + 1); HIST.push(j); if (HIST.length > 80) HIST.shift(); HI = HIST.length - 1; }
 function changed() { snap(); C.save(); render(); }
-function undo(d) { const i = HI + d; if (i < 0 || i >= HIST.length) return; HI = i; C.study().podium = JSON.parse(HIST[i]); SEL = null; C.save(); render(); }
+function undo(dd) { const i = HI + dd; if (i < 0 || i >= HIST.length) return; HI = i; C.study().podium = JSON.parse(HIST[i]); SEL = []; C.save(); render(); }
 
-/* the model in metres about the site's centre; the levels; the site's own ground (the open site) */
+/* the model in metres about the site's centre; the levels; the open site */
 function model() {
   const s = C.study(), m = s.massing || {};
   if (!s.pts || s.pts.length < 3) return null;
@@ -77,29 +107,43 @@ function levels(md) {
   L.push({ key: "site", site: true, block: "The open site", ground: true, z0: 0, h: 99, use: "site", fp: md.site });
   return L;
 }
-const nameOf = (l) => (l.site ? "Open site (ground)" : `${l.block} · ${l.below ? l.no : l.ground ? "G/F" : storeyName(l)} · ${(M.USES[l.use] || {}).label || l.use}`);
-function storeyName(l) { return typeof l.no === "number" ? `${l.no - 1}/F` : String(l.no); }
+const nameOf = (l) => (l.site ? "Open site (ground)" : `${l.block} · ${l.below ? l.no : l.ground ? "G/F" : typeof l.no === "number" ? `${l.no - 1}/F` : l.no} · ${(M.USES[l.use] || {}).label || l.use}`);
 function curLevel(L) { const p = store(); let l = L.find((q) => q.key === p.sel); if (!l) l = L.find((q) => q.use === "car") || L.find((q) => q.below) || L[0]; if (l) p.sel = l.key; return l; }
 
-/* what stands on a level: the obstacles drawn, on the open site the buildings; the entries: its ramps, the roads (ground) */
-function obstaclesOf(l, md, d) {
-  const out = d.obst.map((q) => q.pts);
-  if (l.site) for (const b of md.blocks) if (!b.on && b.fp.length >= 3) out.push(b.fp);
-  return out;
-}
-function entriesOf(l, md, d, L) {
-  const out = d.ramps.map((r) => r.pts);
-  // a ramp on the level below rising to this one ends here
+/* ---------- what a level has, worked out: the areas (those from the plate follow it), the cores (those from a tower follow it),
+   the columns, the obstacles, the rows */
+let CORES = null;
+function towerCores() { if (CORES) return CORES; try { CORES = FL.coresXY(); } catch (e) { CORES = []; } setTimeout(() => { CORES = null; }, 0); return CORES; }
+function derive(l, md, L) {
+  const d = lvData(l.key);
+  const ext = d.extents.map((e) => (e.src === "plate" && l.fp && l.fp.length >= 3 ? P.extentFromPlate(l.fp, e.off == null ? 0.5 : e.off) : e.pts)).filter((q) => q && q.length >= 3);
+  // the tower's cores, as they now are on its floor
+  const TC = towerCores();
+  for (const c of d.cores) if (c.from) { const [gk, k] = c.from.split(":"), t = TC.find((q) => q.group === gk); if (t && t.pieces[+k]) c.pts = t.pieces[+k].pts; }
+  const cols = P.columns(Object.assign({}, d.grid, { xs: P.parseSpacings(d.grid.xs), ys: P.parseSpacings(d.grid.ys) }), d.cols);
+  const ramps = d.ramps.map((r) => P.rampChecks2(Object.assign({}, r, { dz: r.dz == null ? l.h : r.dz })));
+  const obs = [...cols.map((c) => c.pts), ...d.cores.map((c) => c.pts), ...d.obst.map((q) => q.pts), ...ramps.map((g) => g.geom.band)];
+  if (l.site) for (const b of md.blocks) if (!b.on && b.fp.length >= 3) obs.push(b.fp);
+  const rows = P.layoutRows({ extents: ext.length ? ext : l.site ? [] : [l.fp], obstacles: obs, aisles: d.aisles, free: d.free });
+  // the ways in: the entries (a gate 2 m in), the ramps' bands, a ramp on the level below rising here, the roads on the ground
+  const entries = d.entries.map(gateOf);
+  entries.push(...ramps.map((g) => g.geom.band));
   const i = L.indexOf(l), below = L[i - 1];
-  if (below && !below.site && !l.site && below.bid === l.bid) for (const r of lvData(below.key).ramps) if (r.to === "up") out.push(r.pts);
-  if (l.ground) for (const r of md.roads) if (r.kind === "veh" || r.kind === "eva") { const q = RC.outlineOf(r); if (q.length >= 3) out.push(q); }
-  return out;
+  if (below && !below.site && !l.site && below.bid === l.bid) for (const r of lvData(below.key).ramps) if (r.to !== "down") entries.push(P.rampGeom(r).band);
+  if (l.ground) for (const r of md.roads) if (r.kind === "veh" || r.kind === "eva") { const q = RC.outlineOf(r); if (q.length >= 3) entries.push(q); }
+  const reach = P.reach({ bays: rows.stalls, aisles: rows.bands.map((b) => ({ pts: b })), entries });
+  const area = ext.length ? ext.reduce((s, q) => s + P.area(q), 0) : l.fp && l.fp.length >= 3 && !l.site ? P.area(l.fp) : 0;
+  return { l, d, ext, cols, ramps, obs, rows, entries, reach, area };
+}
+/* an entry's gate: w wide on the edge, 2 m into the area */
+function gateOf(e) {
+  const a = (e.ang || 0) * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], nn = [-u[1], u[0]], h = (e.w || 7.3) / 2, at = e.at;
+  return [[at[0] - u[0] * h, at[1] - u[1] * h], [at[0] + u[0] * h, at[1] + u[1] * h], [at[0] + u[0] * h + nn[0] * 2, at[1] + u[1] * h + nn[1] * 2], [at[0] - u[0] * h + nn[0] * 2, at[1] - u[1] * h + nn[1] * 2]];
 }
 
 /* ---------- the provision: the flats from 4 · Floors (or the mix), the uses from the massing */
 function provision(md) {
   const flats = [];
-  let blocks = 0;
   try {
     for (const o of FL.layouts()) {
       const k = Number(o.x.g.n) || 0;
@@ -108,282 +152,551 @@ function provision(md) {
     }
   } catch (e) { /* no floors yet */ }
   const st = M.stacks(md), f = M.figures(md, C.siteArea ? C.siteArea() : 0, 0);
-  blocks = M.buildings(md).filter((b) => b.storeys.some((q) => q.cls === "dom")).length;
+  const blocks = M.buildings(md).filter((b) => b.storeys.some((q) => q.cls === "dom")).length;
   let retail = 0, office = 0; for (const x of st) for (const q of x.storeys) { if (q.use === "retail" || q.use === "fnb") retail += q.gfa; if (q.use === "non") office += q.gfa; }
-  const pv = store().prov;
-  return P.provision(Object.assign({}, pv, { flats, dpr: f.dpr || 0, blocks: Math.max(1, blocks), retail, office }));
+  return P.provision(Object.assign({}, store().prov, { flats, dpr: f.dpr || 0, blocks: Math.max(1, blocks), retail, office }));
 }
-function provided(L) { const all = []; for (const l of L) all.push(...lvData(l.key).bays); return P.counts(all); }
+function allLevels(md, L) { return L.map((l) => { const x = derive(l, md, L); return { key: l.key, name: nameOf(l), stalls: x.rows.stalls, area: x.area, x }; }); }
 
 /* ---------- the panel (left) and the results (right) */
 function render() {
   const md = model(), P0 = $("#st-ppanel"), RR = $("#st-pright");
   if (!md) { P0.innerHTML = `<section class="st-card"><p class="st-need">Draw the site boundary first (1 · Site).</p></section>`; if (RR) RR.innerHTML = ""; $("#st-pplan").innerHTML = ""; return; }
   const L = levels(md), l = curLevel(L), can = C.can(), dis = can ? "" : " disabled";
-  if (!l) { P0.innerHTML = `<section class="st-card"><p class="st-need">Add a podium or a basement in 2 · Massing first: a block on the ground.</p></section>`; if (RR) RR.innerHTML = ""; $("#st-pplan").innerHTML = ""; return; }
-  const d = lvData(l.key), cn = P.counts(d.bays), plateA = l.fp && l.fp.length >= 3 ? P.area(l.fp) : 0;
-  const opt = L.map((q) => `<option value="${esc(q.key)}"${q.key === l.key ? " selected" : ""}>${esc(nameOf(q))}${lvData(q.key).bays.length ? ` · ${lvData(q.key).bays.length} spaces` : ""}</option>`).join("");
+  if (!l) { P0.innerHTML = `<section class="st-card"><p class="st-need">Add a podium or a basement in 2 · Massing first: a block on the ground.</p></section>`; if (RR) RR.innerHTML = ""; return; }
+  const X = derive(l, md, L), d = X.d, cn = P.counts(X.rows.stalls), g = d.grid;
+  const opt = L.map((q) => `<option value="${esc(q.key)}"${q.key === l.key ? " selected" : ""}>${esc(nameOf(q))}</option>`).join("");
+  const towers = towerCores().filter((t) => !l.site && (t.on === l.bid || t.block === l.bid));
   const head = l.site ? null : Math.max(0, l.h - store().slab);
+  const ext = d.extents.find((e) => e.src === "plate");
   P0.innerHTML = `
     <section class="st-card">
       <div class="st-head"><b>5 · Podium</b><span class="muted">its floors and the car park</span></div>
       <label class="st-lbl">Level <select data-pk="sel">${opt}</select></label>
-      <p class="muted st-note">${l.site ? "The open site at ground level: outdoor parking, lay-bys for loading and drop-off, along the roads of 2 · Massing." : `${f0(plateA)} m² · storey ${f2(l.h)} m · headroom about ${f2(head)} m (less ${f2(store().slab)} m of structure)${l.below ? " · below ground" : ""}`}</p>
+      <p class="muted st-note">${l.site ? "The open site at ground level: outdoor parking, lay-bys, along the roads of 2 · Massing." : `${f0(l.fp && l.fp.length >= 3 ? P.area(l.fp) : 0)} m² plate · storey ${f2(l.h)} m · headroom about ${f2(head)} m (less ${f2(store().slab)} m of structure)${l.below ? " · below ground" : ""}`}</p>
     </section>
-    <section class="st-card">
-      <div class="st-head"><b>The car park</b><span class="muted">${cn.total} space${cn.total === 1 ? "" : "s"}${d.aisles.length ? ` · ${f1(cn.total ? plateA / cn.total : 0)} m² a space` : ""}</span></div>
+    <section class="st-card"><div class="st-head"><b>1 · The car park area</b><span class="muted">${d.extents.length ? `${d.extents.length} area${d.extents.length > 1 ? "s" : ""} · ${f0(X.area)} m²` : "none: the whole plate"}</span></div>
+      ${can && !l.site ? `<div class="st-row"><label>From the plate, set in <input type="number" step="0.1" min="0" data-pg="poff" value="${esc(ext ? (Array.isArray(ext.off) ? "" : ext.off) : 0.5)}" style="width:4.5em"> m</label><button type="button" class="ghost st-ib" data-pa="fromplate">${ext ? "Update" : "Use"}</button></div>` : ""}
+      <p class="muted st-note">Or <b>Area</b> on the plan: click its corners (they snap to the plate's corners and edges, to trace it), Enter or the first corner to close. Select an area to drag its corners; + adds one.</p>
+    </section>
+    <section class="st-card"><div class="st-head"><b>2 · Entries, cores, columns</b><span class="muted">${d.entries.length} entr${d.entries.length === 1 ? "y" : "ies"} · ${d.cores.length} core${d.cores.length === 1 ? "" : "s"} · ${X.cols.length} column${X.cols.length === 1 ? "" : "s"}</span></div>
+      ${can && towers.length ? `<div class="st-row">${towers.map((t) => `<button type="button" class="ghost st-ib" data-pcore="${esc(t.group)}" title="The core of this tower's typical floor (4 · Floors), carried down here: it follows the tower's floor plan (Detach it to change it here)">Copy the core: ${esc(t.label.split(" · ")[0])}</button>`).join("")}</div>` : ""}
       <div class="fl-set">
-        <label>Aisles along <input type="number" step="15" data-pf="angle" value="${esc(d.fill.angle)}" style="width:4.5em"${dis}>° (0: east-west)</label>
-        <label>Aisle <select data-pf="aisle"${dis}>${[[6, "6.0 m, one-way (90°)"], [7.5, "7.5 m, two-way (90°)"], [5.5, "5.5 m, one-way minimum"], [6.0001, "6.0 m, two-way minimum"]].map(([v, t]) => `<option value="${v}"${+d.fill.aisle === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label>Cross aisle <select data-pf="cross"${dis}>${[["start", "at the start"], ["end", "at the end"], ["none", "none"]].map(([v, t]) => `<option value="${v}"${d.fill.cross === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="st-chk"><input type="checkbox" data-pg="on"${g.on ? " checked" : ""}${dis}> Structural grid</label>
+        ${g.on ? `<label>along <input type="number" step="1" data-pg="ang" value="${esc(g.ang)}" style="width:4.2em"${dis}>° ${can ? `<button type="button" class="linkbtn" data-pa="gridedge" title="Along the plate's longest edge">to the plate</button>` : ""}</label>
+        <label title="Spacings along: 8.1, 8.1, 7.5 or 8.1x6">1, 2, 3 … <input data-pg="xs" value="${esc(g.xs)}" style="width:9em"${dis}> m</label>
+        <label title="Spacings across">A, B, C … <input data-pg="ys" value="${esc(g.ys)}" style="width:9em"${dis}> m</label>
+        <label>columns <input type="number" step="0.05" data-pg="cw" value="${esc(g.col[0])}" style="width:4em"${dis}> × <input type="number" step="0.05" data-pg="ch" value="${esc(g.col[1])}" style="width:4em"${dis}> m</label>
+        <label>setting out <input type="number" step="0.1" data-pg="ox" value="${esc(R3(g.o[0]))}" style="width:5em"${dis}> , <input type="number" step="0.1" data-pg="oy" value="${esc(R3(g.o[1]))}" style="width:5em"${dis}> <small>(or drag its ✥)</small></label>` : ""}
       </div>
-      ${can ? `<div class="st-row"><button type="button" class="primary" data-pa="fill" title="Rows of 5 × 2.5 m spaces each side of the aisles, a cross aisle joining them, clear of the obstacles (APP-111 Table 1)">Fill with spaces</button><button type="button" class="ghost" data-pa="clear">Clear</button><button type="button" class="ghost" data-pa="dis" title="Turn spaces into accessible ones (3.5 m) up to the number BFA 2008 asks for, nearest the first ramp or entry">Accessible spaces</button></div>` : ""}
-      <p class="muted st-note">Draw on the plan: <b>Car park area</b> (only that part is filled), <b>Obstacle</b> (a core, a column zone, the tower's walls), <b>Ramp</b> (up to the level above) and single spaces - a car, an accessible space, a motorcycle, a loading bay. Click a space to change its type or mark it not EV charging-enabling.</p>
+      <p class="muted st-note"><b>Entry</b>: click an area's edge. <b>Core</b> / <b>Obstacle</b>: drag a rectangle. <b>Column</b>: click (off the grid). Click a grid column to omit it.</p>
     </section>
-    ${d.ramps.length ? `<section class="st-card"><div class="st-head"><b>Ramps</b></div><table class="ms-groups"><thead><tr><th></th><th>Kind</th><th>Rise</th><th>Width</th><th>Length</th><th>Gradient</th></tr></thead><tbody>${d.ramps.map((r, i) => { const g = rampOf(r); const c = P.rampChecks(g); return `<tr class="${SEL && SEL.t === "ramp" && SEL.i === i ? "sel" : ""}"><td>${i + 1}</td><td><select data-pr="${i}.kind"${dis}><option value="straight"${r.kind !== "helical" ? " selected" : ""}>straight</option><option value="helical"${r.kind === "helical" ? " selected" : ""}>helical</option></select><label class="st-chk"><input type="checkbox" data-pr="${i}.twoWay"${r.twoWay ? " checked" : ""}${dis}>2-way</label></td><td><input type="number" step="0.1" data-pr="${i}.dz" value="${esc(R3(g.dz))}"${dis}> m</td><td>${f2(g.w)} m</td><td>${f1(g.len)} m</td><td class="${c.checks.some((q) => q.lvl === "bad") ? "bad" : ""}">${c.grad ? "1:" + f1(c.grad) : "–"}</td></tr>`; }).join("")}</tbody></table>
-      <p class="muted st-note">${esc(P.RAMP.src)}: cars 1:10 desirable, 1:7 at most, 1:6 absolute; one-way 3.0 m between kerbs (helical 3.65 m), two-way 6.0 m (not recommended); straight ramps 5.5 m inner radius at bends, helical 9 m outer. A ramp needs ${f1(P.rampLength(l.h || 3.6).want)} m to rise ${f2(l.h || 3.6)} m at 1:10, ${f1(P.rampLength(l.h || 3.6).max)} m at 1:7.</p></section>` : ""}`;
-  if (RR) RR.innerHTML = results(md, L, l, d);
-  draw();
+    <section class="st-card"><div class="st-head"><b>3 · Fill</b><span class="muted">${cn.total} stall${cn.total === 1 ? "" : "s"}${cn.total ? ` · ${f1(X.area / cn.total)} m² a stall` : ""}</span></div>
+      <div class="fl-set">
+        <label>Aisles along <input type="number" step="15" data-pf="angle" value="${esc(d.fill.angle)}" style="width:4.5em"${dis}>° ${can ? `<button type="button" class="linkbtn" data-pa="filledge">along the grid / plate</button>` : ""}</label>
+        <label>Stalls at <select data-pf="th"${dis}>${[90, 60, 45, 30, 0].map((v) => `<option value="${v}"${+d.fill.th === v ? " selected" : ""}>${v}°${v === 0 ? " (parallel)" : ""}</option>`).join("")}</select> · aisle <select data-pf="way"${dis}><option value="1"${+d.fill.way !== 2 ? " selected" : ""}>one-way ${f1(P.aisleFor(d.fill.th, 1).want)} m</option><option value="2"${+d.fill.way === 2 ? " selected" : ""}>two-way ${f1(P.aisleFor(d.fill.th, 2).want)} m</option></select></label>
+        <label>Stall <select data-pf="stall"${dis}>${["car", "mc", "lgv"].map((k) => `<option value="${k}"${d.fill.stall === k ? " selected" : ""}>${esc(P.STALLS[k].label)}</option>`).join("")}</select> · cross aisle <select data-pf="cross"${dis}>${[["start", "at the start"], ["end", "at the end"], ["none", "none"]].map(([v, t]) => `<option value="${v}"${d.fill.cross === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      </div>
+      ${can ? `<div class="st-row"><button type="button" class="primary" data-pa="fill" title="Aisles with a row of stalls each side, a cross aisle at the end nearest the entries and an aisle in from each entry, clear of the columns, cores, obstacles and ramps (APP-111)">Fill</button><button type="button" class="ghost" data-pa="clear">Clear the aisles</button><button type="button" class="ghost" data-pa="dis" title="Accessible stalls (3.5 m) up to the number BFA 2008 asks for, nearest the entries">Accessible stalls</button></div>` : ""}
+      <p class="muted st-note">Then edit: select an aisle to drag it (its rows follow), its ends, its width and its sides; <b>Aisle</b> draws a new one. Select stalls (Shift + click, or Shift + drag a box) to change their type - the rest of the row moves up or along - or delete them. Arrow keys nudge what is selected.</p>
+    </section>
+    <section class="st-card"><div class="st-head"><b>4 · Ramps</b><span class="muted">${d.ramps.length || "none"}</span></div>
+      ${d.ramps.length ? `<table class="ms-groups"><thead><tr><th></th><th>Rise</th><th>Length</th><th>Gradient</th><th>Target</th></tr></thead><tbody>${d.ramps.map((r, i) => { const G = X.ramps[i]; return `<tr class="${isSel("ramp", i) ? "sel" : ""}"><td><button type="button" class="linkbtn" data-psel="ramp:${i}">${i + 1}</button></td><td>${f2(r.dz == null ? l.h : r.dz)} m</td><td>${f1(G.geom.len)} m</td><td class="${G.checks.some((q) => q.lvl === "bad") ? "bad" : ""}">${G.grad ? "1:" + f1(G.grad) : "–"}</td><td>${r.target ? "1:" + r.target : "–"}</td></tr>`; }).join("")}</tbody></table>` : ""}
+      <p class="muted st-note"><b>Ramp</b>: click its centre line's points, Enter to finish; select it to drag its points, drag a segment's middle handle to curve it, and set its rise and a target gradient (1:10, 1:7) to make it as long as it needs. ${esc(P.RAMP.src)}: 1:10 desirable, 1:7 at most, 1:6 absolute; 3.0 m one-way (helical 3.65 m); bends 5.5 m inner radius (helical 9 m outer).</p>
+    </section>`;
+  if (RR) RR.innerHTML = results(md, L, X);
+  draw(X, md, L);
 }
-function rampOf(r) {
-  const b = [Math.min(...r.pts.map((p) => p[0])), Math.min(...r.pts.map((p) => p[1])), Math.max(...r.pts.map((p) => p[0])), Math.max(...r.pts.map((p) => p[1]))];
-  const w = Math.min(b[2] - b[0], b[3] - b[1]), len = Math.max(b[2] - b[0], b[3] - b[1]);
-  return { kind: r.kind || "straight", veh: r.veh || "car", dz: r.dz, w, len, twoWay: !!r.twoWay };
-}
-function results(md, L, l, d) {
-  const pv = provision(md), got = provided(L), pr = store().prov, can = C.can(), dis = can ? "" : " disabled";
-  const row = (lab, need, have, ttl) => `<tr title="${esc(ttl || "")}"><td>${lab}</td><td>${f0(need)}</td><td>${f0(have)}</td><td class="${have >= need ? "good" : "bad"}">${have >= need ? "✓" : "✕ " + f0(need - have) + " short"}</td></tr>`;
-  const lul = (got.lgv || 0) + (got.hgv || 0);
-  const ch = P.levelChecks({ h: l.site ? 99 : l.h, slab: store().slab, bays: d.bays, aisles: d.aisles, ramps: d.ramps.map(rampOf), entries: entriesOf(l, md, d, L) });
-  // GFA: each car park floor's share disregarded (APP-2 para 18)
+function results(md, L, X) {
+  const pv = provision(md), AL = allLevels(md, L), DB = P.dashboard(AL), got = DB.tot, pr = store().prov, can = C.can(), dis = can ? "" : " disabled";
+  const types = Object.keys(P.STALLS).filter((k) => got[k]);
+  const row = (lab, need, have, ttl) => `<tr title="${esc(ttl || "")}"><td>${lab}</td><td>${f0(need)}</td><td>${f0(have)}</td><td class="${have >= need ? "good" : "bad"}">${have >= need ? "✓" : "✕ " + f0(need - have)}</td></tr>`;
+  const bar = (c, tot) => `<div class="pk-bar2">${Object.keys(P.STALLS).filter((k) => c[k]).map((k) => `<i style="flex:${c[k]};background:${P.STALLS[k].color}" title="${esc(P.STALLS[k].label)} ${c[k]}"></i>`).join("")}${tot ? "" : "<i></i>"}</div>`;
+  const ch = P.levelChecks({ h: X.l.site ? 99 : X.l.h, slab: store().slab, bays: X.rows.stalls, aisles: X.rows.bands.map((b) => ({ pts: b })), ramps: [], entries: X.entries });
+  for (const [i, G] of X.ramps.entries()) for (const c of G.checks) if (c.lvl !== "note") ch.push({ lvl: c.lvl, msg: `Ramp ${i + 1}: ${c.msg}` });
+  if (X.reach.lost.length && X.entries.length) { /* said by levelChecks */ }
   const carL = L.filter((q) => !q.site && (q.use === "car" || q.use === "load"));
-  const gfa = carL.map((q) => { const sh = P.disregard({ below: q.below, above: q.carAbove, ground: q.ground, kind: q.use === "load" ? "load" : "car", constraint: !!pr.constraint, ev: lvData(q.key).bays.every((b) => b.ev !== false) }); const a = q.fp ? P.area(q.fp) : 0; return { q, sh, a }; });
+  const gfa = carL.map((q) => { const st = AL.find((a) => a.key === q.key).stalls, sh = P.disregard({ below: q.below, above: q.carAbove, ground: q.ground, kind: q.use === "load" ? "load" : "car", constraint: !!pr.constraint, ev: st.every((b) => b.ev !== false) }); const a = q.fp ? P.area(q.fp) : 0; return { q, sh, a }; });
   return `
+    <section class="st-card pk-dash"><div class="st-head"><b>Stalls</b><span class="muted">${f0(got.total)} in all${DB.per ? ` · ${f1(DB.per)} m² a stall` : ""}</span></div>
+      <div class="pk-tiles">${(types.length ? types : ["car"]).map((k) => `<div style="--c:${P.STALLS[k].color}"><b>${f0(got[k] || 0)}</b><small>${esc(P.STALLS[k].label)}</small></div>`).join("")}<div style="--c:#2e7d32"><b>${f0(got.ev)}</b><small>EV charging-enabling</small></div></div>
+      <table class="ms-fig"><tbody>${DB.rows.filter((r) => r.c.total).map((r) => `<tr><td>${esc(r.name)}</td><td>${r.c.total}</td><td>${bar(r.c, r.c.total)}</td><td>${r.per ? f1(r.per) + " m²" : ""}</td></tr>`).join("") || `<tr><td class="muted">No stalls yet: Fill a level.</td></tr>`}</tbody></table>
+    </section>
     <section class="st-card"><div class="st-head"><b>Parking provision</b><span class="muted">HKPSG Ch. 8, private housing</span></div>
       <table class="ms-fig pk-prov"><tbody><tr><th></th><th>Needed</th><th>Drawn</th><th></th></tr>
         ${row("Private cars", pv.cars, (got.car || 0) + (got.dis || 0), "GPS × R1 × R2 × R3, by flat size")}
-        ${row("of them accessible", pv.dis, got.dis || 0, "BFA 2008 Div. 2 para 8(2): 1-50: 1, 51-150: 2, 151-250: 3, 251-350: 4, 351-450: 5, above 450: 6")}
+        ${row("of them accessible", pv.dis, got.dis || 0, "BFA 2008 Div. 2 para 8(2)")}
         ${row("Motorcycles", pv.mc, got.mc || 0, "the share of the cars set below - check against HKPSG Ch. 8")}
-        ${row("Loading / unloading", pv.lul, lul, "1 bay for goods vehicles every 800 flats or part, at least 1 a block (and retail / office by GFA)")}
+        ${row("Loading / unloading", pv.lul, (got.lgv || 0) + (got.hgv || 0), "1 bay every 800 flats or part, at least 1 a block (and retail / office by GFA)")}
       </tbody></table>
-      <p class="muted st-note">${pv.flats ? `${f0(pv.flats)} flats from 4 · Floors (${pv.rows.map((r) => `${f0(r.flats)} at R1 ${r.r1}`).join(", ")}) · R2 ${pv.R2} · R3 ${pv.R3} (domestic PR)` : "No flats yet: lay out the floors (4 · Floors) or give the groups a unit mix."}${pv.retailCars ? ` · retail ${pv.retailCars}` : ""}${pv.officeCars ? ` · office ${pv.officeCars}` : ""}</p>
+      <p class="muted st-note">${pv.flats ? `${f0(pv.flats)} flats from 4 · Floors (${pv.rows.map((r) => `${f0(r.flats)} at R1 ${r.r1}`).join(", ")}) · R2 ${pv.R2} · R3 ${pv.R3}` : "No flats yet: lay out the floors (4 · Floors) or give the groups a unit mix."}</p>
       <div class="fl-set">
         <label>1 car space per <input type="number" min="4" max="7" step="0.5" data-pp="gps" value="${esc(pr.gps)}" style="width:4em"${dis}> flats (GPS, 4-7)</label>
         <label class="st-chk"><input type="checkbox" data-pp="rail"${pr.rail ? " checked" : ""}${dis}> within 500 m of a rail station (R2 0.75)</label>
         <label>Motorcycles <input type="number" min="0" max="20" step="1" data-pp="mcPct" value="${esc(pr.mcPct)}" style="width:4em"${dis}> % of the cars</label>
       </div></section>
     <section class="st-card"><div class="st-head"><b>GFA of the car parks</b><span class="muted">PNAP APP-2 para 18</span></div>
-      ${gfa.length ? `<table class="ms-fig"><tbody>${gfa.map((g) => `<tr><td>${esc(nameOf(g.q))}</td><td>${f0(g.a)} m²</td><td>${Math.round(g.sh * 100)}% disregarded${g.sh < 1 ? ` · ${f0(g.a * (1 - g.sh))} m² GFA` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="muted st-note">No car park floors in the massing: set a group's use to Car park in 2 · Massing (+ Basement adds one below the ground).</p>`}
+      ${gfa.length ? `<table class="ms-fig"><tbody>${gfa.map((x) => `<tr><td>${esc(nameOf(x.q))}</td><td>${f0(x.a)} m²</td><td>${Math.round(x.sh * 100)}% disregarded${x.sh < 1 ? ` · ${f0(x.a * (1 - x.sh))} m² GFA` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="muted st-note">No car park floors in the massing: set a group's use to Car park in 2 · Massing (+ Basement adds one below the ground).</p>`}
       <label class="st-chk"><input type="checkbox" data-pp="constraint"${pr.constraint ? " checked" : ""}${dis}> site constraints make a basement infeasible, or required under the lease (100%)</label>
-      ${can && gfa.length ? `<div class="st-row"><button type="button" class="ghost" data-pa="usegfa" title="Set the car park groups' GFA % in 2 · Massing from these shares">Use in Massing</button></div>` : ""}
-      <p class="muted st-note">Underground 100%; above ground, not more than two floors 100%, the others 50%; loading / unloading on the ground 100%, above it 50% - all only where the spaces are EV charging-enabling.</p></section>
-    <section class="st-card"><div class="st-head"><b>Checks</b><span class="muted">${esc(nameOf(l))}</span></div>
-      ${ch.length ? ch.map((c) => `<p class="ms-ref ${c.lvl === "bad" ? "bad" : "warn"}">${c.lvl === "bad" ? "✕" : "▲"} ${esc(c.msg)}</p>`).join("") : `<p class="ms-ref good">✓ ${d.bays.length ? "Headroom, ramps and the way to every space" : "Nothing on this level yet"}</p>`}
-      <p class="muted st-note">Swept paths and turning at the critical places are not checked here: check them with a swept-path tool (APP-111 guideline (vii)).</p></section>`;
+      ${can && gfa.length ? `<div class="st-row"><button type="button" class="ghost" data-pa="usegfa">Use in Massing</button></div>` : ""}
+    </section>
+    <section class="st-card"><div class="st-head"><b>Checks</b><span class="muted">${esc(nameOf(X.l))}</span></div>
+      ${ch.length ? ch.map((c) => `<p class="ms-ref ${c.lvl === "bad" ? "bad" : "warn"}">${c.lvl === "bad" ? "✕" : "▲"} ${esc(c.msg)}</p>`).join("") : `<p class="ms-ref good">✓ ${X.rows.stalls.length ? "Headroom, ramps and the way to every stall" : "Nothing on this level yet"}</p>`}
+      <p class="muted st-note">Swept paths are not checked here: check them with a swept-path tool (APP-111 guideline (vii)).</p></section>`;
 }
 
 /* ---------- the plan */
 const sx = (x) => OX + x * SC, sy = (y) => OY - y * SC;
 const toPlan = (ev) => { const b = $("#st-pplan").getBoundingClientRect(); return [(ev.clientX - b.left - OX) / SC, -(ev.clientY - b.top - OY) / SC]; };
 const pts = (Q) => Q.map((p) => sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join(" ");
-function draw() {
+const cen = (Q) => [Q.reduce((s, p) => s + p[0], 0) / Q.length, Q.reduce((s, p) => s + p[1], 0) / Q.length];
+const bbox = (Q) => [Math.min(...Q.map((p) => p[0])), Math.min(...Q.map((p) => p[1])), Math.max(...Q.map((p) => p[0])), Math.max(...Q.map((p) => p[1]))];
+const isSel = (t, i) => SEL.some((s) => s.t === t && s.i === i);
+/* the snap geometry of the level: the plate, the areas, the grid, the columns and cores, the aisles' ends and edges */
+function snapGeo(X, skip) {
+  const polys = [X.l.fp, ...X.ext, ...X.d.cores.map((c) => c.pts), ...X.d.obst.map((q) => q.pts), ...X.rows.bands];
+  const G = P.gridLines(Object.assign({}, X.d.grid, { xs: P.parseSpacings(X.d.grid.xs), ys: P.parseSpacings(X.d.grid.ys) }));
+  const ptsX = [...X.cols.map((c) => c.at), ...X.d.aisles.flatMap((a) => a.path), ...X.d.ramps.flatMap((r) => r.path.map((v) => v.p))];
+  const g = SN.geoOf(polys.filter((q) => q && q.length >= 3 && q !== skip), ptsX, G.lines.map((ln) => [ln.a, ln.b]));
+  return g;
+}
+function draw(X0, md0, L0) {
   const host = $("#st-pplan"); if (!ON || !host) return;
-  const md = model(); if (!md) return;
-  const L = levels(md), l = curLevel(L); if (!l) return;
-  const d = lvData(l.key), bw = host.clientWidth || 900, bh = host.clientHeight || 700, can = C.can();
-  // fit the level and what stands on it
-  const all = [...(l.fp || []), ...(l.site ? md.site : [])];
-  if (!all.length) return;
+  const md = md0 || model(); if (!md) return;
+  const L = L0 || levels(md), l = curLevel(L); if (!l) return;
+  const X = X0 && X0.l.key === l.key ? X0 : derive(l, md, L); LAST = X;
+  const d = X.d, bw = host.clientWidth || 900, bh = host.clientHeight || 700, can = C.can();
+  const all = [...(l.fp || []), ...(l.site ? md.site : [])]; if (!all.length) return;
   const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), W = Math.max(...xs) - Math.min(...xs) || 1, H = Math.max(...ys) - Math.min(...ys) || 1;
   if (VIEWKEY !== l.key) { PZ.reset(ZM); VIEWKEY = l.key; }
-  const fit = Math.min((bw - 120) / W, (bh - 140) / H);
-  const z = PZ.apply(ZM, fit, bw / 2 - (Math.min(...xs) + W / 2) * fit, bh / 2 + (Math.min(...ys) + H / 2) * fit + 20, bw, bh);
+  const fit = Math.min((bw - 120) / W, (bh - 150) / H);
+  const z = PZ.apply(ZM, fit, bw / 2 - (Math.min(...xs) + W / 2) * fit, bh / 2 + (Math.min(...ys) + H / 2) * fit + 24, bw, bh);
   SC = z.SC; OX = z.OX; OY = z.OY;
   let g = "";
-  // the site and the level's plate
   g += `<polygon points="${pts(md.site)}" fill="#e8efe4" stroke="#b9c7b2" stroke-width="1" />`;
   if (!l.site) g += `<polygon points="${pts(l.fp)}" fill="#fff" stroke="#3a4048" stroke-width="2" />`;
-  // the roads (on the ground)
   if (l.ground) for (const r of md.roads) { const q = RC.outlineOf(r); if (q.length >= 3) g += `<polygon points="${pts(q)}" fill="${(RC.KINDS[r.kind] || RC.KINDS.veh).fill}" fill-opacity="0.45" stroke="${(RC.KINDS[r.kind] || RC.KINDS.veh).color}" stroke-width="0.8" pointer-events="none" />`; }
-  // the blocks above it (dashed), the buildings on the open site
-  for (const b of md.blocks) if (b.fp.length >= 3 && ((l.site && !b.on) || (!l.site && b.on === l.bid))) g += `<polygon points="${pts(b.fp)}" fill="${l.site ? "#d7dbe0" : "none"}" stroke="#6d7680" stroke-width="1" stroke-dasharray="${l.site ? "" : "6 4"}" pointer-events="none" /><text x="${sx(b.fp.reduce((s, p) => s + p[0], 0) / b.fp.length)}" y="${sy(b.fp.reduce((s, p) => s + p[1], 0) / b.fp.length)}" text-anchor="middle" font-size="11" fill="#5b6470" pointer-events="none">${esc(b.name || "")}</text>`;
-  // areas, obstacles, aisles, spaces, ramps
-  d.zones.forEach((q, i) => { g += `<polygon class="pk-z" data-pz2="${i}" points="${pts(q.pts)}" fill="rgba(91,127,166,.06)" stroke="#5b7fa6" stroke-width="${isSel("zone", i) ? 2.5 : 1}" stroke-dasharray="8 4" />`; });
-  d.aisles.forEach((a) => { g += `<polygon points="${pts(a.pts)}" fill="#eef1f4" stroke="none" pointer-events="none" />`; const c = cen(a.pts), bb = bbox(a.pts), along = bb[2] - bb[0] >= bb[3] - bb[1]; if (!a.cross && SC > 3) g += `<text x="${sx(c[0])}" y="${sy(c[1]) + 4}" text-anchor="middle" font-size="${Math.min(12, SC * 1.2)}" fill="#8a949e" pointer-events="none"${along ? "" : ` transform="rotate(-90 ${sx(c[0])} ${sy(c[1])})"`}>⟵ aisle ⟶</text>`; });
-  d.obst.forEach((q, i) => { g += `<polygon class="pk-o" data-po="${i}" points="${pts(q.pts)}" fill="url(#pk-hatch)" stroke="#3a4048" stroke-width="${isSel("obst", i) ? 2.5 : 1.2}" />`; });
-  const lost = new Set(P.reach({ bays: d.bays, aisles: d.aisles, entries: entriesOf(l, md, d, L) }).lost);
-  d.bays.forEach((b, i) => {
-    const S = P.STALLS[b.type] || P.STALLS.car, sel = isSel("bay", i), c = cen(b.pts);
-    g += `<polygon class="pk-b" data-pb="${i}" points="${pts(b.pts)}" fill="${lost.has(i) && d.aisles.length ? "#fde8e6" : "#fff"}" stroke="${sel ? "#f28022" : S.color}" stroke-width="${sel ? 2.5 : 1}" />`;
-    if (SC > 4) g += `<text x="${sx(c[0])}" y="${sy(c[1]) + 3}" text-anchor="middle" font-size="${Math.min(10, SC * 0.9)}" fill="${S.color}" pointer-events="none">${b.type === "dis" ? "♿" : b.type === "mc" ? "M" : b.type === "car" ? (b.ev === false ? "" : "⚡") : b.type.toUpperCase()}</text>`;
+  for (const b of md.blocks) if (b.fp.length >= 3 && ((l.site && !b.on) || (!l.site && b.on === l.bid))) g += `<polygon points="${pts(b.fp)}" fill="${l.site ? "#d7dbe0" : "none"}" stroke="#6d7680" stroke-width="1" stroke-dasharray="${l.site ? "" : "6 4"}" pointer-events="none" />`;
+  // the areas
+  X.ext.forEach((q, i) => { g += `<polygon class="pk-e" data-hit="ext:${i}" points="${pts(q)}" fill="rgba(91,127,166,.07)" stroke="#5b7fa6" stroke-width="${isSel("ext", i) ? 2.5 : 1.2}" stroke-dasharray="8 4" />`; });
+  // the grid
+  const G = P.gridLines(Object.assign({}, d.grid, { xs: P.parseSpacings(d.grid.xs), ys: P.parseSpacings(d.grid.ys) }));
+  for (const ln of G.lines) { g += `<line x1="${sx(ln.a[0])}" y1="${sy(ln.a[1])}" x2="${sx(ln.b[0])}" y2="${sy(ln.b[1])}" stroke="#c9a3a3" stroke-width="0.7" stroke-dasharray="10 3 2 3" pointer-events="none" />`; const bp = ln.k === "u" ? ln.b : ln.a; g += `<circle cx="${sx(bp[0])}" cy="${sy(bp[1])}" r="8" fill="#fff" stroke="#b07070" stroke-width="0.8" pointer-events="none" /><text x="${sx(bp[0])}" y="${sy(bp[1]) + 3.5}" text-anchor="middle" font-size="9" fill="#8a4a4a" pointer-events="none">${ln.lab}</text>`; }
+  // aisles, then the stalls
+  X.rows.bands.forEach((B, i) => {
+    const a = d.aisles[i], c = cen(B), ang = Math.atan2(a.path[1][1] - a.path[0][1], a.path[1][0] - a.path[0][0]) * 180 / Math.PI;
+    g += `<polygon class="pk-a" data-hit="aisle:${i}" points="${pts(B)}" fill="${isSel("aisle", i) ? "#fde3cc" : "#eef1f4"}" stroke="${isSel("aisle", i) ? "#f28022" : "#d5dbe1"}" stroke-width="${isSel("aisle", i) ? 2 : 0.8}" />`;
+    if (SC > 2.5) g += `<text x="${sx(c[0])}" y="${sy(c[1]) + 4}" text-anchor="middle" font-size="${Math.min(12, SC * 1.1)}" fill="#8a949e" pointer-events="none" transform="rotate(${-ang} ${sx(c[0])} ${sy(c[1])})">${a.way === 2 ? "⟵ ⟶" : "⟶"}</text>`;
   });
-  d.ramps.forEach((r, i) => {
-    const c = cen(r.pts), bb = bbox(r.pts), along = bb[2] - bb[0] >= bb[3] - bb[1], gr = P.rampChecks(rampOf(r));
-    g += `<polygon class="pk-r" data-pr2="${i}" points="${pts(r.pts)}" fill="url(#pk-ramp)" stroke="${isSel("ramp", i) ? "#f28022" : "#2e6f9e"}" stroke-width="${isSel("ramp", i) ? 2.5 : 1.5}" />`;
-    g += `<text x="${sx(c[0])}" y="${sy(c[1]) + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${gr.checks.some((q) => q.lvl === "bad") ? "#c62828" : "#2e6f9e"}" paint-order="stroke" stroke="#fff" stroke-width="3" pointer-events="none"${along ? "" : ` transform="rotate(-90 ${sx(c[0])} ${sy(c[1])})"`}>RAMP ${r.to === "down" ? "DN" : "UP"} ${gr.grad ? "1:" + f1(gr.grad) : ""}</text>`;
+  const lost = new Set(X.entries.length ? X.reach.lost : []);
+  X.rows.stalls.forEach((b, i) => {
+    const S = P.STALLS[b.type] || P.STALLS.car, sel = isSel("stall", i), c = cen(b.pts);
+    g += `<polygon class="pk-b" data-hit="stall:${i}" points="${pts(b.pts)}" fill="${sel ? "#fde3cc" : lost.has(i) ? "#fde8e6" : "#fff"}" stroke="${sel ? "#f28022" : S.color}" stroke-width="${sel ? 2 : 0.9}" />`;
+    if (SC > 4) g += `<text x="${sx(c[0])}" y="${sy(c[1]) + 3}" text-anchor="middle" font-size="${Math.min(10, SC * 0.85)}" fill="${S.color}" pointer-events="none">${b.type === "dis" ? "♿" : b.type === "mc" ? "M" : b.type === "car" ? (b.ev === false ? "" : "⚡") : b.type.toUpperCase()}</text>`;
   });
-  // the plate's corners to drag (its extent: these floors' own plate)
-  if (can && !l.site && TOOL === "select") l.fp.forEach((p, i) => { g += `<circle class="pk-v" data-pv="${i}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#7a6a55" stroke-width="2"><title>Drag to change the extent of these floors (their own plate in 2 · Massing)</title></circle>`; });
-  if (DRAG && DRAG.k === "rect" && DRAG.P1) { const [a, b] = [DRAG.P0, DRAG.P1]; g += `<rect x="${sx(Math.min(a[0], b[0]))}" y="${sy(Math.max(a[1], b[1]))}" width="${Math.abs(b[0] - a[0]) * SC}" height="${Math.abs(b[1] - a[1]) * SC}" fill="rgba(242,128,34,.12)" stroke="#f28022" stroke-dasharray="5 3" pointer-events="none" /><text x="${sx(Math.max(a[0], b[0])) + 6}" y="${sy(Math.min(a[1], b[1]))}" font-size="11" fill="#b4520a">${f1(Math.abs(b[0] - a[0]))} × ${f1(Math.abs(b[1] - a[1]))} m</text>`; }
-  // the scale
+  // columns, cores, obstacles
+  X.cols.forEach((c, i) => { const hit = c.extra ? `col:${d.cols.findIndex((q) => q.at[0] === c.at[0] && q.at[1] === c.at[1])}` : `gcol:${c.key}`; g += `<polygon class="pk-c" data-hit="${hit}" points="${pts(c.pts)}" fill="${SEL.some((s) => s.t + ":" + s.i === hit) ? "#f28022" : "#3a4048"}" />`; void i; });
+  if (SEL.some((s) => s.t === "grid")) for (const k of d.grid.colsOff || []) { const [i, j] = k.split(",").map(Number); if (G.u[i] == null || G.v[j] == null) continue; const p = G.P(G.u[i], G.v[j]); g += `<circle class="pk-c" data-hit="goff:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="5" fill="none" stroke="#3a4048" stroke-dasharray="2 2"><title>Click to put the column back</title></circle>`; }
+  d.cores.forEach((c, i) => { const cc = cen(c.pts); g += `<polygon class="pk-o" data-hit="core:${i}" points="${pts(c.pts)}" fill="url(#pk-hatch)" stroke="${isSel("core", i) ? "#f28022" : "#3a4048"}" stroke-width="${isSel("core", i) ? 2.5 : 1.2}" />${SC > 3 ? `<text x="${sx(cc[0])}" y="${sy(cc[1]) + 4}" text-anchor="middle" font-size="10" fill="#222" paint-order="stroke" stroke="#fff" stroke-width="3" pointer-events="none">${esc(c.label || "Core")}${c.from ? " ⛓" : ""}</text>` : ""}`; });
+  d.obst.forEach((q, i) => { g += `<polygon class="pk-o" data-hit="obst:${i}" points="${pts(q.pts)}" fill="url(#pk-hatch)" stroke="${isSel("obst", i) ? "#f28022" : "#6d7680"}" stroke-width="${isSel("obst", i) ? 2.5 : 1}" />`; });
+  // ramps: their band, an arrow on the centre line, the gradient
+  X.ramps.forEach((G2, i) => {
+    const r = d.ramps[i], S = G2.geom.S, mid = S[Math.floor(S.length / 2)], nx = S[Math.min(S.length - 1, Math.floor(S.length / 2) + 1)], ang = Math.atan2(nx[1] - mid[1], nx[0] - mid[0]) * 180 / Math.PI, bad = G2.checks.some((q) => q.lvl === "bad");
+    g += `<polygon class="pk-r" data-hit="ramp:${i}" points="${pts(G2.geom.band)}" fill="url(#pk-ramp)" stroke="${isSel("ramp", i) ? "#f28022" : "#2e6f9e"}" stroke-width="${isSel("ramp", i) ? 2.5 : 1.5}" />`;
+    g += `<polyline points="${pts(S)}" fill="none" stroke="#2e6f9e" stroke-width="1" stroke-dasharray="6 4" pointer-events="none" />`;
+    g += `<text x="${sx(mid[0])}" y="${sy(mid[1]) + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${bad ? "#c62828" : "#2e6f9e"}" paint-order="stroke" stroke="#fff" stroke-width="3" pointer-events="none" transform="rotate(${-ang} ${sx(mid[0])} ${sy(mid[1])})">${r.to === "down" ? "DN" : "UP"} ⟶ ${G2.grad ? "1:" + f1(G2.grad) : ""}</text>`;
+  });
+  // entries: a gate with an arrow into the area
+  d.entries.forEach((e, i) => { const q = gateOf(e), c = cen(q); g += `<polygon class="pk-n" data-hit="entry:${i}" points="${pts(q)}" fill="#e6f4ea" stroke="${isSel("entry", i) ? "#f28022" : "#2e7d32"}" stroke-width="2" /><text x="${sx(c[0])}" y="${sy(c[1]) + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#2e7d32" pointer-events="none">${e.kind === "out" ? "OUT" : e.kind === "in" ? "IN" : "IN / OUT"}</text>`; });
+  // the selected: handles (corners of an area, a ramp's points and curve handles, an aisle's ends, the grid's setting-out point)
+  if (can && TOOL === "select") for (const s of SEL) {
+    if (s.t === "ext") { const E = d.extents[s.i]; if (E && E.src !== "plate") E.pts.forEach((p, k) => { g += `<circle class="pk-v" data-hd="ext:${s.i}:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#5b7fa6" stroke-width="2" />`; const q2 = E.pts[(k + 1) % E.pts.length]; g += `<circle class="pk-v" data-hd="extm:${s.i}:${k}" cx="${sx((p[0] + q2[0]) / 2)}" cy="${sy((p[1] + q2[1]) / 2)}" r="5" fill="#5b7fa6" stroke="#fff"><title>Add a corner</title></circle>`; }); }
+    if (s.t === "ramp") { const r = d.ramps[s.i]; if (r) { r.path.forEach((v, k) => { g += `<circle class="pk-v" data-hd="rv:${s.i}:${k}" cx="${sx(v.p[0])}" cy="${sy(v.p[1])}" r="6" fill="#fff" stroke="#2e6f9e" stroke-width="2"><title>Drag; right-click to remove</title></circle>`; if (k < r.path.length - 1) { const m = AP.midOf(v.p, r.path[k + 1].p, v.b); g += `<rect class="pk-v" data-hd="rb:${s.i}:${k}" x="${sx(m[0]) - 5}" y="${sy(m[1]) - 5}" width="10" height="10" fill="#2e6f9e" stroke="#fff"><title>Drag to curve this segment; double-click for straight</title></rect>`; } }); } }
+    if (s.t === "aisle") { const a = d.aisles[s.i]; if (a) a.path.forEach((p, k) => { g += `<circle class="pk-v" data-hd="ae:${s.i}:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#f28022" stroke-width="2"><title>Drag the aisle's end</title></circle>`; }); }
+  }
+  if (can && d.grid.on && TOOL === "select") { const o = d.grid.o; g += `<g class="pk-v" data-hd="grid:0"><circle cx="${sx(o[0])}" cy="${sy(o[1])}" r="10" fill="#fff" stroke="#b07070" stroke-width="2" data-hd="grid:0"><title>The grid's setting-out point: drag it and the grid and its columns move</title></circle><text x="${sx(o[0])}" y="${sy(o[1]) + 4}" text-anchor="middle" font-size="12" fill="#8a4a4a" pointer-events="none">✥</text></g>`; }
+  // the dimensions of the one selected (as Revit): click a figure to type it
+  g += dimsSvg(X);
+  // what is being drawn
+  if (DRAW && DRAW.pts.length) { const Q = DRAW.pts.concat(DRAW.hover ? [DRAW.hover] : []); g += `<polyline points="${pts(Q)}" fill="${DRAW.k === "ext" ? "rgba(91,127,166,.08)" : "none"}" stroke="#f28022" stroke-width="2" stroke-dasharray="6 3" pointer-events="none" />`; DRAW.pts.forEach((p) => { g += `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="3.5" fill="#f28022" pointer-events="none" />`; }); }
+  if (DRAW && DRAW.hover && DRAW.hit) g += `<rect x="${sx(DRAW.hover[0]) - 5}" y="${sy(DRAW.hover[1]) - 5}" width="10" height="10" fill="none" stroke="#1f6feb" stroke-width="1.5" pointer-events="none" />`;
+  if (DRAG && DRAG.k === "rect" && DRAG.P1) { const [a, b] = [DRAG.P0, DRAG.P1]; g += `<rect x="${sx(Math.min(a[0], b[0]))}" y="${sy(Math.max(a[1], b[1]))}" width="${Math.abs(b[0] - a[0]) * SC}" height="${Math.abs(b[1] - a[1]) * SC}" fill="rgba(242,128,34,.1)" stroke="#f28022" stroke-dasharray="5 3" pointer-events="none" /><text x="${sx(Math.max(a[0], b[0])) + 6}" y="${sy(Math.min(a[1], b[1]))}" font-size="11" fill="#b4520a">${f1(Math.abs(b[0] - a[0]))} × ${f1(Math.abs(b[1] - a[1]))} m</text>`; }
+  if (DRAG && DRAG.k === "box" && DRAG.P1) { const [a, b] = [DRAG.P0, DRAG.P1]; g += `<rect x="${sx(Math.min(a[0], b[0]))}" y="${sy(Math.max(a[1], b[1]))}" width="${Math.abs(b[0] - a[0]) * SC}" height="${Math.abs(b[1] - a[1]) * SC}" fill="rgba(31,111,235,.08)" stroke="#1f6feb" stroke-dasharray="4 3" pointer-events="none" />`; }
+  if (DRAG && DRAG.hit) g += `<circle cx="${sx(DRAG.hit.p[0])}" cy="${sy(DRAG.hit.p[1])}" r="6" fill="none" stroke="#1f6feb" stroke-width="1.5" pointer-events="none" />`;
   const sb = SC > 8 ? 5 : SC > 3 ? 10 : 20;
   g += `<g transform="translate(16 ${bh - 22})"><rect width="${sb * SC}" height="5" fill="#333" /><text y="-4" font-size="10" fill="#333">${sb} m</text></g>`;
   const T = (id, lab, ttl) => `<button type="button" data-pt2="${id}" class="${TOOL === id ? "on" : ""}" title="${esc(ttl)}">${lab}</button>`;
-  host.innerHTML = `${can ? `<div class="un-bar pk-bar">${T("select", "↖ Select", "Click a space, ramp, obstacle or area; drag to move it")}${T("zone", "▭ Car park area", "Drag a rectangle: only that part is filled with spaces")}${T("obst", "▦ Obstacle", "Drag a rectangle: a core, a column zone, a wall the spaces keep clear of")}${T("ramp", "⇗ Ramp", "Drag a rectangle along the ramp: it rises to the level above (its length gives the gradient)")}${T("b:car", "+ Car", "Click: a 5 × 2.5 m space")}${T("b:dis", "+ ♿", "Click: an accessible space, 5 × 3.5 m")}${T("b:mc", "+ Motorcycle", "Click: a 2.4 × 1 m space")}${T("b:lgv", "+ L/UL", "Click: a loading bay for a light goods vehicle, 7 × 3.5 m")}${T("b:hgv", "+ L/UL heavy", "Click: a bay for a medium / heavy goods vehicle, 11 × 3.5 m")}<button type="button" data-pa="svg" title="The plan as SVG">SVG</button></div>` : ""}
+  host.innerHTML = `${can ? `<div class="un-bar pk-bar">${T("select", "↖ Select", "Click to select (Shift: more); drag to move (it snaps; Alt: free); Shift + drag on the empty plan: a box")}${T("ext", "⬠ Area", "The car park's area: click its corners (snapped to the plate), Enter to close")}${T("entry", "⇥ Entry", "Click an area's edge: an entry / exit")}${T("core", "▦ Core", "Drag a rectangle: a core (lifts, stairs) here")}${T("obst", "▧ Obstacle", "Drag a rectangle: anything the stalls keep clear of")}${T("col", "■ Column", "Click: a column off the grid")}${T("aisle", "⟷ Aisle", "Click its two ends: an aisle with a row of stalls each side")}${T("ramp", "⇗ Ramp", "Click the ramp's centre line, Enter to finish")}${T("b:car", "+ Car", "Click: a 5 × 2.5 m stall (free, not on an aisle)")}${T("b:dis", "+ ♿", "Click: an accessible stall")}${T("b:mc", "+ M/C", "Click: a motorcycle stall")}${T("b:lgv", "+ L/UL", "Click: a loading bay, 7 × 3.5 m")}<button type="button" data-pa="snap" class="${SNAPON ? "on" : ""}" title="Snap to the plate, the areas, the grid, the columns, the cores and the aisles">🧲 Snap</button><button type="button" data-pa="svg" title="The plan as SVG">SVG</button></div>` : ""}
     <svg width="${bw}" height="${bh}" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="pk-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#cfd4da"/><line x1="0" y1="0" x2="0" y2="6" stroke="#8a949e" stroke-width="1.2"/></pattern><pattern id="pk-ramp" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#e3eef7"/><path d="M0,8 L8,0" stroke="#9cc0dd" stroke-width="1"/></pattern></defs>${g}</svg>
-    ${popup(d)}${PZ.bar(document.body.classList.contains("st-planfull"))}`;
+    ${popup(X)}${PZ.bar(document.body.classList.contains("st-planfull"))}`;
 }
-const cen = (Q) => [Q.reduce((s, p) => s + p[0], 0) / Q.length, Q.reduce((s, p) => s + p[1], 0) / Q.length];
-const bbox = (Q) => [Math.min(...Q.map((p) => p[0])), Math.min(...Q.map((p) => p[1])), Math.max(...Q.map((p) => p[0])), Math.max(...Q.map((p) => p[1]))];
-const isSel = (t, i) => SEL && SEL.t === t && SEL.i === i;
-function popup(d) {
-  if (!SEL || !C.can()) return "";
-  const q = SEL.t === "bay" ? d.bays[SEL.i] : SEL.t === "ramp" ? d.ramps[SEL.i] : SEL.t === "obst" ? d.obst[SEL.i] : d.zones[SEL.i]; if (!q) return "";
-  const c = cen(q.pts), X = sx(c[0]) + 14, Y = sy(c[1]) - 10;
+/* the polygon of a selected thing (for its dimensions and moves) */
+function shapeOf(X, s) {
+  const d = X.d;
+  if (s.t === "stall") return (X.rows.stalls[s.i] || {}).pts;
+  if (s.t === "core") return (d.cores[s.i] || {}).pts;
+  if (s.t === "obst") return (d.obst[s.i] || {}).pts;
+  if (s.t === "col") { const c = d.cols[s.i]; return c ? P.columns(null, [c])[0].pts : null; }
+  if (s.t === "aisle") return X.rows.bands[s.i];
+  if (s.t === "entry") return d.entries[s.i] ? gateOf(d.entries[s.i]) : null;
+  if (s.t === "ramp") return X.ramps[s.i] ? X.ramps[s.i].geom.band : null;
+  if (s.t === "ext") return X.ext[s.i];
+  return null;
+}
+function dimsSvg(X) {
+  if (SEL.length !== 1 || !C.can()) return "";
+  const s = SEL[0], Q = shapeOf(X, s); if (!Q || s.t === "ext") return "";
+  const faces = [];
+  const add = (P0) => { if (!P0 || P0.length < 2 || P0 === Q) return; for (let i = 0; i < P0.length; i++) faces.push([P0[i], P0[(i + 1) % P0.length]]); };
+  add(X.l.fp); X.ext.forEach(add); X.d.cores.forEach((c) => add(c.pts)); X.d.obst.forEach((q) => add(q.pts)); X.cols.forEach((c) => add(c.pts));
+  if (s.t !== "aisle") X.rows.bands.forEach(add);
+  const ang = s.t === "aisle" ? Math.atan2(X.d.aisles[s.i].path[1][1] - X.d.aisles[s.i].path[0][1], X.d.aisles[s.i].path[1][0] - X.d.aisles[s.i].path[0][0]) : (X.d.grid.on ? X.d.grid.ang : 0) * Math.PI / 180;
+  const D = TD.dims(Q, { ang }, faces, 40);
+  dimsSvg.last = D;
+  let g = "";
+  D.forEach((dm, k) => {
+    const A = [sx(dm.a[0]), sy(dm.a[1])], B = [sx(dm.b[0]), sy(dm.b[1])], M2 = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    if (dm.len * SC < 18) return;
+    g += `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="#1f6feb" stroke-width="1" pointer-events="none" /><g class="pk-td" data-td="${k}"><rect x="${M2[0] - 24}" y="${M2[1] - 9}" width="48" height="16" rx="8" fill="#fff" stroke="#1f6feb" data-td="${k}" /><text x="${M2[0]}" y="${M2[1] + 3}" text-anchor="middle" font-size="10" font-weight="700" fill="#1f6feb" data-td="${k}">${Math.round(dm.len * 1000)}</text><title>Click and type the distance (mm): the selected one moves</title></g>`;
+  });
+  return g;
+}
+function popup(X) {
+  if (!SEL.length || !C.can()) return "";
+  const d = X.d, s = SEL[0], Q = shapeOf(X, s) || (s.t === "gcol" ? (X.cols.find((c) => c.key === s.i) || {}).pts : null);
+  const c = Q ? cen(Q) : [0, 0], Xp = Math.min(sx(c[0]) + 16, ($("#st-pplan").clientWidth || 900) - 360), Yp = Math.max(50, sy(c[1]) - 12);
   let h = "";
-  if (SEL.t === "bay") h = `<b>Space</b><select data-pbt>${Object.entries(P.STALLS).map(([k, s]) => `<option value="${k}"${q.type === k ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select><label class="st-chk"><input type="checkbox" data-pbe${q.ev !== false ? " checked" : ""}> EV charging-enabling</label>`;
-  else if (SEL.t === "ramp") h = `<b>Ramp</b><select data-prd><option value="up"${q.to !== "down" ? " selected" : ""}>up to the level above</option><option value="down"${q.to === "down" ? " selected" : ""}>down to the level below</option></select><button type="button" data-pa="rot">⟳ Turn</button>`;
-  else h = `<b>${SEL.t === "obst" ? "Obstacle" : "Car park area"}</b>`;
-  return `<div class="fl-pop" style="left:${X}px;top:${Y}px">${h}<button type="button" data-pa="del">Remove</button></div>`;
+  const many = SEL.length > 1;
+  if (SEL.every((q) => q.t === "stall")) {
+    const st = SEL.map((q) => X.rows.stalls[q.i]).filter(Boolean), ty = [...new Set(st.map((b) => b.type))];
+    h = `<b>${many ? `${SEL.length} stalls` : "Stall"}</b><select data-pst>${ty.length > 1 ? `<option selected disabled>mixed</option>` : ""}${Object.entries(P.STALLS).map(([k, q]) => `<option value="${k}"${ty.length === 1 && ty[0] === k ? " selected" : ""}>${esc(q.label)}</option>`).join("")}</select><label class="st-chk"><input type="checkbox" data-pse${st.every((b) => b.ev) ? " checked" : ""}> EV charging-enabling</label><button type="button" data-pa="del" title="The rest of the row moves up">Delete</button><button type="button" data-pa="gap" title="An empty space where it was">Leave a gap</button>`;
+  } else if (!many && s.t === "aisle") {
+    const a = d.aisles[s.i]; if (!a) return "";
+    const sd = (k, lab) => { const S = a.sides[k] || {}; return `<label>${lab} <select data-pas="${k}.angle">${[90, 60, 45, 30, 0].map((v) => `<option value="${v}"${+S.angle === v ? " selected" : ""}>${v}°</option>`).join("")}</select><select data-pas="${k}.stall">${["car", "mc", "lgv"].map((q) => `<option value="${q}"${(S.stall || "car") === q ? " selected" : ""}>${esc(P.STALLS[q].label)}</option>`).join("")}</select><label class="st-chk"><input type="checkbox" data-pas="${k}.fill"${S.fill !== false ? " checked" : ""}> stalls</label></label>`; };
+    h = `<b>Aisle</b><label>w <input type="number" step="0.1" data-paw value="${esc(a.w)}" style="width:4.2em"> m</label><select data-pway><option value="1"${a.way !== 2 ? " selected" : ""}>one-way</option><option value="2"${a.way === 2 ? " selected" : ""}>two-way</option></select>${sd("l", "left")}${sd("r", "right")}<button type="button" data-pa="flip" title="Turn its way round">⇄</button><button type="button" data-pa="del">Delete</button><small>${f1(Math.hypot(a.path[1][0] - a.path[0][0], a.path[1][1] - a.path[0][1]))} m · drag it across or by its ends</small>`;
+  } else if (!many && s.t === "ramp") {
+    const r = d.ramps[s.i]; if (!r) return "";
+    h = `<b>Ramp</b><select data-prk><option value="straight"${r.kind !== "helical" ? " selected" : ""}>straight</option><option value="helical"${r.kind === "helical" ? " selected" : ""}>helical</option></select><select data-prd><option value="up"${r.to !== "down" ? " selected" : ""}>up</option><option value="down"${r.to === "down" ? " selected" : ""}>down</option></select><label class="st-chk"><input type="checkbox" data-pr2w${r.twoWay ? " checked" : ""}> 2-way</label><label>w <input type="number" step="0.05" data-prw value="${esc(r.w || (r.twoWay ? 6 : 3.5))}" style="width:4em"> m</label><label>rise <input type="number" step="0.05" data-prz value="${esc(r.dz == null ? X.l.h : r.dz)}" style="width:4em"> m</label><label>1:<input type="number" step="0.5" data-prt value="${esc(r.target || 7)}" style="width:3.5em"></label><button type="button" data-pa="fitramp" title="Make it as long as the rise needs at this gradient">Fit the length</button><button type="button" data-pa="del">Delete</button>`;
+  } else if (!many && s.t === "core") {
+    const q = d.cores[s.i]; if (!q) return "";
+    h = `<b>Core</b><input data-pcl value="${esc(q.label || "")}" placeholder="label" style="width:8em">${q.from ? `<button type="button" data-pa="detach" title="Not linked to the tower's floor any more: move and change it here">Detach ⛓</button>` : ""}<button type="button" data-pa="del">Delete</button>`;
+  } else if (!many && s.t === "entry") {
+    const e = d.entries[s.i]; if (!e) return "";
+    h = `<b>Entry</b><select data-pek>${[["both", "in / out"], ["in", "in"], ["out", "out"]].map(([v, t]) => `<option value="${v}"${(e.kind || "both") === v ? " selected" : ""}>${t}</option>`).join("")}</select><label>w <input type="number" step="0.1" data-pew value="${esc(e.w || 7.3)}" style="width:4em"> m</label><button type="button" data-pa="del">Delete</button>`;
+  } else if (!many && s.t === "gcol") {
+    h = `<b>Grid column ${esc(s.i)}</b><button type="button" data-pa="omit">Omit it</button>`;
+  } else if (!many && s.t === "ext") {
+    const E = d.extents[s.i]; if (!E) return "";
+    h = `<b>Car park area</b><small>${f0(P.area(X.ext[s.i] || []))} m²${E.src === "plate" ? " · from the plate" : ""}</small><button type="button" data-pa="del">Delete</button>`;
+  } else h = `<b>${SEL.length} selected</b><button type="button" data-pa="del">Delete</button><small>drag to move them together; arrow keys nudge</small>`;
+  return `<div class="fl-pop" style="left:${Xp}px;top:${Yp}px">${h}</div>`;
 }
 
 /* ---------- edits */
 function onChange(ev) {
   const t = ev.target, md = model(); if (!md) return;
-  const L = levels(md), l = curLevel(L), d = l ? lvData(l.key) : null, p = store();
-  if (t.dataset.pk === "sel") { p.sel = t.value; SEL = null; C.save(); return render(); }
+  const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d, p = store();
+  if (t.dataset.pk === "sel") { p.sel = t.value; SEL = []; DRAW = null; C.save(); return render(); }
   if (!C.can()) return;
-  if (t.dataset.pf) { d.fill[t.dataset.pf] = t.dataset.pf === "cross" ? t.value : Number(t.value); return changed(); }
+  if (t.dataset.pf) { d.fill[t.dataset.pf] = t.dataset.pf === "cross" || t.dataset.pf === "stall" ? t.value : Number(t.value); return changed(); }
   if (t.dataset.pp) { p.prov[t.dataset.pp] = t.type === "checkbox" ? t.checked : Number(t.value); return changed(); }
-  if (t.dataset.pr) { const [i, k] = t.dataset.pr.split("."), r = d.ramps[+i]; if (!r) return; if (t.type === "checkbox") r[k] = t.checked; else if (k === "dz") r.dz = Number(t.value); else r[k] = t.value; return changed(); }
-  if (t.dataset.pbt != null && SEL && SEL.t === "bay") { const b = d.bays[SEL.i]; b.type = t.value; resize(b); return changed(); }
-  if (t.dataset.pbe != null && SEL && SEL.t === "bay") { const b = d.bays[SEL.i]; if (t.checked) delete b.ev; else b.ev = false; return changed(); }
-  if (t.dataset.prd != null && SEL && SEL.t === "ramp") { d.ramps[SEL.i].to = t.value; return changed(); }
-}
-/* a space given another type: its width (and length) to the type's, from its corner on the aisle side */
-function resize(b) {
-  const S = P.STALLS[b.type] || P.STALLS.car, Q = b.pts, e1 = [Q[1][0] - Q[0][0], Q[1][1] - Q[0][1]], e2 = [Q[3][0] - Q[0][0], Q[3][1] - Q[0][1]], l1 = Math.hypot(...e1) || 1, l2 = Math.hypot(...e2) || 1;
-  const wide = l1 <= l2 ? [e1, l1, e2, l2] : [e2, l2, e1, l1], u = [wide[0][0] / wide[1], wide[0][1] / wide[1]], v = [wide[2][0] / wide[3], wide[2][1] / wide[3]];
-  const o = Q[0], A = [o[0] + u[0] * S.w, o[1] + u[1] * S.w], B = [A[0] + v[0] * S.l, A[1] + v[1] * S.l], D = [o[0] + v[0] * S.l, o[1] + v[1] * S.l];
-  b.pts = [o, A, B, D].map((p) => [R3(p[0]), R3(p[1])]);
-}
-function onClick(ev) {
-  const btn = ev.target.closest("button"); if (!btn) return;
-  const host = $("#st-pplan");
-  if (btn.dataset.pz) return PZ.barClick(ZM, btn, host.getBoundingClientRect(), draw) && draw();
-  if (btn.dataset.pt2) { TOOL = btn.dataset.pt2; SEL = null; return draw(); }
-  const a = btn.dataset.pa; if (!a) return;
-  const md = model(); if (!md) return;
-  const L = levels(md), l = curLevel(L), d = lvData(l.key);
-  if (a === "svg") { const svg = host.querySelector("svg"); if (!svg) return; const c = svg.cloneNode(true); c.querySelectorAll(".pk-v").forEach((x) => x.remove()); const bl = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + c.outerHTML], { type: "image/svg+xml" }); const el = document.createElement("a"); el.href = URL.createObjectURL(bl); el.download = `${nameOf(l).replace(/[^\w\- ]+/g, "_")}.svg`; el.click(); return; }
-  if (!C.can()) return;
-  if (a === "fill") {
-    // the areas drawn, else the whole plate (on the open site: its open ground)
-    const plates = d.zones.length ? d.zones.map((z) => z.pts) : [l.fp];
-    const obs = obstaclesOf(l, md, d).concat(d.ramps.map((r) => grow(r.pts, 1)));
-    // spaces drawn by hand kept (accessible, loading, motorcycles)
-    const kept = d.bays.filter((b) => b.type !== "car");
-    const bays = [], aisles = [];
-    for (const pl of plates) { const f = P.autoFill(pl, Object.assign({}, d.fill, { aisle: Math.round(d.fill.aisle * 10) / 10, obstacles: obs.concat(kept.map((b) => b.pts)) })); bays.push(...f.bays); aisles.push(...f.aisles); }
-    d.bays = kept.concat(bays); d.aisles = aisles; SEL = null;
-    if (!bays.length) toast("No spaces fit: check the aisles' direction, the areas and the obstacles", true);
+  if (t.dataset.pg) {
+    const g = d.grid, k = t.dataset.pg;
+    if (k === "on") { g.on = t.checked; if (g.on && (!g.o || (!g.o[0] && !g.o[1]))) { const P0 = l.fp && l.fp.length ? l.fp : md.site; const b = bbox(P0); g.o = [R3(b[0]), R3(b[1])]; g.ang = R3(longestAng(P0)); } }
+    else if (k === "xs" || k === "ys") g[k] = t.value;
+    else if (k === "cw") g.col = [Number(t.value) || 0.6, g.col[1]];
+    else if (k === "ch") g.col = [g.col[0], Number(t.value) || 0.6];
+    else if (k === "ox") g.o = [Number(t.value) || 0, g.o[1]];
+    else if (k === "oy") g.o = [g.o[0], Number(t.value) || 0];
+    else if (k === "poff") return;
+    else g[k] = Number(t.value);
     return changed();
   }
-  if (a === "clear") { d.bays = []; d.aisles = []; SEL = null; return changed(); }
-  if (a === "dis") {
-    // the accessible spaces needed for this level's cars, nearest the first entry: two spaces turned into one 3.5 m space where they sit side by side
-    const need = P.accessibleFor(d.bays.filter((b) => b.type === "car" || b.type === "dis").length) - d.bays.filter((b) => b.type === "dis").length;
-    if (need <= 0) return toast("This level has the accessible spaces BFA 2008 asks for");
-    const E = entriesOf(l, md, d, L), e = E.length ? cen(E[0]) : cen(l.fp);
-    const cars = d.bays.map((b, i) => ({ b, i, d: Math.hypot(cen(b.pts)[0] - e[0], cen(b.pts)[1] - e[1]) })).filter((q) => q.b.type === "car").sort((p, q) => p.d - q.d);
-    let made = 0; const gone = new Set();
-    for (const q of cars) { if (made >= need) break; if (gone.has(q.i)) continue; const nb = cars.find((r) => r.i !== q.i && !gone.has(r.i) && Math.hypot(cen(r.b.pts)[0] - cen(q.b.pts)[0], cen(r.b.pts)[1] - cen(q.b.pts)[1]) < 2.6); if (!nb) continue; q.b.type = "dis"; resize(q.b); gone.add(nb.i); made++; }
-    d.bays = d.bays.filter((_, i) => !gone.has(i));
-    toast(`${made} accessible space${made === 1 ? "" : "s"} made (3.5 m, each from two)`);
+  const s = SEL[0];
+  if (t.dataset.pst != null) { for (const q of SEL) { const st = X.rows.stalls[q.i]; if (!st) continue; if (st.free) { const f = d.free[X.rows.stalls.filter((z) => z.free).indexOf(st)]; if (f) { f.type = t.value; resizeFree(f); } } } stallsEdit(X, (it) => { it.type = t.value; }); return changed(); }
+  if (t.dataset.pse != null) { stallsEdit(X, (it) => { if (t.checked) delete it.ev; else it.ev = false; }); return changed(); }
+  if (s && s.t === "aisle") {
+    const a = d.aisles[s.i];
+    if (t.dataset.paw != null) { a.w = Math.max(3, Number(t.value) || 6); return changed(); }
+    if (t.dataset.pway != null) { a.way = +t.value; a.w = P.aisleFor((a.sides.l || {}).angle || 90, a.way).want; return changed(); }
+    if (t.dataset.pas) { const [k, f] = t.dataset.pas.split("."), S = a.sides[k]; if (f === "fill") S.fill = t.checked; else if (f === "angle") { S.angle = +t.value; a.w = Math.max(P.aisleFor(a.sides.l.angle, a.way).want, P.aisleFor(a.sides.r.angle, a.way).want); } else S.stall = t.value; return changed(); }
+  }
+  if (s && s.t === "ramp") {
+    const r = d.ramps[s.i];
+    if (t.dataset.prk != null) { r.kind = t.value; return changed(); }
+    if (t.dataset.prd != null) { r.to = t.value; return changed(); }
+    if (t.dataset.pr2w != null) { r.twoWay = t.checked; r.w = t.checked ? 6 : 3.5; return changed(); }
+    if (t.dataset.prw != null) { r.w = Number(t.value) || 3.5; return changed(); }
+    if (t.dataset.prz != null) { r.dz = Number(t.value); return changed(); }
+    if (t.dataset.prt != null) { r.target = Number(t.value) || 7; return changed(); }
+  }
+  if (s && s.t === "core" && t.dataset.pcl != null) { d.cores[s.i].label = t.value; return changed(); }
+  if (s && s.t === "entry") { const e = d.entries[s.i]; if (t.dataset.pek != null) e.kind = t.value; if (t.dataset.pew != null) e.w = Number(t.value) || 7.3; return changed(); }
+}
+/* each selected stall on a row: its item edited, fn(item, side) - the row's fill up to it written out as items first
+   (the same places: the fill goes on from where the items end) */
+function stallsEdit(X, fn) {
+  const st = SEL.filter((q) => q.t === "stall").map((q) => X.rows.stalls[q.i]).filter((b) => b && !b.free), rows = new Map();
+  for (const b of st) { const k = b.aisle + "|" + b.side; if (!rows.has(k)) rows.set(k, []); rows.get(k).push(b); }
+  for (const [k, list] of rows) {
+    const [ai, side] = k.split("|"), a = X.d.aisles[+ai], S = a && a.sides[side]; if (!S) continue;
+    S.items = Array.isArray(S.items) ? S.items : [];
+    const maxK = Math.max(-1, ...list.filter((b) => b.item == null).map((b) => b.k)), map = new Map();
+    if (maxK >= 0) for (const b of X.rows.stalls.filter((q) => !q.free && q.aisle === +ai && q.side === side && q.item == null && q.k <= maxK).sort((p, q) => p.k - q.k)) { S.items.push(S.ev === false ? { type: S.stall || "car", ev: false } : { type: S.stall || "car" }); map.set(b.k, S.items.length - 1); }
+    for (const b of list) { const idx = b.item != null ? b.item : map.get(b.k); if (idx != null && S.items[idx]) fn(S.items[idx], S); }
+  }
+}
+const toGap = (it, S) => { const z = P.stallSize(it.type || S.stall || "car", S.angle == null ? 90 : S.angle); delete it.type; delete it.ev; it.gap = R3(z.pitch); };
+function resizeFree(f) {
+  const S = P.STALLS[f.type] || P.STALLS.car, Q = f.pts, e1 = [Q[1][0] - Q[0][0], Q[1][1] - Q[0][1]], e2 = [Q[3][0] - Q[0][0], Q[3][1] - Q[0][1]], l1 = Math.hypot(...e1) || 1, l2 = Math.hypot(...e2) || 1;
+  const u = [e1[0] / l1, e1[1] / l1], v = [e2[0] / l2, e2[1] / l2], o = Q[0];
+  f.pts = [o, [o[0] + u[0] * S.w, o[1] + u[1] * S.w], [o[0] + u[0] * S.w + v[0] * S.l, o[1] + u[1] * S.w + v[1] * S.l], [o[0] + v[0] * S.l, o[1] + v[1] * S.l]].map(RP);
+}
+function longestAng(Pl) { let best = 0, bl = 0; for (let i = 0; i < Pl.length; i++) { const a = Pl[i], b = Pl[(i + 1) % Pl.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > bl) { bl = L; best = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI; } } while (best < -90) best += 180; while (best > 90) best -= 180; return best; }
+function onClick(ev) {
+  const btn = ev.target.closest("button,[data-td]"); if (!btn) return;
+  const host = $("#st-pplan");
+  if (btn.dataset.pz) { PZ.barClick(ZM, btn, host.getBoundingClientRect(), () => draw()); return draw(); }
+  if (btn.dataset.pt2) { TOOL = btn.dataset.pt2; SEL = []; DRAW = ["ext", "ramp", "aisle"].includes(TOOL) ? { k: TOOL, pts: [] } : null; return draw(); }
+  if (btn.dataset.td != null) return typeDim(btn, +btn.dataset.td);
+  if (btn.dataset.psel) { const [t, i] = btn.dataset.psel.split(":"); SEL = [{ t, i: +i }]; return render(); }
+  const md = model(); if (!md) return;
+  const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d;
+  if (btn.dataset.pcore && C.can()) {
+    const t = towerCores().find((q) => q.group === btn.dataset.pcore); if (!t) return;
+    for (const [k, pc] of t.pieces.entries()) if (!d.cores.some((c) => c.from === t.group + ":" + k)) d.cores.push({ pts: pc.pts, kind: pc.kind, label: pc.label, from: t.group + ":" + k });
+    toast(`${t.pieces.length} core piece${t.pieces.length > 1 ? "s" : ""} carried down (they follow the tower's floor; Detach one to change it here)`); return changed();
+  }
+  const a = btn.dataset.pa; if (!a) return;
+  if (a === "svg") { const svg = host.querySelector("svg"); if (!svg) return; const c = svg.cloneNode(true); c.querySelectorAll(".pk-v,.pk-td").forEach((x) => x.remove()); const bl = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + c.outerHTML], { type: "image/svg+xml" }); const el = document.createElement("a"); el.href = URL.createObjectURL(bl); el.download = `${nameOf(l).replace(/[^\w\- ]+/g, "_")}.svg`; el.click(); return; }
+  if (a === "snap") { SNAPON = !SNAPON; return draw(); }
+  if (!C.can()) return;
+  if (a === "fromplate") {
+    const v = Number(($("[data-pg=poff]") || {}).value); const off = isFinite(v) ? Math.max(0, v) : 0.5;
+    const e = d.extents.find((q) => q.src === "plate"); if (e) e.off = off; else d.extents.push({ src: "plate", off });
     return changed();
+  }
+  if (a === "gridedge") { d.grid.ang = R3(longestAng(l.fp && l.fp.length ? l.fp : md.site)); return changed(); }
+  if (a === "filledge") { d.fill.angle = d.grid.on ? d.grid.ang : R3(longestAng(X.ext[0] || l.fp || md.site)); return changed(); }
+  if (a === "fill") {
+    const areas = X.ext.length ? X.ext : l.site ? [] : [l.fp];
+    if (!areas.length) return toast("Draw the car park's area first (on the open site)", true);
+    const obs = [...X.cols.map((c) => c.pts), ...d.cores.map((c) => c.pts), ...d.obst.map((q) => q.pts), ...X.ramps.map((g) => grow(g.geom.band, 0.5)), ...d.free.map((f) => f.pts)];
+    if (l.site) for (const b of md.blocks) if (!b.on && b.fp.length >= 3) obs.push(b.fp);
+    const t0 = Date.now();
+    const R = P.autoAisles(areas, { angle: d.fill.angle, way: d.fill.way, th: d.fill.th, stall: d.fill.stall, cross: d.fill.cross, obstacles: obs, entries: d.entries.map((e) => ({ at: e.at })), grid: Object.assign({}, d.grid, { xs: P.parseSpacings(d.grid.xs), ys: P.parseSpacings(d.grid.ys) }) });
+    d.aisles = R.aisles; SEL = [];
+    if (!R.aisles.length) toast("No aisles fit: try another direction, a smaller aisle, or check the area and the obstacles", true);
+    else toast(`${R.n} stalls on ${R.aisles.length} aisles (${Date.now() - t0} ms)`);
+    return changed();
+  }
+  if (a === "clear") { d.aisles = []; SEL = []; return changed(); }
+  if (a === "dis") {
+    const cars = X.rows.stalls.filter((b) => b.type === "car" || b.type === "dis"), need = P.accessibleFor(cars.length) - cars.filter((b) => b.type === "dis").length;
+    if (need <= 0) return toast("This level has the accessible stalls BFA 2008 asks for");
+    const E = X.entries.length ? cen(X.entries[0]) : cen(l.fp), order = X.rows.stalls.map((b, i) => ({ b, i, dd: Math.hypot(cen(b.pts)[0] - E[0], cen(b.pts)[1] - E[1]) })).filter((q) => q.b.type === "car" && !q.b.free).sort((p, q) => p.dd - q.dd);
+    SEL = order.slice(0, need).map((q) => ({ t: "stall", i: q.i }));
+    stallsEdit(X, (it) => { it.type = "dis"; });
+    SEL = []; toast(`${need} accessible stall${need > 1 ? "s" : ""} (3.5 m) nearest the entry; the rows re-laid round them`); return changed();
   }
   if (a === "usegfa") {
-    // each car park group's GFA % from the shares of its floors
-    const m = C.study().massing, pr = store().prov;
-    const by = new Map(); for (const q of L.filter((x) => !x.site && x.use === "car")) { const sh = P.disregard({ below: q.below, above: q.carAbove, ground: q.ground, constraint: !!pr.constraint, ev: lvData(q.key).bays.every((b) => b.ev !== false) }); const k = q.bid + "|" + q.gi; const o = by.get(k) || { s: 0, n: 0 }; o.s += sh; o.n++; by.set(k, o); }
+    const m = C.study().massing, pr = store().prov, by = new Map();
+    for (const q of L.filter((x) => !x.site && x.use === "car")) { const st = derive(q, md, L).rows.stalls, sh = P.disregard({ below: q.below, above: q.carAbove, ground: q.ground, constraint: !!pr.constraint, ev: st.every((b) => b.ev !== false) }), k = q.bid + "|" + q.gi, o = by.get(k) || { s: 0, n: 0 }; o.s += sh; o.n++; by.set(k, o); }
     for (const [k, o] of by) { const [bid, gi] = k.split("|"), b = (m.blocks || []).find((x) => x.id === bid); if (b && b.groups[+gi]) b.groups[+gi].acc = R3((1 - o.s / o.n) * 100); }
     toast("The car park floors' GFA % set in 2 · Massing"); return changed();
   }
   if (a === "del") return delSel();
-  if (a === "rot" && SEL && SEL.t === "ramp") { const r = d.ramps[SEL.i], c = cen(r.pts); r.pts = r.pts.map(([x, y]) => [R3(c[0] - (y - c[1])), R3(c[1] + (x - c[0]))]); return changed(); }
+  if (a === "gap") { stallsEdit(X, toGap); SEL = []; return changed(); }
+  if (a === "flip" && SEL[0] && SEL[0].t === "aisle") { const x = d.aisles[SEL[0].i]; x.path.reverse(); const t2 = x.sides.l; x.sides.l = x.sides.r; x.sides.r = t2; return changed(); }
+  if (a === "fitramp" && SEL[0] && SEL[0].t === "ramp") { const r = d.ramps[SEL[0].i]; const f = P.fitToGradient(Object.assign({}, r, { dz: r.dz == null ? l.h : r.dz }), r.target || 7); r.path = f.path; r.target = f.target; return changed(); }
+  if (a === "detach" && SEL[0] && SEL[0].t === "core") { delete d.cores[SEL[0].i].from; return changed(); }
+  if (a === "omit" && SEL[0] && SEL[0].t === "gcol") { (d.grid.colsOff = d.grid.colsOff || []).push(SEL[0].i); SEL = [{ t: "grid", i: 0 }]; return changed(); }
 }
-function grow(Q, m) { const b = bbox(Q); return [[b[0] - m, b[1] - m], [b[2] + m, b[1] - m], [b[2] + m, b[3] + m], [b[0] - m, b[3] + m]]; }
+function grow(Q, m) { const c = cen(Q); return Q.map((p) => { const dx = p[0] - c[0], dy = p[1] - c[1], L = Math.hypot(dx, dy) || 1; return [p[0] + dx / L * m, p[1] + dy / L * m]; }); }
 function delSel() {
-  const md = model(); if (!md || !SEL) return;
-  const l = curLevel(levels(md)), d = lvData(l.key), k = { bay: "bays", ramp: "ramps", obst: "obst", zone: "zones" }[SEL.t];
-  d[k].splice(SEL.i, 1); SEL = null; changed();
+  const md = model(); if (!md || !SEL.length) return;
+  const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d;
+  // stalls on rows: their items out (the rest move up); free ones out
+  const st = SEL.filter((q) => q.t === "stall").map((q) => X.rows.stalls[q.i]).filter(Boolean);
+  const freeGone = new Set(st.filter((b) => b.free).map((b) => X.rows.stalls.filter((z) => z.free).indexOf(b)));
+  if (st.some((b) => !b.free)) { stallsEdit(X, (it) => { it.del = true; }); for (const a of d.aisles) for (const k of ["l", "r"]) if (a.sides[k]) a.sides[k].items = (a.sides[k].items || []).filter((it) => !it.del); }
+  d.free = d.free.filter((_, i) => !freeGone.has(i));
+  const rm = (k, t) => { const idx = new Set(SEL.filter((q) => q.t === t).map((q) => q.i)); d[k] = d[k].filter((_, i) => !idx.has(i)); };
+  rm("aisles", "aisle"); rm("cores", "core"); rm("obst", "obst"); rm("ramps", "ramp"); rm("entries", "entry"); rm("extents", "ext"); rm("cols", "col");
+  for (const q of SEL.filter((z) => z.t === "gcol")) (d.grid.colsOff = d.grid.colsOff || []).push(q.i);
+  SEL = []; changed();
+}
+/* the selected moved by dd: aisles, cores, obstacles, free stalls, columns, entries, ramps, areas (drawn ones) */
+function moveSel(dd) {
+  const md = model(), L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d, mv = (p) => RP([p[0] + dd[0], p[1] + dd[1]]);
+  const freeIdx = X.rows.stalls.filter((z) => z.free);
+  for (const s of SEL) {
+    if (s.t === "aisle" && d.aisles[s.i]) d.aisles[s.i].path = d.aisles[s.i].path.map(mv);
+    if (s.t === "core" && d.cores[s.i]) { d.cores[s.i].pts = d.cores[s.i].pts.map(mv); delete d.cores[s.i].from; }
+    if (s.t === "obst" && d.obst[s.i]) d.obst[s.i].pts = d.obst[s.i].pts.map(mv);
+    if (s.t === "col" && d.cols[s.i]) d.cols[s.i].at = mv(d.cols[s.i].at);
+    if (s.t === "entry" && d.entries[s.i]) d.entries[s.i].at = mv(d.entries[s.i].at);
+    if (s.t === "ramp" && d.ramps[s.i]) d.ramps[s.i].path = AP.moved(d.ramps[s.i].path, dd).map((v) => ({ p: RP(v.p), b: v.b }));
+    if (s.t === "ext" && d.extents[s.i] && d.extents[s.i].src !== "plate") d.extents[s.i].pts = d.extents[s.i].pts.map(mv);
+    if (s.t === "grid") d.grid.o = mv(d.grid.o);
+    if (s.t === "stall") { const b = X.rows.stalls[s.i]; if (b && b.free) { const f = d.free[freeIdx.indexOf(b)]; if (f) f.pts = f.pts.map(mv); } }
+  }
+  // row stalls moved: they leave their rows (a gap where each was) and stand free where they are put
+  const rowSt = SEL.filter((q) => q.t === "stall").map((q) => X.rows.stalls[q.i]).filter((b) => b && !b.free);
+  if (rowSt.length) { const keep = rowSt.map((b) => ({ pts: b.pts.map(mv), type: b.type, ev: b.ev })); stallsEdit(X, toGap); d.free.push(...keep); SEL = []; }
+}
+/* a dimension typed: the one selected moves along it */
+function typeDim(el, k) {
+  const D = (dimsSvg.last || [])[k]; if (!D) return;
+  const host = $("#st-pplan"), hb = host.getBoundingClientRect(), b = el.getBoundingClientRect();
+  const old = host.querySelector(".un-dimin"); if (old) old.remove();
+  const inp = document.createElement("input"); inp.type = "number"; inp.step = "10"; inp.className = "un-dimin"; inp.value = Math.round(D.len * 1000); inp.title = "mm";
+  inp.style.left = (b.left + b.width / 2 - hb.left - 36) + "px"; inp.style.top = (b.top + b.height / 2 - hb.top - 12) + "px";
+  host.appendChild(inp); inp.focus(); inp.select();
+  let done = false; const close = () => { if (done) return; done = true; inp.remove(); };
+  inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") { ev.preventDefault(); close(); } else if (ev.key === "Enter") { ev.preventDefault(); const v = Number(inp.value) / 1000; close(); if (isFinite(v) && v >= 0) { moveSel(TD.moveFor(D, v)); changed(); } } });
+  inp.addEventListener("blur", close); inp.addEventListener("pointerdown", (ev) => ev.stopPropagation());
 }
 
+/* ---------- drawing (areas, ramps, aisles), placing, selecting, dragging */
+function finishDraw() {
+  const md = model(); if (!md || !DRAW) return;
+  const L = levels(md), l = curLevel(L), d = lvData(l.key), Q = DRAW.pts.map(RP), k = DRAW.k;
+  DRAW = null;
+  if (k === "ext" && Q.length >= 3) { d.extents.push({ pts: Q, src: "draw" }); SEL = [{ t: "ext", i: d.extents.length - 1 }]; }
+  else if (k === "ramp" && Q.length >= 2) { const up = L[L.indexOf(l) + 1]; d.ramps.push({ path: Q.map((p) => ({ p, b: 0 })), w: 3.5, kind: "straight", to: "up", dz: up && !up.site ? R3(up.z0 - l.z0) : R3(l.h || 3.6), target: 7 }); SEL = [{ t: "ramp", i: d.ramps.length - 1 }]; }
+  else if (k === "aisle" && Q.length >= 2) { const sd = () => ({ angle: d.fill.th, stall: d.fill.stall, items: [], fill: true, start: 0 }); d.aisles.push({ path: [Q[0], Q[Q.length - 1]], w: P.aisleFor(d.fill.th, d.fill.way).want, way: d.fill.way, sides: { l: sd(), r: sd() } }); SEL = [{ t: "aisle", i: d.aisles.length - 1 }]; }
+  TOOL = "select"; changed();
+}
+function hitOf(el) { const h = el && el.closest && el.closest("[data-hit]"); if (!h) return null; const [t, i] = h.dataset.hit.split(":"); return { t, i: t === "gcol" || t === "goff" ? i + (h.dataset.hit.split(":")[2] ? ":" + h.dataset.hit.split(":")[2] : "") : +i }; }
 function wirePlan(host) {
   host.addEventListener("wheel", (ev) => { if (ev.target.closest(".pz-bar,.pk-bar,.fl-pop")) return; ev.preventDefault(); if (PZ.wheel(ZM, ev, host.getBoundingClientRect())) draw(); }, { passive: false });
+  host.addEventListener("dblclick", (ev) => {
+    const h = ev.target.closest("[data-hd]"); if (!h || !C.can()) { if (DRAW) finishDraw(); return; }
+    const [k, i, j] = h.dataset.hd.split(":"); const md = model(), l = curLevel(levels(md)), d = lvData(l.key);
+    if (k === "rb") { d.ramps[+i].path[+j].b = 0; changed(); }
+  });
+  host.addEventListener("contextmenu", (ev) => {
+    const h = ev.target.closest("[data-hd]"); if (!h || !C.can()) return; ev.preventDefault();
+    const [k, i, j] = h.dataset.hd.split(":"); const md = model(), l = curLevel(levels(md)), d = lvData(l.key);
+    if (k === "rv" && d.ramps[+i].path.length > 2) { d.ramps[+i].path.splice(+j, 1); changed(); }
+    if (k === "ext" && d.extents[+i].pts.length > 3) { d.extents[+i].pts.splice(+j, 1); changed(); }
+  });
   host.addEventListener("pointerdown", (ev) => {
-    if (ev.target.closest(".pz-bar,.pk-bar,.fl-pop")) return;
+    if (ev.target.closest(".pz-bar,.pk-bar,.fl-pop,.un-dimin,[data-td]")) return;
     if (PZ.down(ZM, ev)) { DRAG = null; return; }
     const md = model(); if (!md) return;
-    const L = levels(md), l = curLevel(L), d = lvData(l.key), t = ev.target, P0 = toPlan(ev), can = C.can();
-    const q = (v) => Math.round(v * 10) / 10;
-    if (can && (TOOL === "zone" || TOOL === "obst" || TOOL === "ramp")) { DRAG = { k: "rect", P0: [q(P0[0]), q(P0[1])], P1: null }; host.setPointerCapture(ev.pointerId); return; }
-    if (can && TOOL.startsWith("b:")) {
-      const S = P.STALLS[TOOL.slice(2)], a = d.fill.angle * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]], o = [P0[0] - u[0] * S.w / 2 - v[0] * S.l / 2, P0[1] - u[1] * S.w / 2 - v[1] * S.l / 2];
-      d.bays.push({ type: TOOL.slice(2), pts: [o, [o[0] + u[0] * S.w, o[1] + u[1] * S.w], [o[0] + u[0] * S.w + v[0] * S.l, o[1] + u[1] * S.w + v[1] * S.l], [o[0] + v[0] * S.l, o[1] + v[1] * S.l]].map((p) => [R3(p[0]), R3(p[1])]) });
-      SEL = { t: "bay", i: d.bays.length - 1 }; TOOL = "select"; return changed();
+    const L = levels(md), l = curLevel(L), X = LAST && LAST.l.key === l.key ? LAST : derive(l, md, L), d = X.d, can = C.can(), P0 = toPlan(ev);
+    const sn = (p) => (SNAPON && !ev.altKey ? SN.snap(p, snapGeo(X), 10 / SC, 0.05) : { p, kind: "free" });
+    if (can && DRAW) { const s = sn(P0); if (DRAW.k === "ext" && DRAW.pts.length >= 3 && Math.hypot(s.p[0] - DRAW.pts[0][0], s.p[1] - DRAW.pts[0][1]) * SC < 10) return finishDraw(); DRAW.pts.push(RP(s.p)); if (DRAW.k === "aisle" && DRAW.pts.length === 2) return finishDraw(); return draw(); }
+    if (can && (TOOL === "core" || TOOL === "obst")) { DRAG = { k: "rect", P0: RP(sn(P0).p), P1: null }; host.setPointerCapture(ev.pointerId); return; }
+    if (can && TOOL === "entry") {
+      // on the nearest edge of an area (or the plate): turned with it
+      const polys = X.ext.length ? X.ext : [l.fp]; let best = null;
+      for (const Q of polys) for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], q = AP.nearest([a, b], P0); if (!best || q.d < best.d) best = { d: q.d, p: q.p, ang: Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI, Q }; }
+      if (!best) return;
+      // its arrow into the area: the edge's left is inside for an anticlockwise outline
+      const cw = P.area(best.Q) && signedArea(best.Q) < 0;
+      d.entries.push({ at: RP(best.p), ang: R3(cw ? best.ang + 180 : best.ang), w: 7.3, kind: "both" }); SEL = [{ t: "entry", i: d.entries.length - 1 }]; TOOL = "select"; return changed();
     }
-    const hit = t.dataset.pb != null ? { t: "bay", i: +t.dataset.pb } : t.dataset.pr2 != null ? { t: "ramp", i: +t.dataset.pr2 } : t.dataset.po != null ? { t: "obst", i: +t.dataset.po } : t.dataset.pz2 != null ? { t: "zone", i: +t.dataset.pz2 } : null;
-    if (t.dataset.pv != null && can) { DRAG = { k: "vert", i: +t.dataset.pv, l, fp: l.fp.map((p) => p.slice()), moved: false }; host.setPointerCapture(ev.pointerId); return; }
-    if (hit) { SEL = hit; DRAG = can ? { k: "move", hit, P0, orig: JSON.parse(JSON.stringify(d[{ bay: "bays", ramp: "ramps", obst: "obst", zone: "zones" }[hit.t]][hit.i].pts)), moved: false } : null; host.setPointerCapture(ev.pointerId); return draw(); }
+    if (can && TOOL === "col") { d.cols.push({ at: RP(sn(P0).p), w: d.grid.col[0], h: d.grid.col[1], ang: d.grid.on ? d.grid.ang : 0 }); SEL = [{ t: "col", i: d.cols.length - 1 }]; return changed(); }
+    if (can && TOOL.startsWith("b:")) {
+      const type = TOOL.slice(2), S = P.STALLS[type], a = (d.grid.on ? d.grid.ang : d.fill.angle) * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]], c = sn(P0).p, o = [c[0] - u[0] * S.w / 2 - v[0] * S.l / 2, c[1] - u[1] * S.w / 2 - v[1] * S.l / 2];
+      d.free.push({ type, pts: [o, [o[0] + u[0] * S.w, o[1] + u[1] * S.w], [o[0] + u[0] * S.w + v[0] * S.l, o[1] + u[1] * S.w + v[1] * S.l], [o[0] + v[0] * S.l, o[1] + v[1] * S.l]].map(RP) });
+      TOOL = "select"; return changed();
+    }
+    // handles
+    const hd = ev.target.closest("[data-hd]");
+    if (hd && can) { const [k, i, j] = hd.dataset.hd.split(":"); if (k === "extm") { const E = d.extents[+i], a = E.pts[+j], b = E.pts[(+j + 1) % E.pts.length]; E.pts.splice(+j + 1, 0, RP([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])); return changed(); } DRAG = { k: "hd", h: k, i: +i, j: +j || 0, P0, orig: JSON.parse(JSON.stringify(k === "grid" ? d.grid.o : k === "ae" ? d.aisles[+i].path : k.startsWith("r") ? d.ramps[+i].path : d.extents[+i].pts)), moved: false }; host.setPointerCapture(ev.pointerId); return; }
+    const hit = hitOf(ev.target);
+    if (hit && hit.t === "goff") { d.grid.colsOff = (d.grid.colsOff || []).filter((q) => q !== hit.i); return changed(); }
+    if (hit) {
+      // Shift: a click adds it to (or takes it from) the selection; a drag draws a box
+      if (ev.shiftKey || ev.ctrlKey || ev.metaKey) { DRAG = { k: "box", P0, P1: null, toggle: hit, sx: ev.clientX, sy: ev.clientY }; host.setPointerCapture(ev.pointerId); return; }
+      if (!isSel(hit.t, hit.i)) SEL = [hit];
+      DRAG = can ? { k: "move", P0, last: [0, 0], moved: false, shape: SEL.map((s) => shapeOf(X, s) || []).flat(), snap: JSON.stringify(store()) } : null;
+      host.setPointerCapture(ev.pointerId); return render();
+    }
+    if (ev.shiftKey) { DRAG = { k: "box", P0, P1: null, sx: ev.clientX, sy: ev.clientY }; host.setPointerCapture(ev.pointerId); return; }
     DRAG = { k: "pan", x: ev.clientX, y: ev.clientY, px: ZM.px, py: ZM.py, moved: false }; host.setPointerCapture(ev.pointerId);
   });
   host.addEventListener("pointermove", (ev) => {
     if (PZ.move(ZM, ev, host.getBoundingClientRect())) return draw();
+    if (DRAW && !DRAG) { const X = LAST; if (!X) return; const s = SNAPON && !ev.altKey ? SN.snap(toPlan(ev), snapGeo(X), 10 / SC, 0.05) : { p: toPlan(ev), kind: "free" }; DRAW.hover = s.p; DRAW.hit = s.kind === "point" || s.kind === "cross" || s.kind === "line"; if (!draw.raf) draw.raf = requestAnimationFrame(() => { draw.raf = 0; draw(); }); return; }
     if (!DRAG) return;
     if (DRAG.k === "pan") { const dx = ev.clientX - DRAG.x, dy = ev.clientY - DRAG.y; if (!DRAG.moved && Math.hypot(dx, dy) < 4) return; DRAG.moved = true; ZM.px = DRAG.px + dx; ZM.py = DRAG.py + dy; return draw(); }
-    const Pn = toPlan(ev);
-    if (DRAG.k === "rect") { DRAG.P1 = [Math.round(Pn[0] * 10) / 10, Math.round(Pn[1] * 10) / 10]; return draw(); }
-    const md = model(), l = curLevel(levels(md)), d = lvData(l.key);
-    if (DRAG.k === "move") {
-      const dx = Math.round((Pn[0] - DRAG.P0[0]) * 10) / 10, dy = Math.round((Pn[1] - DRAG.P0[1]) * 10) / 10; if (!DRAG.moved && Math.hypot(dx, dy) < 0.15) return;
-      DRAG.moved = true; d[{ bay: "bays", ramp: "ramps", obst: "obst", zone: "zones" }[DRAG.hit.t]][DRAG.hit.i].pts = DRAG.orig.map(([x, y]) => [R3(x + dx), R3(y + dy)]); return draw();
+    const Pn = toPlan(ev), X = LAST; if (!X) return;
+    if (DRAG.k === "box" && !DRAG.P1 && Math.hypot(ev.clientX - DRAG.sx, ev.clientY - DRAG.sy) < 5) return;
+    if (DRAG.k === "rect" || DRAG.k === "box") { DRAG.P1 = DRAG.k === "rect" && SNAPON && !ev.altKey ? RP(SN.snap(Pn, snapGeo(X), 10 / SC, 0.05).p) : Pn; return draw(); }
+    const d = X.d;
+    if (DRAG.k === "hd") {
+      DRAG.moved = true;
+      const s = SNAPON && !ev.altKey ? SN.snap(Pn, snapGeo(X), 10 / SC, 0.05) : { p: Pn, kind: "free" }; DRAG.hit = s.kind === "point" || s.kind === "cross" || s.kind === "line" ? s : null;
+      const p = RP(s.p);
+      if (DRAG.h === "grid") d.grid.o = p;
+      if (DRAG.h === "ae") { d.aisles[DRAG.i].path[DRAG.j] = p; }
+      if (DRAG.h === "rv") d.ramps[DRAG.i].path[DRAG.j].p = p;
+      if (DRAG.h === "rb") { const r = d.ramps[DRAG.i], a = r.path[DRAG.j].p, b = r.path[DRAG.j + 1].p; r.path[DRAG.j].b = R3(AP.bulgeThrough(a, b, Pn)); }
+      if (DRAG.h === "ext") d.extents[DRAG.i].pts[DRAG.j] = p;
+      return draw();
     }
-    if (DRAG.k === "vert") { DRAG.moved = true; DRAG.fp[DRAG.i] = [Math.round(Pn[0] * 20) / 20, Math.round(Pn[1] * 20) / 20]; DRAG.l.fp = DRAG.fp; return draw(); }
+    if (DRAG.k === "move") {
+      const raw = [Pn[0] - DRAG.P0[0], Pn[1] - DRAG.P0[1]]; if (!DRAG.moved && Math.hypot(raw[0], raw[1]) * SC < 4) return;
+      DRAG.moved = true;
+      const sm = SNAPON && !ev.altKey ? SN.snapMove(DRAG.shape, raw, snapGeo(X, null), 10 / SC) : { d: raw, hit: null };
+      const step = [sm.d[0] - DRAG.last[0], sm.d[1] - DRAG.last[1]]; DRAG.last = sm.d; DRAG.hit = sm.hit;
+      if (SEL.some((s) => s.t === "stall" && !(X.rows.stalls[s.i] || {}).free)) return;   // row stalls move on release (they leave the row)
+      moveSel(step); return draw();
+    }
   });
   const end = (ev) => {
     PZ.up(ZM, ev);
     const D = DRAG; DRAG = null; if (!D) return;
-    if (D.k === "pan") { if (!D.moved) { SEL = null; draw(); } return; }
+    if (D.k === "pan") { if (!D.moved) { SEL = []; render(); } return; }
     const md = model(); if (!md) return;
-    const l = curLevel(levels(md)), d = lvData(l.key);
+    const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d;
     if (D.k === "rect") {
-      if (!D.P1) return draw();
-      const [a, b] = [D.P0, D.P1], R = [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])], [Math.min(a[0], b[0]), Math.max(a[1], b[1])]];
-      if (Math.abs(b[0] - a[0]) < 1 || Math.abs(b[1] - a[1]) < 1) return draw();
-      if (TOOL === "zone") d.zones.push({ pts: R }); else if (TOOL === "obst") d.obst.push({ pts: R });
-      else { const L2 = levels(md), i = L2.indexOf(l), up = L2[i + 1]; d.ramps.push({ pts: R, to: "up", kind: "straight", dz: up && !up.site ? R3(up.z0 - l.z0) : R3(l.h || 3.6) }); }
-      SEL = { t: TOOL === "zone" ? "zone" : TOOL === "obst" ? "obst" : "ramp", i: (TOOL === "zone" ? d.zones : TOOL === "obst" ? d.obst : d.ramps).length - 1 }; TOOL = "select";
-      return changed();
+      if (!D.P1 || Math.abs(D.P1[0] - D.P0[0]) < 0.5 || Math.abs(D.P1[1] - D.P0[1]) < 0.5) return draw();
+      const [a, b] = [D.P0, D.P1], R = [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])], [Math.min(a[0], b[0]), Math.max(a[1], b[1])]].map(RP);
+      if (TOOL === "core") { d.cores.push({ pts: R, kind: "core", label: "Core" }); SEL = [{ t: "core", i: d.cores.length - 1 }]; } else { d.obst.push({ pts: R }); SEL = [{ t: "obst", i: d.obst.length - 1 }]; }
+      TOOL = "select"; return changed();
     }
-    if (D.k === "move") { if (D.moved) return changed(); return; }
-    if (D.k === "vert" && D.moved) {
-      // the floors' own plate (as 4 · Floors gives one): the group's, in lat / lng
-      const m = C.study().massing, b = (m.blocks || []).find((x) => x.id === l.bid); if (!b) return;
-      const g = b.groups[l.gi]; g.fp = C.S.fromXY(D.fp, md.o); toast("These floors now have their own plate (▱ in 2 · Massing)");
+    if (D.k === "box") {
+      if (!D.P1) { if (D.toggle) { const k = SEL.findIndex((q) => q.t === D.toggle.t && q.i === D.toggle.i); if (k >= 0) SEL.splice(k, 1); else SEL.push(D.toggle); return render(); } return draw(); }
+      const x0 = Math.min(D.P0[0], D.P1[0]), x1 = Math.max(D.P0[0], D.P1[0]), y0 = Math.min(D.P0[1], D.P1[1]), y1 = Math.max(D.P0[1], D.P1[1]), inB = (Q) => { const c = cen(Q); return c[0] >= x0 && c[0] <= x1 && c[1] >= y0 && c[1] <= y1; };
+      const add = (t, list) => list.forEach((Q, i) => { if (Q && Q.length && inB(Q) && !isSel(t, i)) SEL.push({ t, i }); });
+      add("stall", X.rows.stalls.map((b) => b.pts)); add("core", d.cores.map((c) => c.pts)); add("obst", d.obst.map((q) => q.pts)); add("col", d.cols.map((c) => P.columns(null, [c])[0].pts)); add("ramp", X.ramps.map((g) => g.geom.band)); add("entry", d.entries.map(gateOf));
+      return render();
+    }
+    if (D.k === "hd") { if (D.moved) return changed(); return draw(); }
+    if (D.k === "move") {
+      if (!D.moved) return;
+      if (SEL.some((s) => s.t === "stall" && !(X.rows.stalls[s.i] || {}).free)) { moveSel(D.last); }
       return changed();
     }
   };
   host.addEventListener("pointerup", end); host.addEventListener("pointercancel", end);
   window.addEventListener("resize", () => { if (ON) draw(); });
 }
+function signedArea(Q) { let s = 0; for (let k = 0; k < Q.length; k++) { const p = Q[k], q = Q[(k + 1) % Q.length]; s += p[0] * q[1] - q[0] * p[1]; } return s / 2; }
+
+/* for the 3D of 2 · Massing: each level's stalls and ramps as they are laid out, [{key, z0, site, stalls: [pts], ramps: [pts]}] */
+export function layoutsXY() {
+  if (!C) return [];
+  const md = model(); if (!md) return [];
+  const p = store(), L = levels(md), out = [];
+  for (const l of L) { if (!p.levels[l.key]) continue; try { const X = derive(l, md, L); out.push({ key: l.key, z0: l.site ? 0 : l.z0, site: !!l.site, stalls: X.rows.stalls.map((b) => b.pts), ramps: X.ramps.map((g) => g.geom.band) }); } catch (e) { /* a level that cannot be laid out: left out of the 3D */ } }
+  return out;
+}
+
 /* the step bar's line for 5 · Podium */
 export function status() {
   if (!C) return null; const md = model(); if (!md) return null;
   const L = levels(md); if (L.length <= 1) return { meta: "No podium yet" };
-  const got = provided(L);
-  if (!got.total) return { meta: "No car park yet" };
+  let tot = 0; try { tot = P.dashboard(allLevels(md, L)).tot.total; } catch (e) { tot = 0; }
+  if (!tot) return { meta: "No car park yet" };
   let pv = null; try { pv = provision(md); } catch (e) { pv = null; }
-  return pv && (got.car || 0) + (got.dis || 0) < pv.cars ? { meta: `${got.total} spaces · ${pv.cars - (got.car || 0) - (got.dis || 0)} short`, warn: true } : { meta: `${got.total} spaces` };
+  return pv && tot < pv.cars ? { meta: `${tot} stalls · ${pv.cars - tot} short`, warn: true } : { meta: `${tot} stalls` };
 }
-void PT;
+/* for the browser tests: the view and the last level drawn */
+export const _debug = () => ({ SC, OX, OY, X: LAST, SEL });

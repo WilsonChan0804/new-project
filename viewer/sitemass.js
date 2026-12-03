@@ -7,7 +7,7 @@
 import * as S from "./sitecore.js";
 import * as M from "./massingcore.js";
 import * as RC from "./roadcore.js";
-import * as PK from "./parkcore.js";
+import * as PD from "./sitepodium.js";
 import * as UC from "./unitcore.js";
 import { toast } from "./tasks-util.js";
 import * as PT from "./plantools.js";
@@ -1174,10 +1174,9 @@ function makeScene(THREE, Orbit, host) {
     }
     // the car park spaces and ramps laid out in 5 · Podium: lines on their levels' floors
     if (s.podium && s.podium.levels && mode === "3d") {
-      const LV = PK.levelsOf(mdl, st), segs = [], rsegs = [];
+      const segs = [], rsegs = [];
       const ring = (Q, z, out) => Q.forEach((p, k) => { const q2 = Q[(k + 1) % Q.length]; out.push(new THREE.Vector3(p[0], p[1], z), new THREE.Vector3(q2[0], q2[1], z)); });
-      for (const l of LV) { const d = s.podium.levels[l.key]; if (!d) continue; const z = l.z0 + 0.06; for (const b of d.bays || []) ring(b.pts, z, segs); for (const r of d.ramps || []) ring(r.pts, z, rsegs); }
-      const d0 = s.podium.levels.site; if (d0) { for (const b of d0.bays || []) ring(b.pts, 0.08, segs); }
+      for (const l of PD.layoutsXY()) { const z = l.z0 + (l.site ? 0.08 : 0.06); for (const b of l.stalls) ring(b, z, segs); for (const r of l.ramps) ring(r, z, rsegs); }
       if (segs.length) group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs), new THREE.LineBasicMaterial({ color: 0x2d4f73 })));
       if (rsegs.length) group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rsegs), new THREE.LineBasicMaterial({ color: 0x2e6f9e })));
     }

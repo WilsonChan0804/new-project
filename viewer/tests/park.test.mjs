@@ -51,5 +51,46 @@ ok(lc.some((c) => /Headroom 2\.20/.test(c.msg)) && lc.some((c) => /No way in/.te
 const cnt = P.counts([{ type: "car" }, { type: "car", ev: false }, { type: "dis" }]);
 ok(cnt.car === 2 && cnt.dis === 1 && cnt.ev === 2 && cnt.total === 3, "counts by type");
 { const z = P.provision({ flats: [] }); ok(Object.is(z.cars, 0) && Object.is(z.mc, 0) && z.lul === 0, "no flats: 0 cars (not -0)"); }
+// ---- the aisle-driven car park (2027-04-26)
+{
+  const L = [[0, 0], [60, 0], [60, 25], [30, 25], [30, 45], [0, 45]];
+  ok(P.parseSpacings("8.1x3, 7.5").join() === "8.1,8.1,8.1,7.5", "grid spacings: 8.1x3, 7.5");
+  const g = { on: true, o: [0, 0], ang: 0, xs: [8.1, 8.1], ys: [8.1], col: [0.6, 0.6], colsOff: ["1,1"] };
+  const C = P.columns(g, [{ at: [20, 20] }]);
+  ok(C.length === 3 * 2 - 1 + 1 && C.some((c) => c.extra), "columns at the grid's crossings, one omitted, one extra");
+  const g2 = Object.assign({}, g, { o: [1, 2] });
+  ok(P.columns(g2)[0].at[0] === 1 && P.columns(g2)[0].at[1] === 2, "the setting-out point moved: the columns with it");
+  const E = P.extentFromPlate([[0, 0], [40, 0], [40, 30], [0, 30]], 0.5);
+  ok(Math.abs(P.area(E) - 39 * 29) < 1e-6, "the area from the plate, 0.5 m in");
+  const grid = { on: true, o: [0, 0], ang: 0, xs: P.parseSpacings("8.1x8"), ys: P.parseSpacings("8.1x6"), col: [0.6, 0.6] }, cols = P.columns(grid).map((c) => c.pts);
+  const A = P.autoAisles([L], { angle: 0, way: 1, obstacles: cols, entries: [{ at: [60, 12] }], grid });
+  const rows = P.layoutRows({ extents: [L], obstacles: cols, aisles: A.aisles });
+  const per = P.area(L) / rows.stalls.length;
+  ok(rows.stalls.length > 40 && per > 22 && per < 40, `an L-shaped area with a grid: ${rows.stalls.length} stalls, ${per.toFixed(1)} m² a stall`);
+  ok(!rows.stalls.some((s) => cols.some((c) => P.convexOverlap(c, s.pts, 0.01))), "no stall on a column");
+  ok(P.reach({ bays: rows.stalls, aisles: rows.bands.map((b) => ({ pts: b })), entries: [[[59.5, 10], [61, 10], [61, 14], [59.5, 14]]] }).lost.length === 0, "every stall reached from the entry");
+  // reflow: a motorcycle in place of the first car, the next cars move up 1.5 m
+  const a0 = JSON.parse(JSON.stringify(A.aisles[0])), one = (x) => P.layoutRows({ extents: [L], aisles: [x] }).stalls.filter((q) => q.side === "l");
+  const r0 = one(a0); a0.sides.l.items = [{ type: "mc" }, { type: "car" }];
+  const r1 = one(a0), d0 = Math.hypot(r0[1].pts[0][0] - r0[0].pts[0][0], r0[1].pts[0][1] - r0[0].pts[0][1]), d1 = Math.hypot(r1[1].pts[0][0] - r1[0].pts[0][0], r1[1].pts[0][1] - r1[0].pts[0][1]);
+  ok(r1[0].type === "mc" && Math.abs(d0 - 2.5) < 1e-6 && Math.abs(d1 - 1) < 1e-6, "a motorcycle in place of a car: the next car 1.0 m on, not 2.5");
+  a0.sides.l.items = [{ gap: 2.5 }]; const r2 = one(a0);
+  ok(Math.abs(Math.hypot(r2[0].pts[0][0] - r0[0].pts[0][0], r2[0].pts[0][1] - r0[0].pts[0][1]) - 2.5) < 0.06, "a gap: the row starts one stall on");
+  // angled stalls: 60°, a 4.2 m aisle (APP-111 Table 1)
+  ok(Math.abs(P.aisleFor(60).want - 4.2) < 1e-9 && Math.abs(P.aisleFor(90, 2).want - 7.5) < 1e-9, "the aisle for 60° 4.2 m, two-way 90° 7.5 m");
+  const z = P.stallSize("car", 60);
+  ok(Math.abs(z.pitch - 2.5 / Math.sin(Math.PI / 3)) < 1e-9 && Math.abs(z.depth - (5 * Math.sin(Math.PI / 3) + 2.5 * 0.5)) < 1e-9, "a 60° stall: pitch 2.89 m, depth 5.58 m");
+  // ramps with arcs: length, the inner radius, a fitted gradient
+  const rp = { kind: "straight", dz: 3.6, w: 3.5, path: [{ p: [0, 0], b: 0 }, { p: [10, 0], b: Math.tan(Math.PI / 8) }, { p: [16, 6], b: 0 }, { p: [16, 12], b: 0 }] };
+  const rg = P.rampChecks2(rp);
+  ok(rg.geom.arcs.length === 1 && Math.abs(rg.geom.arcs[0].r - 6) < 1e-6 && rg.checks.some((c) => /inner radius 4\.3/.test(c.msg)), "a ramp turning on a 6 m arc: inner radius 4.25 m, under 5.5 m");
+  const ft = P.fitToGradient(rp, 7);
+  ok(Math.abs(P.rampGeom(ft).len - 25.2) < 5e-3, "fitted to 1:7: 25.2 m long (" + P.rampGeom(ft).len.toFixed(2) + ")");
+  const rq = { kind: "straight", dz: 3.6, w: 3.5, path: [{ p: [0, 0], b: 0 }, { p: [20, 0], b: Math.tan(Math.PI / 8) }, { p: [32, 12], b: 0 }] }, fq = P.fitToGradient(rq, 7);
+  ok(Math.abs(P.rampGeom(fq).len - 25.2) < 5e-3 && P.rampGeom(fq).arcs.length === 1 && Math.abs(P.rampGeom(fq).arcs[0].r - 12) < 0.01, "too long, ending on an arc: the arc shortened, its radius kept (" + P.rampGeom(fq).len.toFixed(2) + " m)");
+  // the dashboard
+  const db = P.dashboard([{ key: "a", name: "B1", stalls: [{ type: "car" }, { type: "dis" }, { type: "car", ev: false }], area: 300 }, { key: "b", name: "G/F", stalls: [{ type: "mc" }], area: 100 }]);
+  ok(db.tot.total === 4 && db.tot.car === 2 && db.tot.ev === 3 && Math.abs(db.per - 100) < 1e-9 && db.rows[0].c.dis === 1, "the dashboard: 4 stalls, 2 cars, 3 EV-enabled, 100 m² a stall");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

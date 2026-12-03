@@ -6,6 +6,15 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-26", date: "3 Dec 2026",
+    items: [
+      "**5 · Podium: the car park reworked.** The car park's area is any polygon - the plate set in by a figure (it follows the plate), or traced with its corners snapping to the plate. Put in **entries**, **copy a tower's core** down from 4 · Floors (or draw one), and lay a **structural grid** at any angle and spacing, with columns at its crossings, columns omitted or added, and a setting-out point you drag to move it all.",
+      "**Fill** lays aisles with a row of stalls each side at 90°, 60°, 45°, 30° or parallel (APP-111's aisle for each), clear of the columns, cores and ramps, between the grid lines. The stalls follow their aisle: drag an aisle or its ends, change a side, delete it; make a car a motorcycle and the rest of the row moves up; delete one or leave a gap. Shift + click or a box selects several.",
+      "**Ramps** on a centre line, with curves (drag a segment's middle), its rise and a target gradient - **Fit the length**; its bends are checked (APP-111 Table 3).",
+      "Everything **snaps** as it moves, and the selected one shows its **distances** in blue: click one and type it (as Revit). A **dashboard** gives the stalls by type, per level and in all.",
+    ],
+  },
+  {
     version: "2027-04-24", date: "3 Dec 2026",
     items: [
       "**5 · Podium**, a new step (Mix is now 6): each floor of the podium and basement, and the open site, with its **car park**. Draw a car park area, obstacles and ramps; **Fill with spaces** lays 5 × 2.5 m spaces each side of one-way or two-way aisles with a cross aisle (PNAP APP-111); add accessible spaces (BFA 2008), motorcycles and loading bays.",

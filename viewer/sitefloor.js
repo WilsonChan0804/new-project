@@ -353,6 +353,24 @@ export function layouts() {
     return { x, r, mix };
   });
 }
+/* each tower's core as laid out on its typical floor, in metres about the site's centre (for 5 · Podium: the core carried
+   down as an obstacle): [{group (key), block (id), label, pieces: [{kind, label, pts}]}] */
+export function coresXY() {
+  const out = [];
+  for (const o of layouts()) {
+    const r = o.r; if (!r || !r.F || !(r.core || []).length) continue;
+    const legsOf = r.legs && r.legs.length ? r.legs : [{ k: 0, xf: { ox: 0, oy: 0, c: 1, s: 0 } }];
+    const pieces = [];
+    for (const c of r.core) {
+      if (c.kind === "passage") continue;
+      const l = legsOf.find((q) => q.k === (c.leg || 0)) || legsOf[0], fl = ([u, v]) => [l.xf.ox + l.xf.c * u - l.xf.s * v, l.xf.oy + l.xf.s * u + l.xf.c * v];
+      const box = [[c.x, c.y], [c.x + c.w, c.y], [c.x + c.w, c.y + c.h], [c.x, c.y + c.h]].map((p) => r.F.from(fl(p)));
+      pieces.push({ kind: c.kind, label: c.label || c.kind, pts: box.map(([x, y]) => [R3(x), R3(y)]) });
+    }
+    if (pieces.length) out.push({ group: o.x.key, block: o.x.b.id, on: o.x.b.on || null, label: o.x.label, pieces });
+  }
+  return out;
+}
 /* the step bar's line for 4 · Floors: clashes (amber), else the flats a floor */
 export function status() {
   if (!C) return null;

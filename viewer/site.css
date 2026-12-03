@@ -320,6 +320,19 @@ body.st-podium #st-tools, body.st-podium .st-find, body.st-podium #st-hits, body
 #st-pplan .pk-bar { z-index: 4; }
 #st-pplan .pk-b, #st-pplan .pk-r, #st-pplan .pk-o, #st-pplan .pk-z { cursor: pointer; }
 #st-pplan .pk-v { cursor: move; }
+#st-pplan .pk-a, #st-pplan .pk-c, #st-pplan .pk-n, #st-pplan .pk-e { cursor: pointer; }
+#st-pplan .pk-e { pointer-events: stroke; }
+#st-pplan .pk-td { cursor: text; }
+#st-pplan .fl-pop { max-width: 380px; }
+#st-pplan .fl-pop select, #st-pplan .fl-pop input { font-size: 12px; padding: 1px 3px; width: auto !important; min-width: 0; }
+#st-pplan .fl-pop label { display: inline-flex; align-items: center; gap: 3px; margin: 0; }
+.pk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; margin: 4px 0 8px; }
+.pk-tiles > div { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 6px; padding: 4px 6px; display: flex; flex-direction: column; }
+.pk-tiles b { font-size: 18px; line-height: 1.1; }
+.pk-tiles small { font-size: 10.5px; color: var(--muted); }
+.pk-bar2 { display: flex; height: 8px; min-width: 70px; border-radius: 4px; overflow: hidden; background: var(--line); }
+.pk-bar2 i { display: block; }
+tr.sel td { background: rgba(242,128,34,.12); }
 .pk-prov th { text-align: right; font-size: 10.5px; color: var(--muted); font-weight: 600; }
 .pk-prov td.good { color: #2e7d32; } .pk-prov td.bad { color: #c62828; font-weight: 600; }
 .ms-ref.warn { background: #fff4e0; color: #7a4a00; }
