@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-22", date: "3 Dec 2026",
+    items: [
+      "**Massing - roads, EVA and footpaths:** draw them on the plan (+ Road, + EVA, + Footpath), each with its width, one-way, covered and rise. Driveways are checked against PNAP APP-111 Table 2, the EVA against the FS Code 2011 Section 6 (7.3 m carriageway or 6 m paved, 4.5 m headroom, 1:10, turning at a dead end, a quarter of each building's perimeter within 10 m).",
+      "A road or EVA running under a block is flagged unless it is marked covered and the ground storey gives its clear height (5.1 m over a driveway, 4.5 m over an EVA). The roads show in 3D.",
+      "**Basements:** + Basement adds a car park level below the ground (B1, B2 …): not in the height, the storeys or the site coverage, no GFA for a car park there (APP-2 para 18(a)); more than 3 levels warns. The 3D site turns see-through to show them, and the stack shows them under the ground line.",
+    ],
+  },
+  {
     version: "2027-04-21", date: "2 Dec 2026",
     items: [
       "**Floors - move the corridor by its ✥ handle:** drag it and the whole corridor moves with its units and core, kept on the plate. A selected core piece has a ✥ too, and the corridor is easier to pick.",

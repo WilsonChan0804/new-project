@@ -6,6 +6,7 @@
  */
 import * as S from "./sitecore.js";
 import * as M from "./massingcore.js";
+import * as RC from "./roadcore.js";
 import * as UC from "./unitcore.js";
 import { toast } from "./tasks-util.js";
 import * as PT from "./plantools.js";
@@ -60,7 +61,7 @@ export function init(ctx) {
       if (k === "z" && !ev.shiftKey) { ev.preventDefault(); return undo(-1); }
       if (k === "y" || (k === "z" && ev.shiftKey)) { ev.preventDefault(); return undo(1); }
     }
-    if (ev.key === "Escape" && TOOL) endTool(); if (ev.key === "Enter" && TOOL && TOOL.kind === "context") finishContext(); });
+    if (ev.key === "Escape" && TOOL) endTool(); if (ev.key === "Enter" && TOOL && TOOL.kind === "context") finishContext(); if (ev.key === "Enter" && TOOL && TOOL.kind === "road") finishRoad(); });
   window.__mass = { t3: () => T3, selg: () => SELG };
   const map = C.map();
   // the middle button drags the map (Leaflet pans with the left only)
@@ -69,7 +70,7 @@ export function init(ctx) {
     addEventListener("mousemove", (ev) => { if (!mp) return; map.panBy([mp[0] - ev.clientX, mp[1] - ev.clientY], { animate: false }); mp = [ev.clientX, ev.clientY]; });
     addEventListener("mouseup", (ev) => { if (ev.button === 1) mp = null; }); }
   map.on("click", (ev) => { if (!ON || !TOOL) return; toolClick(ev); });
-  map.on("dblclick", () => { if (ON && TOOL && TOOL.kind === "context") finishContext(); });
+  map.on("dblclick", () => { if (ON && TOOL && TOOL.kind === "context") finishContext(); if (ON && TOOL && TOOL.kind === "road") finishRoad(); });
   map.on("mousemove", (ev) => { if (ON && TOOL && TOOL.kind === "measure" && TOOL.a) rubber(ev); });
   // right-click the map: paste a copied block there
   map.on("contextmenu", (ev) => { if (!ON || !C.can() || VIEW !== "plan" || !PT.clip.get("block")) return; PT.ctx(ev.originalEvent, [{ label: "Paste the block here", action: () => pasteBlock([ev.latlng.lat, ev.latlng.lng]) }]); });
@@ -96,6 +97,9 @@ function mass() {
   m.blocks = Array.isArray(m.blocks) ? m.blocks : [];
   m.context = Array.isArray(m.context) ? m.context : [];
   m.grid = Object.assign({ on: false, step: 3, ang: 0 }, m.grid || {});
+  // the roads inside the site (a scheme's own: they shape the massing): internal roads, EVA, footpaths
+  m.access = m.access && typeof m.access === "object" ? m.access : {};
+  m.access.roads = Array.isArray(m.access.roads) ? m.access.roads : [];
   // the first form typed concessions; GFA % now gives them, the typed figure is an extra
   for (const b of m.blocks) for (const g of b.groups || []) if (g.conc != null && g.extra == null) { g.extra = g.conc; delete g.conc; }
   return m;
@@ -296,6 +300,7 @@ function panel() {
       <div class="ms-sum">${rows.map(bar).join("")}
         ${(() => { let fl = 0, sa = 0; for (const b of m.blocks) for (const g of b.groups || []) { const x = mixOf(g); fl += x.n * (Number(g.n) || 0); sa += x.sale * (Number(g.n) || 0); } return fl ? `<div class="ms-row"><span>Flats</span><b>${f0(fl)}</b><em>${f0(sa)} m² saleable · ${f1(sa / fl)} m² on average${f.dgfa ? ` · saleable ÷ domestic GFA ${f0(sa / f.dgfa * 100)}%` : ""}</em></div>` : ""; })()}
         <div class="ms-row"><span>Plot ratio</span><b>${f2(f.pr)}</b><em>domestic ${f2(f.dpr)} · non-domestic ${f2(f.npr)}</em></div>
+        ${f.basement && f.basement.levels ? `<div class="ms-row ${f.basement.levels > 3 ? "over" : ""}" title="Car parks below ground: 100% disregarded from GFA (PNAP APP-2 para 18(a)) where the spaces are EV charging-enabling; a deep basement poses disproportionate construction risk (para 17(e))"><span>Below ground</span><b>${f.basement.levels} <small>level${f.basement.levels > 1 ? "s" : ""}</small></b><em>${f1(f.basement.depth)} m deep - not in the height, the storeys or the site coverage${f.basement.levels > 3 ? " · deep: check APP-2 para 17(e)" : ""}</em></div>` : ""}
         <div class="ms-row"><span>Height</span><b>${f1(f.height)} <small>m</small></b><em>${f.mpd == null ? "give the site level (Site, card 3) for mPD" : "from " + f1(Number(s.plan.level)) + " mPD"}</em></div>
         <div class="ms-row ${capPct > 10 ? "over" : ""}"><span>Concessions</span><b>${f0(f.capConc)} <small>m²</small></b><em>under the 10% cap: ${f1(capPct)}% of the GFA${capPct > 10 ? " – over 10%" : ""} · ${f0(f.conc - f.capConc)} m² more exempt (car park, plant, refuge, clubhouse ...)</em></div>
       </div>
@@ -307,6 +312,7 @@ function panel() {
     </section>
     ${!noSite ? sbdCard(can) : ""}
     ${!noSite ? schemesCard(can) : ""}
+    ${!noSite ? roadsCard(can, dis) : ""}
     ${m.blocks.map((b, bi) => blockCard(b, bi, m, dis)).join("")}
     ${can && !noSite ? `<div class="st-row ms-add"><button type="button" class="primary" data-ma="podium">+ Podium</button><button type="button" class="ghost" data-ma="tower">+ Tower</button><button type="button" class="ghost" data-ma="example">Example: podium + tower</button></div>` : ""}
     ${m.context.length ? `<section class="st-card"><div class="st-head"><b>Surroundings</b><span class="muted">for the 3D view</span></div>
@@ -322,7 +328,9 @@ function panel() {
 /* the stack: each building's storeys by use, as a small elevation (the full one in 5 · Mix) */
 function stackCard(m) {
   const md = model(m), B = M.buildings(md); if (!B.length) return "";
-  const H = Math.max(1, ...B.map((b) => (b.storeys.length ? b.storeys[b.storeys.length - 1].z1 : 0))), K = 150 / H, W = 44, G = 14;
+  // the basement under the ground line: the scale takes in its depth too
+  const DB = Math.max(0, ...B.map((b) => -Math.min(0, ...b.storeys.map((q) => q.z0))));
+  const H = Math.max(1, ...B.map((b) => (b.storeys.length ? b.storeys[b.storeys.length - 1].z1 : 0))), K = 150 / (H + DB), W = 44, G = 14, GY = 10 + H * K;
   const used = new Set();
   let x = 6, svg = "";
   for (const b of B) {
@@ -330,14 +338,14 @@ function stackCard(m) {
     for (const q of b.storeys) {
       const key = q.block + "|" + q.z0.toFixed(2); if (seen.has(key)) continue; seen.add(key);
       const u = M.USES[q.use] || {}; used.add(q.use);
-      svg += `<rect x="${x}" y="${(160 - q.z1 * K).toFixed(1)}" width="${W}" height="${Math.max(0.8, (q.z1 - q.z0) * K - 0.4).toFixed(1)}" fill="${u.color || "#ccc"}"><title>${esc(b.top.name || "")} · ${esc(u.label || q.use)}${q.no ? " · storey " + q.no : ""}</title></rect>`;
+      svg += `<rect x="${x}" y="${(GY - q.z1 * K).toFixed(1)}" width="${W}" height="${Math.max(0.8, (q.z1 - q.z0) * K - 0.4).toFixed(1)}" fill="${u.color || "#ccc"}"><title>${esc(b.top.name || "")} · ${esc(u.label || q.use)}${q.no ? " · storey " + q.no : ""}</title></rect>`;
     }
     svg += `<text x="${x + W / 2}" y="174" text-anchor="middle" font-size="9" fill="currentColor">${esc((b.top.name || "").slice(0, 9))}</text>`;
     x += W + G;
   }
   const w = x - G + 6;
   return `<section class="st-card ms-stack" data-r="1"><div class="st-head"><b>Stack</b><a href="#" data-mtomix class="muted">Full elevation in 5 · Mix ›</a></div>
-    <svg viewBox="0 0 ${w} 180" width="100%" height="180" role="img" aria-label="The buildings' floors by use"><line x1="0" y1="160" x2="${w}" y2="160" stroke="currentColor" stroke-width=".6"/>${svg}</svg>
+    <svg viewBox="0 0 ${w} 180" width="100%" height="180" role="img" aria-label="The buildings' floors by use"><line x1="0" y1="${GY.toFixed(1)}" x2="${w}" y2="${GY.toFixed(1)}" stroke="currentColor" stroke-width=".6"/>${svg}</svg>
     <div class="ms-skey">${[...used].map((k) => `<span><i style="background:${(M.USES[k] || {}).color || "#ccc"}"></i>${esc((M.USES[k] || {}).label || k)}</span>`).join("")}</div></section>`;
 }
 /* a massing's figures for the schemes' table */
@@ -404,8 +412,10 @@ function blockCard(b, bi, m, dis) {
   const others = m.blocks.filter((x) => x.id !== b.id);
   const useOpt = (cur) => Object.entries(M.USES).map(([k, u]) => `<option value="${k}"${k === cur ? " selected" : ""}>${u.label}</option>`).join("");
   const isSt = (g) => (g.storey == null ? (M.USES[g.use] || M.USES.dom).storey !== false : !!g.storey);
-  const n = (b.groups || []).reduce((s2, g) => s2 + (isSt(g) ? Number(g.n) || 0 : 0), 0);
-  const h = (b.groups || []).reduce((s2, g) => s2 + (Number(g.n) || 0) * (Number(g.h) || 0), 0);
+  const below = (g) => !!g.below && !b.on;
+  const n = (b.groups || []).reduce((s2, g) => s2 + (isSt(g) && !below(g) ? Number(g.n) || 0 : 0), 0);
+  const h = (b.groups || []).reduce((s2, g) => s2 + (below(g) ? 0 : (Number(g.n) || 0) * (Number(g.h) || 0)), 0);
+  const nb = (b.groups || []).reduce((s2, g) => s2 + (below(g) ? Number(g.n) || 0 : 0), 0), hb = (b.groups || []).reduce((s2, g) => s2 + (below(g) ? (Number(g.n) || 0) * (Number(g.h) || 0) : 0), 0);
   const gr = (b.groups || []).map((g, gi) => {
     const u = M.USES[g.use] || M.USES.dom, acc = g.acc == null || g.acc === "" ? u.acc : Math.max(0, Math.min(100, Number(g.acc)));
     const ga = g.fp && g.fp.length >= 3 ? S.area(g.fp) : a;
@@ -417,13 +427,14 @@ function blockCard(b, bi, m, dis) {
       <td><input type="number" min="0" max="100" step="0.1" data-g="${bi}.${gi}.acc" value="${esc(g.acc == null ? "" : g.acc)}" placeholder="${u.acc}"${dis}${g.accFrom === "floors" ? ' title="From 4 · Floors: the typical floor\'s GFA ÷ its plate (untick Follow 4 · Floors there to type it)" class="ms-fromfl"' : ""}></td>
       <td class="num" title="Floor area not counted as GFA (+ the extra)">${f0(conc)}</td>
       <td><input type="number" min="0" step="1" data-g="${bi}.${gi}.extra" value="${esc(g.extra == null ? "" : g.extra)}" placeholder="0" title="Extra concession per floor outside the footprint (balconies, utility platforms)"${dis}></td>
-      <td><input type="checkbox" data-gs="${bi}.${gi}"${isSt(g) ? " checked" : ""} title="Counts as a storey"${dis}></td>
+      <td><input type="checkbox" data-gs="${bi}.${gi}"${isSt(g) ? " checked" : ""} title="Counts as a storey"${dis || g.below ? " disabled" : ""}></td>
+      ${b.on ? "" : `<td><input type="checkbox" data-gb="${bi}.${gi}"${g.below ? " checked" : ""} title="Below ground: a basement level (not in the height, the storeys or the site coverage)"${dis}></td>`}
       <td class="nw">${dis ? "" : `<button type="button" class="ghost st-ib${g.parts && g.parts.length > 1 ? " on" : ""}" data-gsplit="${bi}.${gi}" title="Split these floors between more than one use">⫽</button><button type="button" class="ghost st-ib${g.fp ? " on" : ""}${SELG && SELG.b === b.id && SELG.g === gi ? " ed" : ""}" data-gfp="${bi}.${gi}" title="${g.fp ? "Its own floor plate (click to edit it on the plan; right-click: back to the block's)" : "Give these floors their own floor plate"}">▱</button><button type="button" class="ghost st-ib" data-gup="${bi}.${gi}" title="Move down">↓</button><button type="button" class="ghost st-ib" data-gdel="${bi}.${gi}" title="Remove">×</button>`}</td></tr>${partRows(g, bi, gi, ga, dis, useOpt)}${mixRow(g, bi, gi, ga, dis)}`;
   }).join("");
   const s = C.study(), sel = SEL === b.id;
   const edgeOpts = s.pts.map((p, i) => `<option value="${i}"${+b.align === i ? " selected" : ""}>${esc(edgeName(i))}</option>`).join("");
   return `<section class="st-card ms-block${sel ? " sel" : ""}" data-bid="${b.id}">
-    <div class="st-head"><input class="ms-name" data-b="${bi}.name" value="${esc(b.name || "")}"${dis}><span class="muted" data-barea="${b.id}">${f0(a)} m² · ${n} storeys · ${f1(h)} m</span></div>
+    <div class="st-head"><input class="ms-name" data-b="${bi}.name" value="${esc(b.name || "")}"${dis}><span class="muted" data-barea="${b.id}">${f0(a)} m² · ${n} storeys · ${f1(h)} m${nb ? ` · ${nb} below ground, ${f1(hb)} m deep` : ""}</span></div>
     <div class="ms-fp"><label>On <select data-b="${bi}.on"${dis}><option value="">the ground</option>${others.map((x) => `<option value="${x.id}"${b.on === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label></div>
     ${dis ? "" : `<details class="ms-tools"${b.toolsOpen ? " open" : ""} data-topen="${bi}"><summary>Shape the footprint</summary>
       <div class="ms-trow"><b>Fill the site</b> set back <input type="number" min="0" step="0.5" data-fpset="${bi}" value="${esc(b.setback == null ? 3 : b.setback)}"> m from every site edge <button type="button" class="ghost st-ib" data-fp="${bi}.site">Apply</button>
@@ -434,8 +445,8 @@ function blockCard(b, bi, m, dis) {
         <small>every edge moves out the distance; a minus figure moves them in</small></div>
     </details>`}
     ${b.edges ? `<p class="muted st-note">Set-backs: ${b.edges.map((d, i) => `E${i + 1} ${f1(d)} m`).join(" · ")}</p>` : ""}
-    <div class="ms-gwrap"><table class="ms-groups"><thead><tr><th>Use</th><th>No.</th><th>Ht m</th><th title="The share of the floor area counted as GFA">GFA %</th><th title="Concession per floor: area × (1 − GFA %) + extra">Conc.</th><th title="Extra concession per floor (outside the footprint)">+Extra</th><th title="Counts as a storey">St.</th><th></th></tr></thead><tbody>${gr}</tbody></table></div>
-    ${dis ? "" : `<div class="st-row"><button type="button" class="ghost st-ib" data-gadd="${bi}">+ Floors above</button><button type="button" class="ghost st-ib" data-gtr="${bi}">+ Transfer plate</button><button type="button" class="ghost st-ib" data-bdup="${bi}">Duplicate</button><button type="button" class="ghost st-ib" data-bdel="${bi}">Remove</button></div>`}
+    <div class="ms-gwrap"><table class="ms-groups"><thead><tr><th>Use</th><th>No.</th><th>Ht m</th><th title="The share of the floor area counted as GFA">GFA %</th><th title="Concession per floor: area × (1 − GFA %) + extra">Conc.</th><th title="Extra concession per floor (outside the footprint)">+Extra</th><th title="Counts as a storey">St.</th>${b.on ? "" : `<th title="Below ground: a basement level (the first below the ground is B1)">B</th>`}<th></th></tr></thead><tbody>${gr}</tbody></table></div>
+    ${dis ? "" : `<div class="st-row"><button type="button" class="ghost st-ib" data-gadd="${bi}">+ Floors above</button>${b.on ? "" : `<button type="button" class="ghost st-ib" data-gbase="${bi}" title="A basement level of car park (3.6 m), below the ground: no GFA (PNAP APP-2 para 18(a), the spaces EV charging-enabling)">+ Basement</button>`}<button type="button" class="ghost st-ib" data-gtr="${bi}">+ Transfer plate</button><button type="button" class="ghost st-ib" data-bdup="${bi}">Duplicate</button><button type="button" class="ghost st-ib" data-bdel="${bi}">Remove</button></div>`}
   </section>`;
 }
 
@@ -473,6 +484,8 @@ function onChange(ev) {
     if (+pi === 0 && k === "use") m.blocks[+bi].groups[+gi].use = t.value;
     return changed();
   }
+  if (t.dataset.rk) { const [i, k] = t.dataset.rk.split("."), r = m.access.roads[+i]; if (!r) return; if (t.type === "checkbox") { if (t.checked) r[k] = true; else delete r[k]; } else { const v = parseFloat(t.value); if (t.value === "" || isNaN(v)) delete r[k]; else r[k] = Math.max(0, v); } return changed(); }
+  if (t.dataset.gb) { const [bi, gi] = t.dataset.gb.split(".").map(Number), g = m.blocks[bi].groups[gi]; if (t.checked) g.below = true; else delete g.below; return changed(); }
   if (t.dataset.gs) { const [bi, gi] = t.dataset.gs.split(".").map(Number); m.blocks[bi].groups[gi].storey = t.checked; return changed(); }
   if (t.dataset.g) {
     const [bi, gi, k] = t.dataset.g.split("."), g = m.blocks[+bi].groups[+gi];
@@ -520,6 +533,9 @@ function onClick(ev) {
   const card = ev.target.closest(".ms-block");
   if (card && SEL !== card.dataset.bid && !ev.target.closest("button,input,select")) { SEL = card.dataset.bid; SELG = null; render(); return; }
   if (d.undo) return undo(+d.undo);
+  if (d.rdraw) { endTool(); TOOL = { kind: "road", rk: d.rdraw, pts: [] }; $("#st-map").classList.add("st-drawing"); C.hint(`Click the ${RC.KINDS[d.rdraw].label.toLowerCase()}'s centre line on the plan (it snaps to the site's corners and edges, Alt: free); double-click or Enter to finish, Esc to stop.`, 0); if (VIEW !== "plan") setView("plan"); return; }
+  if (d.rdel != null) { m.access.roads.splice(+d.rdel, 1); RSEL = null; return changed(); }
+  if (d.rsel != null) { RSEL = RSEL === +d.rsel ? null : +d.rsel; SEL = null; return render(); }
   if (d.sch) return onScheme(d);
   if (d.sbd) return onSbd(d.sbd);
   if (d.ma) {
@@ -540,6 +556,7 @@ function onClick(ev) {
     return changed();
   }
   if (d.fp) { const [bi, k] = d.fp.split("."); footprint(k, m.blocks[+bi]); SEL = m.blocks[+bi].id; return changed(); }
+  if (d.gbase != null) { const b = m.blocks[+d.gbase]; b.groups = b.groups || []; let at = 0; b.groups.forEach((g, i) => { if (g.below) at = i + 1; }); b.groups.splice(at, 0, { use: "car", n: 1, h: 3.6, below: true }); return changed(); }
   if (d.gadd != null) { const b = m.blocks[+d.gadd], last = (b.groups || []).slice(-1)[0]; (b.groups = b.groups || []).push(last ? Object.assign({}, last) : { use: "dom", n: 1, h: 3.15 }); return changed(); }
   if (d.gfp) {
     const [bi, gi] = d.gfp.split(".").map(Number), b = m.blocks[bi], g = b.groups[gi];
@@ -757,7 +774,77 @@ function drawPlan() {
       .bindTooltip(`${f2(ms.len)} m`, { permanent: true, direction: "center", className: "st-edge-lab st-ms" });
   }
   if (TOOL && TOOL.kind === "context" && TOOL.pts.length) L.polyline(TOOL.pts, { color: "#5b6168", dashArray: "4 4", interactive: false }).addTo(layer);
+  drawRoads(L, m, can, o);
+  if (TOOL && TOOL.kind === "road" && TOOL.pts.length) L.polyline(TOOL.pts, { color: RC.KINDS[TOOL.rk].color, weight: 3, dashArray: "6 4", interactive: false }).addTo(layer);
 }
+
+/* ---------- the roads inside the site: internal roads, EVA, footpaths (roadcore.js) */
+let RSEL = null;   // the road selected on the plan
+const roadsXY = () => { const o = origin(); return o ? mass().access.roads.map((r) => Object.assign({}, r, { path: S.toXY(r.path || [], o) })) : []; };
+function roadCtx() {
+  const s = C.study(), o = origin(), md = model(), on = new Set(md.blocks.filter((b) => b.on).map((b) => b.on));
+  const blocks = md.blocks.filter((b) => b.fp && b.fp.length >= 3).map((b) => {
+    const g0 = (b.groups || []).find((g) => !g.below);
+    return { name: b.name || "a block", fp: b.fp, ground: !b.on, top: !on.has(b.id), h0: g0 ? Number(g0.h) || 0 : 0 };
+  });
+  return { site: o ? S.toXY(s.pts, o) : [], streets: Object.keys(s.streets || {}).map(Number), blocks };
+}
+function drawRoads(L, m, can, o) {
+  if (!o) return;
+  const R = roadsXY();
+  R.forEach((r, i) => {
+    const K = RC.KINDS[r.kind] || RC.KINDS.veh, out = RC.outlineOf(r); if (out.length < 3) return;
+    const sel = RSEL === i;
+    const pg = L.polygon(S.fromXY(out, o), { color: sel ? "#d1660e" : K.color, weight: sel ? 2.5 : 1.2, dashArray: r.covered ? "6 4" : null, fillColor: K.fill, fillOpacity: r.covered ? 0.25 : 0.55 }).addTo(layer);
+    pg.bindTooltip(`${esc(K.label)} ${i + 1} · ${f1(Number(r.w) || K.w)} m wide · ${f0(RC.lengthOf(r))} m${r.covered ? " · covered" : ""}`, { sticky: true });
+    pg.on("click", (ev) => { if (TOOL) return; L.DomEvent.stop(ev); RSEL = sel ? null : i; SEL = null; render(); });
+    if (can) pg.on("contextmenu", (ev) => { L.DomEvent.stop(ev); RSEL = i; render(); PT.ctx(ev.originalEvent, [{ label: "Delete it", danger: true, action: () => { m.access.roads.splice(i, 1); RSEL = null; changed(); } }]); });
+    L.polyline(m.access.roads[i].path, { color: K.color, weight: 1, dashArray: "8 6", interactive: false }).addTo(layer);
+    if (!sel || !can) return;
+    // its points to drag (snapped like the footprints'), right-click to take one out; + between to add one
+    const P = m.access.roads[i].path;
+    P.forEach((p, k) => {
+      const mk = L.marker(p, { draggable: true, icon: L.divIcon({ className: "st-vx ms-vx", iconSize: [12, 12] }), title: "Drag; right-click to remove" }).addTo(layer);
+      mk.on("drag", (ev) => { const ll = ev.target.getLatLng(); const sn = SNAP && !(ev.originalEvent && ev.originalEvent.altKey) ? snapLL([ll.lat, ll.lng], null, -1) : null; if (sn) ev.target.setLatLng(sn); P[k] = sn || [ll.lat, ll.lng]; pg.setLatLngs(S.fromXY(RC.outlineOf(Object.assign({}, r, { path: S.toXY(P, o) })), o)); });
+      mk.on("dragend", () => changed());
+      mk.on("contextmenu", (ev) => { L.DomEvent.stop(ev); PT.ctx(ev.originalEvent, [{ label: "Remove the point", danger: true, disabled: P.length <= 2, action: () => { P.splice(k, 1); changed(); } }]); });
+    });
+    for (let k = 0; k < P.length - 1; k++) {
+      const a = P[k], b = P[k + 1], mk = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: L.divIcon({ className: "st-mid", iconSize: [10, 10] }), title: "Click to add a point" }).addTo(layer);
+      mk.on("click", (ev) => { L.DomEvent.stop(ev); P.splice(k + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); changed(); });
+    }
+  });
+}
+function finishRoad() {
+  const pts = TOOL.pts.filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-7), rk = TOOL.rk;
+  endTool();
+  if (pts.length < 2) return;
+  const m = mass(), K = RC.KINDS[rk];
+  m.access.roads.push({ id: "rd" + Math.random().toString(36).slice(2, 7), kind: rk, w: K.w, path: pts });
+  RSEL = m.access.roads.length - 1; SEL = null; changed();
+}
+function roadsCard(can, dis) {
+  const m = mass(), R = roadsXY(), T = RC.totals(R), ch = R.length || m.blocks.length ? RC.checks(R, roadCtx()) : [];
+  const row = (r, i) => {
+    const K = RC.KINDS[r.kind] || RC.KINDS.veh, w = Number(r.w) || K.w, L = RC.lengthOf(r), g = Number(r.rise) > 0 ? L / Number(r.rise) : null;
+    const cb = (k, lab, ttl) => `<label class="st-chk" title="${esc(ttl)}"><input type="checkbox" data-rk="${i}.${k}"${r[k] ? " checked" : ""}${dis}> ${lab}</label>`;
+    return `<tr class="${RSEL === i ? "sel" : ""}" style="--c:${K.color}"><td><i class="ms-sw"></i><button type="button" class="linkbtn" data-rsel="${i}">${esc(K.short)} ${i + 1}</button></td>
+      <td class="nw"><input type="number" min="0" step="0.1" data-rk="${i}.w" value="${esc(w)}" style="width:4.2em"${dis}> m</td><td class="num">${f0(L)} m</td>
+      <td class="nw">${r.kind === "veh" ? cb("oneWay", "one-way", "One-way: 5.5 m desirable, 4.0 m minimum (two-way 7.3 / 5.5 m) - APP-111 Table 2") : r.kind === "eva" ? cb("paved", "not a carriageway", "Hard-paved, not a carriageway: 6 m will do (a carriageway 7.3 m) - FS Code D22.2(a)") : ""}
+        ${r.kind !== "ped" ? cb("covered", "covered", "Under the podium: its clear height checked (a driveway 5.1 m, an EVA 4.5 m); a covered EVA does not serve a facade") : ""}</td>
+      <td><input type="number" min="0" step="0.1" data-rk="${i}.rise" value="${esc(r.rise == null ? "" : r.rise)}" placeholder="0" style="width:3.6em" title="How much it rises (m) over its length: its gradient checked"${dis}> m${g ? ` <small>1:${f1(g)}</small>` : ""}</td>
+      <td>${can ? `<button type="button" class="ghost st-ib" data-rdel="${i}" title="Delete it">×</button>` : ""}</td></tr>`;
+  };
+  const tot = Object.entries(T).map(([k, v]) => `${esc(RC.KINDS[k].label)} ${f0(v.length)} m, ${f0(v.area)} m²`).join(" · ");
+  return `<section class="st-card ms-roads">
+    <div class="st-head"><b>Roads, EVA and footpaths</b><span class="muted">${tot || "none drawn yet"}</span></div>
+    ${can ? `<div class="st-row"><button type="button" class="ghost st-ib" data-rdraw="veh" title="Click its centre line on the plan (it snaps to the site's corners and edges); double-click or Enter to finish">+ Road</button><button type="button" class="ghost st-ib" data-rdraw="eva" title="An emergency vehicular access: 7.3 m carriageway (or 6 m hard-paved), within 10 m of a quarter of each building's perimeter">+ EVA</button><button type="button" class="ghost st-ib" data-rdraw="ped" title="A footpath">+ Footpath</button></div>` : ""}
+    ${R.length ? `<div class="ms-gwrap"><table class="ms-groups"><thead><tr><th>Road</th><th>Width</th><th>Length</th><th></th><th title="Rise over its length">Rise</th><th></th></tr></thead><tbody>${R.map(row).join("")}</tbody></table></div>` : ""}
+    ${ch.map((c) => `<p class="ms-ref ${c.lvl === "bad" ? "bad" : "warn"}">${c.lvl === "bad" ? "✕" : "▲"} ${esc(c.msg)}</p>`).join("")}
+    <p class="muted st-note">A road or EVA on the ground keeps the blocks off it unless marked covered. Driveways: ${esc(RC.KINDS.veh.src)} (two-way 7.3 m, one-way 5.5 m desirable; gradient 1:10, 1:7 at most; 5.1 m clear over). EVA: ${esc(RC.KINDS.eva.src)} - 7.3 m carriageway or 6 m paved, 4.5 m headroom, 1:10, a 12 m / 30 t appliance turning in 26 m, a quarter of the perimeter within 10 m, uncovered where it serves.</p>
+  </section>`;
+}
+
 
 /* the grid in local metres: lines every step along and across the angle, through (ox, oy) */
 function gridXY() {
@@ -905,6 +992,7 @@ function makeScene(THREE, Orbit, host) {
   const shape = (xy) => { const sh = new THREE.Shape(); xy.forEach(([x, y], i) => (i ? sh.lineTo(x, y) : sh.moveTo(x, y))); sh.closePath(); return sh; };
   const mats = [];
   const mat = (o) => { const mm = new THREE.MeshLambertMaterial(o); mats.push(mm); return mm; };
+  let SEEB = false;   // a basement to see: the site and the map plane see-through
   const groundMap = async (s, o, R) => {
     // the Lands Department map under the site, as in Plan
     const key = s.pts.map((p) => p.join(",")).join(";") + "|" + R;
@@ -932,7 +1020,7 @@ function makeScene(THREE, Orbit, host) {
     const lng = (x) => x / n2 * 360 - 180, lat = (y) => { const t = Math.PI - 2 * Math.PI * y / n2; return 180 / Math.PI * Math.atan(0.5 * (Math.exp(t) - Math.exp(-t))); };
     const [a, b] = S.toXY([[lat(y1 + 1), lng(x0)], [lat(y0), lng(x1 + 1)]], o);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-    ground = new THREE.Mesh(new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.85 }));
+    ground = new THREE.Mesh(new THREE.PlaneGeometry(b[0] - a[0], b[1] - a[1]), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: SEEB ? 0.4 : 0.85, depthWrite: !SEEB }));
     ground.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, -0.05);
     ground.receiveShadow = true;
     scene.add(ground);
@@ -1042,6 +1130,17 @@ function makeScene(THREE, Orbit, host) {
         const st = new THREE.Mesh(new THREE.ShapeGeometry(shape(q)), new THREE.MeshLambertMaterial({ color: 0xffffff }));
         st.position.z = 0.03; st.receiveShadow = true; group.add(st);
       }
+      // the roads inside the site, EVA and footpaths: bands on the ground
+      ((m.access && m.access.roads) || []).forEach((r0, i) => {
+        const r = Object.assign({}, r0, { path: S.toXY(r0.path || [], o) }), out = RC.outlineOf(r); if (out.length < 3) return;
+        const K = RC.KINDS[r.kind] || RC.KINDS.veh;
+        const rm = new THREE.Mesh(new THREE.ShapeGeometry(shape(out)), new THREE.MeshLambertMaterial({ color: new THREE.Color(K.fill), transparent: !!r.covered, opacity: r.covered ? 0.6 : 1 }));
+        rm.position.z = 0.04 + i * 0.002; rm.receiveShadow = true; group.add(rm);
+      });
+      // below ground: the site and ground seen through when there is a basement
+      SEEB = M.stacks(mdl).some((x) => x.storeys.some((q) => q.below));
+      if (ground) { ground.material.opacity = SEEB ? 0.4 : 0.85; ground.material.depthWrite = !SEEB; }
+      if (SEEB) { site.material.transparent = true; site.material.opacity = 0.55; site.material.depthWrite = false; }
       groundMap(s, o, ctxR());
     }
     const clipping = mode === "sect" ? [clip] : [];

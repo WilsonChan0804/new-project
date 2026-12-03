@@ -44,20 +44,32 @@ export function stacks(m) {
     if (!b.on || !byId[b.on] || seen.has(b.id)) return 0;
     seen.add(b.id);
     const p = byId[b.on];
-    return base(p, seen) + groupsOf(p).reduce((s, g) => s + ((g.storey == null ? (USES[g.use] || USES.dom).storey !== false : g.storey) ? g.n : 0), 0);
+    return base(p, seen) + groupsOf(p).reduce((s, g) => s + (!g.below && (g.storey == null ? (USES[g.use] || USES.dom).storey !== false : g.storey) ? g.n : 0), 0);
   };
   const zOf = (b, seen = new Set()) => {
     if (!b.on || !byId[b.on] || seen.has(b.id)) return 0;
     seen.add(b.id);
     const p = byId[b.on];
-    return zOf(p, seen) + groupsOf(p).reduce((s, g) => s + g.n * g.h, 0);
+    return zOf(p, seen) + groupsOf(p).reduce((s, g) => s + (g.below ? 0 : g.n * g.h), 0);
   };
   const out = [];
   for (const b of blocks) {
     const a = b.fp && b.fp.length >= 3 ? areaXY(b.fp) : 0;
     let k = base(b), z = zOf(b);
     const storeys = [];
+    // the basement (a block on the ground only): its groups down from the ground, the first the nearest it (B1, B2 ...);
+    // not storeys for the height or the refuge floors, not in the site coverage
+    if (!b.on) {
+      let zb = 0, kb = 0;
+      for (const [gi, g] of groupsOf(b).entries()) {
+        if (!g.below) continue;
+        const u = USES[g.use] || USES.dom, fp = g.fp && g.fp.length >= 3 ? g.fp : b.fp, ga = g.fp && g.fp.length >= 3 ? areaXY(g.fp) : a;
+        const acc = Math.max(0, Math.min(100, g.acc == null || g.acc === "" ? u.acc : Number(g.acc)));
+        for (let i = 0; i < g.n; i++) { kb++; storeys.unshift({ block: b.id, gi, no: "B" + kb, storey: false, below: true, use: g.use, cls: u.cls, cap: !!u.cap, h: g.h, z0: zb - g.h, z1: zb, area: ga, gfa: ga * acc / 100, conc: ga - ga * acc / 100, fp, part: false }); zb -= g.h; }
+      }
+    }
     for (const [gi, g] of groupsOf(b).entries()) {
+      if (g.below) continue;
       const u = USES[g.use] || USES.dom;
       const fp = g.fp && g.fp.length >= 3 ? g.fp : b.fp, ga = g.fp && g.fp.length >= 3 ? areaXY(g.fp) : a;
       const isStorey = g.storey == null ? u.storey !== false : !!g.storey;
@@ -83,7 +95,7 @@ export function stacks(m) {
   return out;
 }
 function groupsOf(b) {
-  return (b.groups || []).map((g) => ({ use: g.use || "dom", n: Math.max(0, Math.round(Number(g.n) || 0)), h: Math.max(0, Number(g.h) || 0), acc: g.acc, extra: g.extra != null ? g.extra : g.conc, storey: g.storey, fp: g.fp, parts: g.parts }));
+  return (b.groups || []).map((g) => ({ use: g.use || "dom", n: Math.max(0, Math.round(Number(g.n) || 0)), h: Math.max(0, Number(g.h) || 0), acc: g.acc, extra: g.extra != null ? g.extra : g.conc, storey: g.storey, fp: g.fp, parts: g.parts, below: !!g.below && !b.on }));
 }
 
 /* the buildings: each top block with everything under it, storeys bottom up */
@@ -163,7 +175,9 @@ export function figures(m, siteArea, level, uc6) {
   for (const x of st) for (const s of x.storeys) { if (s.cls === "dom") dom += s.gfa; else non += s.gfa; conc += s.conc; if (s.cap) capConc += s.conc; }
   // the site coverage: every floor plate seen from above, together
   const plates = [];
-  for (const x of st) { if (!x.storeys.length) continue; const seen = new Set(); for (const s2 of x.storeys) if (!seen.has(s2.fp)) { seen.add(s2.fp); plates.push(s2.fp); } }
+  for (const x of st) { if (!x.storeys.length) continue; const seen = new Set(); for (const s2 of x.storeys) if (!s2.below && !seen.has(s2.fp)) { seen.add(s2.fp); plates.push(s2.fp); } }
+  // below ground: its levels and depth, the deepest block's
+  let bl = 0, bd = 0; for (const x of st) { const B = x.storeys.filter((q) => q.below); if (B.length) { bl = Math.max(bl, B.length); bd = Math.max(bd, -Math.min(...B.map((q) => q.z0))); } }
   const covered = unionArea(plates);
   const bs = buildings(m).map((b) => {
     const top = b.storeys.length ? b.storeys[b.storeys.length - 1].z1 : 0;
@@ -178,7 +192,7 @@ export function figures(m, siteArea, level, uc6) {
     storeys: bs.length ? Math.max(...bs.map((b) => b.storeys)) : 0,
     height: bs.length ? Math.max(...bs.map((b) => b.height)) : 0,
     mpd: bs.some((b) => b.mpd != null) ? Math.max(...bs.filter((b) => b.mpd != null).map((b) => b.mpd)) : null,
-    buildings: bs,
+    buildings: bs, basement: { levels: bl, depth: r(bd) },
   };
 }
 

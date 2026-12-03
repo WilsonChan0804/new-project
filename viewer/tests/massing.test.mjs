@@ -88,5 +88,19 @@ ok((obj.match(/^v /gm) || []).length === 43 * 8 && /^o Tower_dom$/m.test(obj), "
   const L = M.triangulate([[0, 0], [10, 0], [10, 10], [5, 4], [0, 10]]);
   ok(L.length === 3, "an L-shaped plate in 3 triangles");
 }
+// a basement: 2 levels of car park below a podium, down from the ground; not in the height, the storeys or the coverage
+{
+  const pod = { id: "p", name: "Podium", fp: [[0, 0], [40, 0], [40, 30], [0, 30]], groups: [{ use: "car", n: 2, h: 3.6, below: true }, { use: "lobby", n: 1, h: 6 }, { use: "retail", n: 1, h: 5 }] };
+  const tw = { id: "t", name: "Tower", on: "p", fp: [[5, 5], [25, 5], [25, 20], [5, 20]], groups: [{ use: "dom", n: 10, h: 3 }] };
+  const st = M.stacks({ blocks: [pod, tw] }), ps = st[0].storeys;
+  ok(ps[0].below && ps[0].no === "B2" && Math.abs(ps[0].z0 + 7.2) < 1e-9 && ps[1].no === "B1" && ps[1].z1 === 0, "the basement: B2 at -7.2 m, B1 up to the ground");
+  ok(ps[2].z0 === 0 && ps[2].no === 1, "the lobby on the ground is storey 1");
+  ok(st[1].storeys[0].z0 === 11 && st[1].storeys[0].no === 3, "the tower on the podium's top (11 m), its first storey 3");
+  const f = M.figures({ blocks: [pod, tw] }, 2000, 0);
+  ok(Math.abs(f.height - 41) < 1e-9 && f.storeys === 12 && Math.abs(f.covered - 1200) < 30 && f.basement.levels === 2 && Math.abs(f.basement.depth - 7.2) < 1e-9, `height 41 m, 12 storeys, covered ${f.covered} m², basement ${f.basement.levels} levels ${f.basement.depth} m deep`);
+  ok(f.gfa === 40 * 30 * 2 + 20 * 15 * 10, "the car park below: no GFA (APP-2 para 18(a))");
+  const tw2 = Object.assign({}, tw, { groups: [{ use: "car", n: 1, h: 3, below: true }, { use: "dom", n: 10, h: 3 }] });
+  ok(!M.stacks({ blocks: [pod, tw2] })[1].storeys.some((q) => q.below), "a block standing on another has no basement of its own");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);
