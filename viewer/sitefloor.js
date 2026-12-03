@@ -340,7 +340,7 @@ function compute(x) {
   return r;
 }
 
-/* every domestic group with its typical floor laid out (5 · Mix): [{x, r | null, mix: [{u, n}]}] */
+/* every domestic group with its typical floor laid out (6 · Mix): [{x, r | null, mix: [{u, n}]}] */
 export function layouts() {
   if (!C) return [];
   const list = units();
@@ -364,7 +364,7 @@ export function status() {
   const x = laid.find((o) => o.x.key === SEL) || laid[0];
   return { meta: `${x.r.placed.length} flats a floor${laid.length > 1 ? ` · ${laid.length} groups` : ""}` };
 }
-/* open a group (from 5 · Mix) */
+/* open a group (from 6 · Mix) */
 export function select(key) { SEL = key; if (ON) render(); }
 
 /* ---------- the panel: the figures, the checks, the settings */

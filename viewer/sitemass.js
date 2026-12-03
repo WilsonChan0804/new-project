@@ -7,6 +7,7 @@
 import * as S from "./sitecore.js";
 import * as M from "./massingcore.js";
 import * as RC from "./roadcore.js";
+import * as PK from "./parkcore.js";
 import * as UC from "./unitcore.js";
 import { toast } from "./tasks-util.js";
 import * as PT from "./plantools.js";
@@ -325,7 +326,7 @@ function panel() {
   { const P = $("#st-mpanel"), R = $("#st-mright"); if (R) { R.innerHTML = ""; for (const el of [...P.querySelectorAll('[data-r="1"]')]) R.appendChild(el); } }
 }
 
-/* the stack: each building's storeys by use, as a small elevation (the full one in 5 · Mix) */
+/* the stack: each building's storeys by use, as a small elevation (the full one in 6 · Mix) */
 function stackCard(m) {
   const md = model(m), B = M.buildings(md); if (!B.length) return "";
   // the basement under the ground line: the scale takes in its depth too
@@ -344,7 +345,7 @@ function stackCard(m) {
     x += W + G;
   }
   const w = x - G + 6;
-  return `<section class="st-card ms-stack" data-r="1"><div class="st-head"><b>Stack</b><a href="#" data-mtomix class="muted">Full elevation in 5 · Mix ›</a></div>
+  return `<section class="st-card ms-stack" data-r="1"><div class="st-head"><b>Stack</b><a href="#" data-mtomix class="muted">Full elevation in 6 · Mix ›</a></div>
     <svg viewBox="0 0 ${w} 180" width="100%" height="180" role="img" aria-label="The buildings' floors by use"><line x1="0" y1="${GY.toFixed(1)}" x2="${w}" y2="${GY.toFixed(1)}" stroke="currentColor" stroke-width=".6"/>${svg}</svg>
     <div class="ms-skey">${[...used].map((k) => `<span><i style="background:${(M.USES[k] || {}).color || "#ccc"}"></i>${esc((M.USES[k] || {}).label || k)}</span>`).join("")}</div></section>`;
 }
@@ -1170,6 +1171,15 @@ function makeScene(THREE, Orbit, host) {
         edges.position.z = sto.z0; group.add(edges);
         zmax = Math.max(zmax, sto.z1);
       }
+    }
+    // the car park spaces and ramps laid out in 5 · Podium: lines on their levels' floors
+    if (s.podium && s.podium.levels && mode === "3d") {
+      const LV = PK.levelsOf(mdl, st), segs = [], rsegs = [];
+      const ring = (Q, z, out) => Q.forEach((p, k) => { const q2 = Q[(k + 1) % Q.length]; out.push(new THREE.Vector3(p[0], p[1], z), new THREE.Vector3(q2[0], q2[1], z)); });
+      for (const l of LV) { const d = s.podium.levels[l.key]; if (!d) continue; const z = l.z0 + 0.06; for (const b of d.bays || []) ring(b.pts, z, segs); for (const r of d.ramps || []) ring(r.pts, z, rsegs); }
+      const d0 = s.podium.levels.site; if (d0) { for (const b of d0.bays || []) ring(b.pts, 0.08, segs); }
+      if (segs.length) group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(segs), new THREE.LineBasicMaterial({ color: 0x2d4f73 })));
+      if (rsegs.length) group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rsegs), new THREE.LineBasicMaterial({ color: 0x2e6f9e })));
     }
     // the surroundings
     const oo = o, LN = lineOf(s, o, view, elev);

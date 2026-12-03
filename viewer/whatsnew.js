@@ -6,6 +6,15 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-24", date: "3 Dec 2026",
+    items: [
+      "**5 · Podium**, a new step (Mix is now 6): each floor of the podium and basement, and the open site, with its **car park**. Draw a car park area, obstacles and ramps; **Fill with spaces** lays 5 × 2.5 m spaces each side of one-way or two-way aisles with a cross aisle (PNAP APP-111); add accessible spaces (BFA 2008), motorcycles and loading bays.",
+      "**The checks:** headroom, each ramp's gradient and width (1:10 desirable, 1:7 at most), every space reached from a ramp or road, room to reverse into a loading bay.",
+      "**Parking provision** against HKPSG Ch. 8 (private housing: GPS × R1 × R2 × R3, with the flats from 4 · Floors; accessible, motorcycles, L/UL), and **the car parks' GFA** under PNAP APP-2 para 18 - **Use in Massing** sets the floors' GFA %.",
+      "Drag a level's corners to change the podium's extent there; the spaces and ramps show in 2 · Massing's 3D; the plan exports as SVG.",
+    ],
+  },
+  {
     version: "2027-04-22", date: "3 Dec 2026",
     items: [
       "**Massing - roads, EVA and footpaths:** draw them on the plan (+ Road, + EVA, + Footpath), each with its width, one-way, covered and rise. Driveways are checked against PNAP APP-111 Table 2, the EVA against the FS Code 2011 Section 6 (7.3 m carriageway or 6 m paved, 4.5 m headroom, 1:10, turning at a dead end, a quarter of each building's perimeter within 10 m).",

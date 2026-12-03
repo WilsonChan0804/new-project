@@ -44,7 +44,7 @@ export function show(on) {
   if (on) render();
 }
 export function refresh() { if (ON) render(); }
-/* the step bar's line for 5 · Mix */
+/* the step bar's line for 6 · Mix */
 export function status() {
   if (!C) return null; const s = C.study(); if (!s.pts || s.pts.length < 3) return null;
   const T = (LAST && ON ? LAST : compute()).T;

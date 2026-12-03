@@ -1,4 +1,4 @@
-/* The flat mix (5 · Mix): the table of flat types by band and the
+/* The flat mix (6 · Mix): the table of flat types by band and the
  * diagrammatic elevation of each tower, floor by floor. Pure; tested in
  * tests/mix.test.mjs.
  *

@@ -7,13 +7,13 @@ body.site-page { --bg: #f4f3f1; --panel: #ffffff; --panel-2: #f7f6f4; --line: #e
 #st { display: flex; flex-direction: row; position: relative; height: calc(100% - var(--hdr-h, 56px) - var(--bar-h, 64px)); min-height: 0; background: var(--bg); }
 .st-side { width: 360px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: var(--panel-2, var(--panel)); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 /* the header strip: the title, the scheme, the five steps with their state, saved, undo / redo, next */
-.st-hbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 8px 20px; background: var(--panel); border-bottom: 1px solid var(--line); min-height: 64px; box-sizing: border-box; color: var(--ink); }
+.st-hbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); min-height: 64px; box-sizing: border-box; color: var(--ink); }
 .st-hbar-t { display: flex; align-items: center; gap: 10px; }
 .st-hbar-t b { font-size: 15px; }
 .st-chip { font-size: 12px; color: var(--st-mut2); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; cursor: pointer; }
 .st-chip:hover { border-color: var(--st-actl); }
 .st-steps { flex: 1 1 560px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; }
-.st-steps button { display: flex; align-items: center; gap: 10px; min-height: 46px; box-sizing: border-box; padding: 5px 16px 5px 6px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--st-ink2); text-align: left; cursor: pointer; font: inherit; }
+.st-steps button { display: flex; align-items: center; gap: 8px; min-height: 46px; box-sizing: border-box; padding: 5px 10px 5px 6px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--st-ink2); text-align: left; cursor: pointer; font: inherit; }
 .st-steps button:hover { background: var(--bg); }
 .st-steps button i { font-style: normal; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid #c9c6c0; background: var(--panel); color: var(--st-ink2); font-size: 12.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; }
 .st-steps button > span { display: flex; flex-direction: column; line-height: 1.25; }
@@ -25,7 +25,9 @@ body.site-page { --bg: #f4f3f1; --panel: #ffffff; --panel-2: #f7f6f4; --line: #e
 .st-steps button.on { background: var(--st-act); border-color: var(--st-actl); color: var(--ink); }
 .st-steps button.on i { width: 28px; height: 28px; background: var(--st-acc); border-color: var(--st-acc); color: #fff; font-weight: 700; }
 .st-steps button.on b { font-weight: 700; }
-.st-sep { color: #b9b5ae; font-size: 16px; padding: 0 2px; }
+.st-sep { color: #b9b5ae; font-size: 16px; padding: 0; }
+/* six steps: the state lines go below 1440 px, the names stay */
+@media (max-width: 1440px) { .st-steps button small { display: none; } .st-steps button { min-height: 38px; } }
 .st-hbar-r { display: flex; align-items: center; gap: 6px; }
 .st-saved { font-size: 12px; color: var(--st-mut2); padding-right: 6px; }
 .st-ibtn { width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--st-ink2); font-size: 16px; cursor: pointer; }
@@ -311,6 +313,17 @@ body.st-floors #st-tools, body.st-floors .st-find, body.st-floors #st-hits, body
 .ms-fig td:nth-child(2) { text-align: right; white-space: nowrap; font-weight: 600; }
 .ms-fig td:nth-child(3) { color: var(--muted); }
 .st-lbl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; }
+/* podium and car park (stage 5) */
+#st-pplan { position: absolute; inset: 0; z-index: 960; background: #f3f5f8; overflow: hidden; touch-action: none; }
+#st-pplan[hidden], #st-ppanel[hidden], #st-pright[hidden] { display: none; }
+body.st-podium #st-tools, body.st-podium .st-find, body.st-podium #st-hits, body.st-podium #st-views, body.st-podium .leaflet-control-container { display: none !important; }
+#st-pplan .pk-bar { z-index: 4; }
+#st-pplan .pk-b, #st-pplan .pk-r, #st-pplan .pk-o, #st-pplan .pk-z { cursor: pointer; }
+#st-pplan .pk-v { cursor: move; }
+.pk-prov th { text-align: right; font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.pk-prov td.good { color: #2e7d32; } .pk-prov td.bad { color: #c62828; font-weight: 600; }
+.ms-ref.warn { background: #fff4e0; color: #7a4a00; }
+@media (max-width: 760px) { body.st-podium .st-side { max-height: 40%; } body.st-podium .st-map-wrap { min-height: 60%; } }
 /* plan zoom bar (units, floors) */
 .pz-bar { position: absolute; right: 10px; bottom: 36px; z-index: 6; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .pz-bar button { min-width: 34px; height: 32px; border: 0; background: none; border-radius: 6px; font-size: 15px; padding: 0 6px; }

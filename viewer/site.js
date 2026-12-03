@@ -17,6 +17,7 @@ import * as MS from "./sitemass.js";
 import * as UN from "./siteunits.js";
 import * as FL from "./sitefloor.js";
 import * as MX from "./sitemix.js";
+import * as PD from "./sitepodium.js";
 import { syncLegend } from "./plantools.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -33,8 +34,8 @@ let L_ = null, layer = null, drawing = null, saveT = null, lastPts = null;
 let PICK = null, MEAS = null; // picking edges for a street id; measuring: {a} or {}
 
 /* the step bar: each step's state under its name, refreshed a moment after a change */
-const STEPS = ["site", "mass", "units", "floors", "mix"], STEPNAME = { site: "Site", mass: "Massing", units: "Units", floors: "Floors", mix: "Mix" };
-const RIGHT = new Set(["site", "mass", "units", "floors", "mix"]);   // the pages with a results panel on the right
+const STEPS = ["site", "mass", "units", "floors", "podium", "mix"], STEPNAME = { site: "Site", mass: "Massing", units: "Units", floors: "Floors", podium: "Podium", mix: "Mix" };
+const RIGHT = new Set(["site", "mass", "units", "floors", "podium", "mix"]);   // the pages with a results panel on the right
 let MODE = "site", BAR = null, BART = null;
 function barSoon() { clearTimeout(BART); BART = setTimeout(barNow, 500); }
 function barNow() {
@@ -905,7 +906,7 @@ function zoningBox(s) {
     MODE = m;
     for (const b of document.querySelectorAll(".st-mode [data-mode]")) { b.classList.toggle("on", b.dataset.mode === m); if (b.dataset.mode === m) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); }
     // the right-hand panel: the page's results (those pages that have one)
-    const rid = { site: "#st-sright", mass: "#st-mright", units: "#st-uright", floors: "#st-fright", mix: "#st-xright" };
+    const rid = { site: "#st-sright", mass: "#st-mright", units: "#st-uright", floors: "#st-fright", podium: "#st-pright", mix: "#st-xright" };
     for (const [k, id] of Object.entries(rid)) { const el = $(id); if (el) el.hidden = k !== m; }
     const hasR = RIGHT.has(m);
     $("#st-right").hidden = !hasR; $("#st-rtoggle").hidden = !hasR;
@@ -913,8 +914,8 @@ function zoningBox(s) {
     const i = STEPS.indexOf(m), nx = STEPS[i + 1];
     $("#st-next").textContent = nx ? `Next: ${STEPNAME[nx]} ›` : "Done ✓"; $("#st-next").disabled = !nx;
     barSoon();
-    stopModes(); MS.show(m === "mass"); UN.show(m === "units"); FL.show(m === "floors"); MX.show(m === "mix");
-    if (m === "units" || m === "floors" || m === "mix") $("#st-panel").hidden = true;
+    stopModes(); MS.show(m === "mass"); UN.show(m === "units"); FL.show(m === "floors"); PD.show(m === "podium"); MX.show(m === "mix");
+    if (m === "units" || m === "floors" || m === "podium" || m === "mix") $("#st-panel").hidden = true;
     draw(); if (m === "site") { panel(); tools(); }
     try { sessionStorage.setItem("lwk-viewer:site-mode", m); } catch (e) {}
     syncLegend();
@@ -932,11 +933,12 @@ function zoningBox(s) {
   // the page below the header strip: its height as the strip wraps
   { const sb = $("#st-bar"), fit = () => document.body.style.setProperty("--bar-h", sb.offsetHeight + "px"); fit(); if (window.ResizeObserver) new ResizeObserver(fit).observe(sb); else window.addEventListener("resize", fit); }
   BAR = { site: () => { const s2 = study(); if (s2.pts.length < 3) return { meta: "Draw the boundary", warn: true }; const c = clsOf(s2); return { meta: `${Math.round(siteAreaOf(s2)).toLocaleString("en-GB")} m²${c && c.cls ? " · Class " + c.cls : ""}` }; },
-    mass: () => MS.status && MS.status(), units: () => UN.status && UN.status(), floors: () => FL.status && FL.status(), mix: () => MX.status && MX.status() };
+    mass: () => MS.status && MS.status(), units: () => UN.status && UN.status(), floors: () => FL.status && FL.status(), podium: () => PD.status && PD.status(), mix: () => MX.status && MX.status() };
   let m0 = "site"; try { m0 = new URLSearchParams(location.search).get("mode") || sessionStorage.getItem("lwk-viewer:site-mode") || "site"; } catch (e) {}
   UN.init({ study, save, can: () => CAN });
   FL.init({ study, save, can: () => CAN, S });
   MX.init({ study, save, can: () => CAN, S, go: (m) => setMode(m) });
-  setMode(["mass", "units", "floors", "mix"].includes(m0) ? m0 : "site");
+  PD.init({ study, save, can: () => CAN, S, siteArea: () => siteAreaOf(study()) });
+  setMode(["mass", "units", "floors", "podium", "mix"].includes(m0) ? m0 : "site");
   window.__site = { study, S, map: () => map }; // for the tests
 })();

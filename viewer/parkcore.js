@@ -1,0 +1,213 @@
+/* Site study, stage 5: the podium and its car park. Pure: tested in
+ * tests/park.test.mjs. Metres about the site's centre (x east, y north).
+ *
+ *   Stalls, aisles, ramps: PNAP APP-111 Appendix A, Tables 1-3 (rev. 7/2019).
+ *   Accessible spaces: Design Manual: Barrier Free Access 2008, Division 2,
+ *     para 8(2) (obligatory) - 1-50: 1, 51-150: 2, 151-250: 3, 251-350: 4,
+ *     351-450: 5, above 450: 6; 3.5 m wide (2.5 m each beside a shared
+ *     1.2 m loading area).
+ *   Provision: HKPSG Chapter 8, Table 1 (private housing) - GPS 1 car space
+ *     per 4-7 flats x R1 (flat size) x R2 (rail) x R3 (domestic plot ratio);
+ *     1 L/UL bay per 800 flats or part, at least 1 a block; retail and office
+ *     by their GFA (Tables 4, 5).
+ *   GFA: PNAP APP-2 para 15-19 - car parks underground 100% disregarded;
+ *     above ground not more than two floors 100%, other floors 50%; 100%
+ *     where site constraints make underground infeasible or where required
+ *     under lease; all only where the spaces are EV charging-enabling.
+ *     Loading / unloading: ground 100%, above ground 50%.
+ */
+const n = (x, d = 0) => (x === "" || x == null || isNaN(Number(x)) ? d : Number(x));
+
+export const STALLS = {
+  car: { label: "Private car", l: 5, w: 2.5, head: 2.4, color: "#5b7fa6" },
+  dis: { label: "Accessible (PwD)", l: 5, w: 3.5, head: 2.4, color: "#1f6feb" },
+  mc: { label: "Motorcycle", l: 2.4, w: 1, head: 2.4, color: "#8a6bbd" },
+  lgv: { label: "Light goods vehicle", l: 7, w: 3.5, head: 3.6, color: "#c27b20" },
+  hgv: { label: "Medium / heavy goods", l: 11, w: 3.5, head: 4.7, color: "#b4520a" },
+  coach: { label: "Coach / bus", l: 12, w: 3.5, head: 3.8, color: "#9c3f1c" },
+  lb: { label: "Light bus", l: 8, w: 3, head: 3.3, color: "#a65d3f" },
+};
+// car park aisles (APP-111 Table 1): by the parking angle, desirable / minimum / absolute
+export const AISLE = {
+  car: { 0: [3], 30: [3], 45: [3.6], 60: [4.2], 70: [4.7], 80: [5.3], 90: [6, 5.5, 5.0], "90-2": [7.5, 6.0, 5.5] },
+  lgv: { 45: [7], 90: [10] }, hgv: { 45: [8], 90: [12, 10], "90-2": [16, 10] },
+};
+export const RAMP = {
+  grad: { car: { straight: [10, 7, 6], helical: [12.5, 8] }, goods: { straight: [10, 8], helical: [12.5, 10] } },
+  width: { straight: { one: 3.0, two: 6.0, twoMin: 5.5 }, helical: { one: 3.65 } },
+  clear: { straight: 0.3, helical: 0.6 }, radius: { straight: 5.5, helical: 9 },
+  src: "PNAP APP-111 Appendix A, Tables 2 and 3",
+};
+
+/* ---------- provision */
+export function accessibleFor(cars) {
+  const c = Math.max(0, Math.round(n(cars)));
+  if (!c) return 0;
+  return c <= 50 ? 1 : c <= 150 ? 2 : c <= 250 ? 3 : c <= 350 ? 4 : c <= 450 ? 5 : 6;
+}
+export const R1 = (gfa) => (gfa <= 40 ? 0.5 : gfa <= 70 ? 1.2 : gfa <= 100 ? 2.4 : gfa <= 130 ? 4.1 : gfa <= 160 ? 5.5 : 7.0);
+export const R3 = (dpr) => (dpr <= 1 ? 1.3 : dpr <= 2 ? 1.1 : dpr <= 5 ? 1.0 : dpr <= 8 ? 0.9 : 0.75);
+/* the HKPSG provision for a private housing scheme:
+   o = {flats: [{gfa, n}], gps (flats per space, 4-7), rail (within 500 m of a station), dpr, blocks,
+        retail (GFA m²), office (GFA m²), mcPct (motorcycles: % of the cars), retailPer (150-300), officePer (150-200)} */
+export function provision(o) {
+  const gps = Math.max(4, Math.min(7, n(o.gps, 5.5))), R2 = o.rail ? 0.75 : 1, r3 = R3(n(o.dpr, 5));
+  const bands = new Map();
+  for (const f of o.flats || []) { const k = R1(n(f.gfa)); bands.set(k, (bands.get(k) || 0) + n(f.n)); }
+  const rows = [...bands.entries()].sort((a, b) => a[0] - b[0]).map(([r1, nf]) => ({ r1, flats: nf, cars: nf / gps * r1 * R2 * r3 }));
+  const flats = rows.reduce((s, r) => s + r.flats, 0);
+  let cars = rows.reduce((s, r) => s + r.cars, 0);
+  const retail = n(o.retail) > 0 ? n(o.retail) / n(o.retailPer, 200) : 0, office = n(o.office) > 0 ? officeCars(n(o.office), n(o.officePer, 175)) : 0;
+  cars = Math.ceil(cars - 1e-9) + Math.ceil(retail - 1e-9) + Math.ceil(office - 1e-9);
+  const lulRes = flats ? Math.max(Math.ceil(flats / 800 - 1e-9), Math.max(1, n(o.blocks, 1))) : 0;
+  const lul = lulRes + (n(o.retail) > 0 ? Math.ceil(n(o.retail) / n(o.retailLul, 1000) - 1e-9) : 0) + (n(o.office) > 0 ? Math.ceil(n(o.office) / n(o.officeLul, 2500) - 1e-9) : 0);
+  const mc = Math.ceil(cars * n(o.mcPct, 5) / 100 - 1e-9);
+  return { gps, R2, R3: r3, rows, flats, cars, dis: accessibleFor(cars), mc, lul, retailCars: Math.ceil(retail - 1e-9), officeCars: Math.ceil(office - 1e-9),
+    src: "HKPSG Ch. 8 Table 1 (private housing); Tables 4, 5 (retail, office); BFA 2008 Div. 2 para 8(2)" };
+}
+function officeCars(g, per) { const first = Math.min(g, 15000), rest = Math.max(0, g - 15000); return first / per + rest / Math.max(per, 250); }
+
+/* ---------- GFA (APP-2 para 18) - the share of a car park floor disregarded
+   lv = {below: bool, above: k (its order among the car park floors above the ground, 1 = the lowest), ground: bool,
+         kind: "car" | "load", constraint: bool (site constraints / under lease), ev: bool} */
+export function disregard(lv) {
+  if (lv.kind === "load") return lv.below || lv.ground ? 1 : lv.constraint ? 1 : 0.5;
+  if (lv.ev === false) return 0;
+  if (lv.below || lv.constraint) return 1;
+  return n(lv.above, 1) <= 2 ? 1 : 0.5;
+}
+
+/* ---------- geometry */
+const inPoly = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+export const area = (P) => { let s = 0; for (let k = 0; k < P.length; k++) { const p = P[k], q = P[(k + 1) % P.length]; s += p[0] * q[1] - q[0] * p[1]; } return Math.abs(s) / 2; };
+const rot = (a) => { const c = Math.cos(a), s = Math.sin(a); return { to: ([x, y]) => [x * c + y * s, -x * s + y * c], from: ([u, v]) => [u * c - v * s, u * s + v * c] }; };
+const rect = (u0, v0, u1, v1, F) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(F.from);
+/* a rectangle (in the aisle frame) inside the plate and clear of the obstacles: its corners, edges' middles and middle */
+function fits(u0, v0, u1, v1, plate, obs, m = 0) {
+  const P = [[u0 + m, v0 + m], [u1 - m, v0 + m], [u1 - m, v1 - m], [u0 + m, v1 - m], [(u0 + u1) / 2, v0 + m], [(u0 + u1) / 2, v1 - m], [u0 + m, (v0 + v1) / 2], [u1 - m, (v0 + v1) / 2], [(u0 + u1) / 2, (v0 + v1) / 2]];
+  if (!P.every((p) => inPoly(plate, p[0], p[1]))) return false;
+  for (const O of obs) { if (P.some((p) => inPoly(O, p[0], p[1]))) return false; if (O.some((q) => q[0] > u0 + m && q[0] < u1 - m && q[1] > v0 + m && q[1] < v1 - m)) return false; }
+  return true;
+}
+/* the car park filled: rows of 90° stalls each side of aisles running along `angle` (degrees, from x),
+   a cross aisle at one end joining them (`cross`: "start" | "end" | "none").
+   o = {angle, stall ("car"), aisle (m: 6 one-way, 7.5 two-way), cross, obstacles: [poly], margin (to walls, 0.3)}
+   -> {bays: [{pts, type, ev}], aisles: [{pts}], n, per (m² a bay of the plate)} */
+export function autoFill(plate, o = {}) {
+  if (!plate || plate.length < 3) return { bays: [], aisles: [], n: 0, per: 0 };
+  const ang = n(o.angle, 0) * Math.PI / 180, F = rot(ang), S = STALLS[o.stall || "car"], L = S.l, W = S.w, A = n(o.aisle, 6), mg = n(o.margin, 0.3);
+  const P = plate.map(F.to), OB = (o.obstacles || []).filter((q) => q && q.length >= 3).map((q) => q.map(F.to));
+  const us = P.map((p) => p[0]), vs = P.map((p) => p[1]), U0 = Math.min(...us), U1 = Math.max(...us), V0 = Math.min(...vs), V1 = Math.max(...vs);
+  const cross = o.cross || "start";
+  let best = null;
+  // the offsets across and along tried, the most bays kept
+  for (let dv = 0; dv < 2 * L + A - 1e-9; dv += 0.5) for (let du = 0; du < W - 1e-9; du += 0.5) {
+    const bays = [], aisles = [];
+    const ca = cross === "none" ? null : cross === "end" ? [U1 - mg - A, U1 - mg] : [U0 + mg, U0 + mg + A];
+    const uA = (ca && cross === "start" ? ca[1] : U0 + mg) + du, uB = ca && cross === "end" ? ca[0] : U1 - mg;
+    // bay | aisle | bay, again and again; what is left at the far side (an aisle and a row deep): one row on its aisle
+    const mods = [];
+    let v = V0 + mg + dv - (2 * L + A);
+    for (; v + 2 * L + A <= V1 - mg + 1e-9 || v < V0; v += 2 * L + A) mods.push({ rows: [[v, v + L], [v + L + A, v + 2 * L + A]], ai: [v + L, v + L + A] });
+    if (v + L + A <= V1 - mg + 1e-9) mods.push({ rows: [[v, v + L]], ai: [v + L, v + L + A] });
+    for (const { rows, ai } of mods) {
+      let any = false, lo = Infinity, hi = -Infinity;
+      for (const [r0, r1] of rows) for (let u = uA; u + W <= uB + 1e-9; u += W) {
+        if (!fits(u, r0, u + W, r1, P, OB, 0.02)) continue;
+        bays.push({ u, v0: r0, v1: r1 }); any = true; lo = Math.min(lo, u); hi = Math.max(hi, u + W);
+      }
+      if (any) aisles.push({ u0: ca && cross === "start" ? ca[0] : lo, u1: ca && cross === "end" ? ca[1] : hi, v0: ai[0], v1: ai[1] });
+    }
+    // bays whose aisle is not on the plate (the aisle runs through a wall) dropped with it
+    const okA = aisles.filter((a) => fits(Math.max(a.u0, U0), a.v0, Math.min(a.u1, U1), a.v1, P, OB, 0.05) || segFree(a, P, OB));
+    const keep = bays.filter((b) => okA.some((a) => Math.abs(a.v0 - b.v1) < 1e-6 || Math.abs(a.v1 - b.v0) < 1e-6));
+    if (!best || keep.length > best.bays.length) best = { bays: keep, aisles: okA, ca };
+  }
+  const out = { bays: best.bays.map((b) => ({ pts: rect(b.u, b.v0, b.u + W, b.v1, F), type: o.stall || "car", ev: true })), aisles: best.aisles.map((a) => ({ pts: rect(a.u0, a.v0, a.u1, a.v1, F) })) };
+  // the cross aisle: the whole depth of the rows it serves
+  if (best.ca && best.aisles.length) { const vlo = Math.min(...best.aisles.map((a) => a.v0), ...best.bays.map((b) => b.v0)), vhi = Math.max(...best.aisles.map((a) => a.v1), ...best.bays.map((b) => b.v1)); out.aisles.push({ pts: rect(best.ca[0], vlo, best.ca[1], vhi, F), cross: true }); }
+  out.n = out.bays.length; out.per = out.n ? area(plate) / out.n : 0;
+  return out;
+}
+function segFree(a, P, OB) { for (let u = a.u0 + 0.5; u < a.u1; u += 1) if (!fits(u, a.v0, Math.min(u + 0.5, a.u1), a.v1, P, OB, 0.05)) return false; return true; }
+
+/* ---------- ramps: r = {kind: "straight" | "helical", veh: "car" | "goods", dz, len, w, twoWay} -> checks */
+export function rampChecks(r) {
+  const out = [], k = r.kind === "helical" ? "helical" : "straight", g = RAMP.grad[r.veh === "goods" ? "goods" : "car"][k], L = n(r.len), dz = Math.abs(n(r.dz));
+  const one = L > 0 && dz > 0 ? L / dz + 1e-9 : null;
+  if (one != null) {
+    const absMax = g[2] || g[1];
+    if (one < absMax - 1e-9) out.push({ lvl: "bad", msg: `1:${one.toFixed(1)} is steeper than 1:${absMax}${g[2] ? " (absolute)" : " (the maximum)"}` });
+    else if (one < g[1] - 1e-9) out.push({ lvl: "warn", msg: `1:${one.toFixed(1)} is steeper than 1:${g[1]} (the maximum; ${g[2] ? `1:${g[2]} absolute` : ""})` });
+    else if (one < g[0] - 1e-9) out.push({ lvl: "note", msg: `1:${one.toFixed(1)}: within the maximum, steeper than the desirable 1:${g[0]}` });
+  }
+  const w = n(r.w), W = RAMP.width[k];
+  if (r.twoWay && k === "straight") { if (w < W.twoMin - 1e-9) out.push({ lvl: "bad", msg: `${w} m: under ${W.twoMin} m for a two-way ramp (${W.two} m desirable; two-way ramps are not recommended)` }); else out.push({ lvl: "note", msg: "Two-way ramps are not recommended in a multi-storey car park" }); }
+  else if (w < W.one - 1e-9) out.push({ lvl: "bad", msg: `${w} m: under ${W.one} m between kerbs (${k}, one-way)` });
+  return { grad: one, checks: out };
+}
+/* the length a ramp needs to rise dz at its desirable / maximum gradient */
+export function rampLength(dz, kind = "straight", veh = "car") { const g = RAMP.grad[veh === "goods" ? "goods" : "car"][kind === "helical" ? "helical" : "straight"]; return { want: Math.abs(dz) * g[0], min: Math.abs(dz) * (g[2] || g[1]), max: Math.abs(dz) * g[1] }; }
+
+/* ---------- reach: every bay on an aisle joined to an entry (a ramp, a road crossing the plate) */
+const bbox = (P) => [Math.min(...P.map((p) => p[0])), Math.min(...P.map((p) => p[1])), Math.max(...P.map((p) => p[0])), Math.max(...P.map((p) => p[1]))];
+const touch = (A, B, e = 0.6) => { const a = bbox(A), b = bbox(B); return a[0] <= b[2] + e && b[0] <= a[2] + e && a[1] <= b[3] + e && b[1] <= a[3] + e && polysNear(A, B, e); };
+function polysNear(A, B, e) {
+  if (A.some((p) => inPoly(B, p[0], p[1])) || B.some((p) => inPoly(A, p[0], p[1]))) return true;
+  const sd = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-12, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)); return Math.hypot(a[0] + dx * t - p[0], a[1] + dy * t - p[1]); };
+  for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) { if (sd(A[i], B[j], B[(j + 1) % B.length]) <= e || sd(B[j], A[i], A[(i + 1) % A.length]) <= e) return true; }
+  return false;
+}
+/* lv = {bays, aisles, entries: [poly]} -> {reached: Set of bay indices, lost: [indices]} */
+export function reach(lv) {
+  const A = (lv.aisles || []).map((a) => a.pts), E = (lv.entries || []).filter((q) => q && q.length >= 3);
+  const on = new Array(A.length).fill(false), Q = [];
+  A.forEach((a, i) => { if (E.some((e) => touch(a, e, 0.6))) { on[i] = true; Q.push(i); } });
+  while (Q.length) { const i = Q.pop(); A.forEach((b, j) => { if (!on[j] && touch(A[i], b, 0.05)) { on[j] = true; Q.push(j); } }); }
+  const reached = new Set(), lost = [];
+  (lv.bays || []).forEach((b, k) => { const ok = A.some((a, i) => on[i] && touch(b.pts, a, 0.05)) || E.some((e) => touch(b.pts, e, 0.05)); if (ok) reached.add(k); else lost.push(k); });
+  return { reached, lost, aislesOn: on };
+}
+/* the counts by type: {car, dis, mc, lgv, ..., ev, total} */
+export function counts(bays) {
+  const c = { total: 0, ev: 0 };
+  for (const b of bays || []) { c[b.type] = (c[b.type] || 0) + 1; c.total++; if (b.ev !== false) c.ev++; }
+  return c;
+}
+/* a level's checks: lv = {h (storey height), slab (structure allowance), bays, aisles, ramps: [{...ramp, dz}], entries, loading: [{pts, front}]} */
+export function levelChecks(lv) {
+  const out = [], head = n(lv.h) - n(lv.slab, 0.6);
+  const need = Math.max(0, ...(lv.bays || []).map((b) => (STALLS[b.type] || STALLS.car).head));
+  if ((lv.bays || []).length && head < need - 1e-9) out.push({ lvl: "bad", msg: `Headroom ${head.toFixed(2)} m (storey ${n(lv.h)} m less ${n(lv.slab, 0.6)} m of structure): under ${need} m for its largest vehicle (APP-111 Table 1)` });
+  for (const [i, r] of (lv.ramps || []).entries()) for (const c of rampChecks(r).checks) if (c.lvl !== "note") out.push({ lvl: c.lvl, msg: `Ramp ${i + 1}: ${c.msg}`, ramp: i });
+  if ((lv.bays || []).length && (lv.aisles || []).length) {
+    const R = reach(lv);
+    if (!(lv.entries || []).length) out.push({ lvl: "warn", msg: "No way in: draw a ramp (or a road on the ground) reaching an aisle" });
+    else if (R.lost.length) out.push({ lvl: "bad", msg: `${R.lost.length} space${R.lost.length > 1 ? "s" : ""} not reached from a ramp or road through the aisles`, bays: R.lost });
+  }
+  // a loading bay needs about a vehicle's length clear in front of it to reverse in (APP-111 guideline (iv))
+  for (const b of (lv.bays || []).filter((q) => q.type === "lgv" || q.type === "hgv")) {
+    const L = STALLS[b.type].l, front = (lv.aisles || []).some((a) => touch(b.pts, a.pts, 0.05) && Math.min(bbox(a.pts)[2] - bbox(a.pts)[0], bbox(a.pts)[3] - bbox(a.pts)[1]) >= L - 1e-6);
+    if (!front) out.push({ lvl: "warn", msg: `A ${STALLS[b.type].label.toLowerCase()} bay without about ${L} m clear in front to reverse in (APP-111 guideline (iv); a turntable where severely constrained)` });
+  }
+  return out;
+}
+
+/* ---------- the levels of the massing that can hold parking: the blocks on the ground (podium, basement),
+   floor by floor, and the open site at ground level. md: the model (XY), st: M.stacks(md) */
+export function levelsOf(md, st) {
+  const out = [];
+  const blocks = (md.blocks || []).filter((b) => !b.on && b.fp && b.fp.length >= 3);
+  for (const b of blocks) {
+    const x = (st || []).find((q) => q.block.id === b.id); if (!x) continue;
+    const seen = new Map();
+    for (const s of x.storeys) {
+      const k = s.gi + ":" + (seen.get(s.gi) || 0); seen.set(s.gi, (seen.get(s.gi) || 0) + 1);
+      out.push({ key: b.id + "|" + k, bid: b.id, gi: s.gi, block: b.name || "Podium", no: s.no, below: !!s.below, ground: Math.abs(s.z0) < 1e-6, z0: s.z0, h: s.h, use: s.use, fp: s.fp, part: s.part });
+    }
+  }
+  // above-ground car park floors: their order (APP-2 para 18(b): not more than two floors 100%)
+  let k = 0; for (const l of out.filter((q) => !q.below && (q.use === "car")).sort((a, b) => a.z0 - b.z0)) l.carAbove = ++k;
+  return out.sort((a, b) => a.z0 - b.z0);
+}
+export const label = (l) => (l.below ? l.no : l.ground ? "G/F" : `${Math.round(l.z0 / Math.max(l.h, 1)) || ""}/F`.replace(/^\/F/, "1/F"));
