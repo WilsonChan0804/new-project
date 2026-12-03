@@ -40,5 +40,27 @@ ok(dead.some((c) => /dead end/.test(c.msg)), "an EVA ending inside the site: tur
 ok(R.checks([], { site, blocks: [tower] }).some((c) => /No EVA drawn/.test(c.msg)), "no EVA: said");
 const T = R.totals([road, L, { id: "p", kind: "ped", w: 2, path: [[0, 0], [0, 10]] }]);
 ok(T.veh.n === 2 && near(T.ped.area, 20), "totals by kind");
+// bends with a radius (fillet): the road runs on the arc, shorter than its corner; the widening for that radius; an EVA bend tighter than 13 m outside
+{
+  const rc = { id: "c", kind: "veh", w: 7.3, path: [[0, 0], [30, 0], [30, 30]], rad: [0, 15, 0] };
+  const L0 = R.lengthOf({ id: "s", kind: "veh", w: 7.3, path: rc.path }), L1 = R.lengthOf(rc);
+  ok(near(L0, 60) && near(L1, 30 + Math.PI * 15 / 2, 0.05), `a 15 m fillet: ${L1.toFixed(2)} m along the arc (sharp: 60 m)`);
+  const S = R.centre(rc), mid = S[Math.floor(S.length / 2)];
+  ok(near(Math.hypot(mid[0] - 15, mid[1] - 15), 15, 0.05), "the centre line on a 15 m arc about (15, 15)");
+  const c1 = R.checks([rc], { site: [[-10, -10], [50, -10], [50, 50], [-10, 50]] });
+  ok(c1.some((c) => /widen it by 1 m on its bend at point 2 \(centre-line radius 15\.0 m\)/.test(c.msg)), "the widening for its radius: 1.0 m (7.3 m wide, under 18 m)");
+  ok(R.checks([Object.assign({}, rc, { rad: [] })], {}).some((c) => /sharp corner at point 2/.test(c.msg)), "a sharp 90° corner: give it a radius");
+  ok(near(R.madeRadii({ path: [[0, 0], [5, 0], [5, 5]], rad: [0, 20, 0] })[1], 5, 1e-3), "a radius too big for its legs: made 5 m");
+  const ev = Object.assign({}, rc, { id: "e", kind: "eva", rad: [0, 8, 0] }), ce = R.checks([ev], {});
+  ok(ce.some((c) => /11\.7 m outside radius - under 13 m/.test(c.msg)), "an EVA bend of 8 m: 11.7 m outside, under 13 m");
+  ok(!R.checks([Object.assign({}, ev, { rad: [0, 12, 0] })], {}).some((c) => /outside radius/.test(c.msg)), "an EVA bend of 12 m: 15.65 m outside, enough");
+  // the cross-section: a 2 m footpath each side, counted with the footpaths
+  const rp = { id: "p2", kind: "veh", w: 7.3, path: [[0, 0], [40, 0]], profile: R.PROFILES.fp2 };
+  const Ly = R.layers(rp);
+  ok(Ly.length === 2 && near(Ly[0].o, 4.65) && near(Ly[1].o, -4.65) && near(Ly[0].area, 80), "a footpath each side: 2 m, its middle 4.65 m off the centre");
+  const T2 = R.totals([rp]);
+  ok(near(T2.veh.area, 292) && near(T2.ped.area, 160) && T2.ped.n === 0, "the totals: the footpaths with the footpaths (160 m²)");
+  ok(near(R.fullWidth(rp), 11.3), "its whole width 11.3 m");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

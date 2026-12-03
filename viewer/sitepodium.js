@@ -356,7 +356,8 @@ function dimsSvg(X) {
   let g = "";
   D.forEach((dm, k) => {
     const A = [sx(dm.a[0]), sy(dm.a[1])], B = [sx(dm.b[0]), sy(dm.b[1])], M2 = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
-    if (dm.len * SC < 18) return;
+    if (dm.len < 0.001) return;
+    if (dm.len * SC < 52) { const sh = 16, nx = -dm.dir[1] * sh, ny = -dm.dir[0] * sh; M2[0] += nx; M2[1] += ny; }
     g += `<line x1="${A[0]}" y1="${A[1]}" x2="${B[0]}" y2="${B[1]}" stroke="#1f6feb" stroke-width="1" pointer-events="none" /><g class="pk-td" data-td="${k}"><rect x="${M2[0] - 24}" y="${M2[1] - 9}" width="48" height="16" rx="8" fill="#fff" stroke="#1f6feb" data-td="${k}" /><text x="${M2[0]}" y="${M2[1] + 3}" text-anchor="middle" font-size="10" font-weight="700" fill="#1f6feb" data-td="${k}">${Math.round(dm.len * 1000)}</text><title>Click and type the distance (mm): the selected one moves</title></g>`;
   });
   return g;

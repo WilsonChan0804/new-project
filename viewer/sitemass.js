@@ -485,6 +485,8 @@ function onChange(ev) {
     if (+pi === 0 && k === "use") m.blocks[+bi].groups[+gi].use = t.value;
     return changed();
   }
+  if (t.dataset.rf != null) { const r = m.access.roads[+t.dataset.rf]; if (!r) return; const v = Math.max(0, parseFloat(t.value) || 0); r.rad = (r.path || []).map((_, k) => (k === 0 || k === r.path.length - 1 ? 0 : v)); delete r.radius; return changed(); }
+  if (t.dataset.rp != null) { const r = m.access.roads[+t.dataset.rp]; if (!r) return; const q = RC.PROFILES[t.value]; if (!q || t.value === "none") delete r.profile; else r.profile = JSON.parse(JSON.stringify({ l: q.l, r: q.r })); return changed(); }
   if (t.dataset.rk) { const [i, k] = t.dataset.rk.split("."), r = m.access.roads[+i]; if (!r) return; if (t.type === "checkbox") { if (t.checked) r[k] = true; else delete r[k]; } else { const v = parseFloat(t.value); if (t.value === "" || isNaN(v)) delete r[k]; else r[k] = Math.max(0, v); } return changed(); }
   if (t.dataset.gb) { const [bi, gi] = t.dataset.gb.split(".").map(Number), g = m.blocks[bi].groups[gi]; if (t.checked) g.below = true; else delete g.below; return changed(); }
   if (t.dataset.gs) { const [bi, gi] = t.dataset.gs.split(".").map(Number); m.blocks[bi].groups[gi].storey = t.checked; return changed(); }
@@ -800,7 +802,8 @@ function drawRoads(L, m, can, o) {
     pg.bindTooltip(`${esc(K.label)} ${i + 1} · ${f1(Number(r.w) || K.w)} m wide · ${f0(RC.lengthOf(r))} m${r.covered ? " · covered" : ""}`, { sticky: true });
     pg.on("click", (ev) => { if (TOOL) return; L.DomEvent.stop(ev); RSEL = sel ? null : i; SEL = null; render(); });
     if (can) pg.on("contextmenu", (ev) => { L.DomEvent.stop(ev); RSEL = i; render(); PT.ctx(ev.originalEvent, [{ label: "Delete it", danger: true, action: () => { m.access.roads.splice(i, 1); RSEL = null; changed(); } }]); });
-    L.polyline(m.access.roads[i].path, { color: K.color, weight: 1, dashArray: "8 6", interactive: false }).addTo(layer);
+    for (const q of RC.layers(r)) { const Ly = RC.LAYERS[q.kind] || RC.LAYERS.ped; if (q.poly.length >= 3) L.polygon(S.fromXY(q.poly, o), { color: Ly.color, weight: 0.8, fillColor: Ly.fill, fillOpacity: 0.6, interactive: false }).addTo(layer); }
+    L.polyline(S.fromXY(RC.centre(r), o), { color: K.color, weight: 1, dashArray: "8 6", interactive: false }).addTo(layer);
     if (!sel || !can) return;
     // its points to drag (snapped like the footprints'), right-click to take one out; + between to add one
     const P = m.access.roads[i].path;
@@ -808,11 +811,19 @@ function drawRoads(L, m, can, o) {
       const mk = L.marker(p, { draggable: true, icon: L.divIcon({ className: "st-vx ms-vx", iconSize: [12, 12] }), title: "Drag; right-click to remove" }).addTo(layer);
       mk.on("drag", (ev) => { const ll = ev.target.getLatLng(); const sn = SNAP && !(ev.originalEvent && ev.originalEvent.altKey) ? snapLL([ll.lat, ll.lng], null, -1) : null; if (sn) ev.target.setLatLng(sn); P[k] = sn || [ll.lat, ll.lng]; pg.setLatLngs(S.fromXY(RC.outlineOf(Object.assign({}, r, { path: S.toXY(P, o) })), o)); });
       mk.on("dragend", () => changed());
-      mk.on("contextmenu", (ev) => { L.DomEvent.stop(ev); PT.ctx(ev.originalEvent, [{ label: "Remove the point", danger: true, disabled: P.length <= 2, action: () => { P.splice(k, 1); changed(); } }]); });
+      mk.on("contextmenu", (ev) => {
+        L.DomEvent.stop(ev); const rd = m.access.roads[i], inner = k > 0 && k < P.length - 1, now = RC.radii(rd)[k] || 0;
+        const setR = (v) => { rd.rad = RC.radii(rd); rd.rad[k] = v; delete rd.radius; changed(); };
+        PT.ctx(ev.originalEvent, [
+          ...(inner ? [6, 9, 12, 15, 20, 30].map((v) => ({ label: `Fillet: radius ${v} m${Math.abs(now - v) < 1e-9 ? " ✓" : ""}`, action: () => setR(v) })) : []),
+          ...(inner ? [{ label: "Fillet: radius …", action: () => { const a = window.prompt("Centre-line radius at this corner (m)", now || 12); if (a == null || a === "") return; const v = Number(a); if (isFinite(v) && v >= 0) setR(v); } }, { label: "Sharp corner", disabled: !now, action: () => setR(0) }] : []),
+          { label: "Remove the point", danger: true, disabled: P.length <= 2, action: () => { P.splice(k, 1); if (Array.isArray(rd.rad)) rd.rad.splice(k, 1); changed(); } },
+        ]);
+      });
     });
     for (let k = 0; k < P.length - 1; k++) {
       const a = P[k], b = P[k + 1], mk = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: L.divIcon({ className: "st-mid", iconSize: [10, 10] }), title: "Click to add a point" }).addTo(layer);
-      mk.on("click", (ev) => { L.DomEvent.stop(ev); P.splice(k + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); changed(); });
+      mk.on("click", (ev) => { L.DomEvent.stop(ev); const rd = m.access.roads[i]; if (Array.isArray(rd.rad)) rd.rad.splice(k + 1, 0, 0); P.splice(k + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); changed(); });
     }
   });
 }
@@ -824,6 +835,9 @@ function finishRoad() {
   m.access.roads.push({ id: "rd" + Math.random().toString(36).slice(2, 7), kind: rk, w: K.w, path: pts });
   RSEL = m.access.roads.length - 1; SEL = null; changed();
 }
+/* one radius at every corner: its figure (blank if sharp or not all the same) */
+function bendAll(r) { const R = RC.radii(r).slice(1, -1); return R.length && R.every((x) => Math.abs(x - R[0]) < 1e-9) && R[0] > 0 ? R[0] : ""; }
+function profKey(r) { const p = r.profile; if (!p || (!(p.l || []).length && !(p.r || []).length)) return "none"; const j = JSON.stringify({ l: p.l || [], r: p.r || [] }); const k = Object.keys(RC.PROFILES).find((q) => JSON.stringify({ l: RC.PROFILES[q].l, r: RC.PROFILES[q].r }) === j); return k || "custom"; }
 function roadsCard(can, dis) {
   const m = mass(), R = roadsXY(), T = RC.totals(R), ch = R.length || m.blocks.length ? RC.checks(R, roadCtx()) : [];
   const row = (r, i) => {
@@ -834,9 +848,10 @@ function roadsCard(can, dis) {
       <td class="nw">${r.kind === "veh" ? cb("oneWay", "one-way", "One-way: 5.5 m desirable, 4.0 m minimum (two-way 7.3 / 5.5 m) - APP-111 Table 2") : r.kind === "eva" ? cb("paved", "not a carriageway", "Hard-paved, not a carriageway: 6 m will do (a carriageway 7.3 m) - FS Code D22.2(a)") : ""}
         ${r.kind !== "ped" ? cb("covered", "covered", "Under the podium: its clear height checked (a driveway 5.1 m, an EVA 4.5 m); a covered EVA does not serve a facade") : ""}</td>
       <td><input type="number" min="0" step="0.1" data-rk="${i}.rise" value="${esc(r.rise == null ? "" : r.rise)}" placeholder="0" style="width:3.6em" title="How much it rises (m) over its length: its gradient checked"${dis}> m${g ? ` <small>1:${f1(g)}</small>` : ""}</td>
-      <td>${can ? `<button type="button" class="ghost st-ib" data-rdel="${i}" title="Delete it">×</button>` : ""}</td></tr>`;
+      <td>${can ? `<button type="button" class="ghost st-ib" data-rdel="${i}" title="Delete it">×</button>` : ""}</td></tr>
+      ${(r.path || []).length > 2 || r.kind !== "ped" ? `<tr class="ms-rsub${RSEL === i ? " sel" : ""}"><td></td><td colspan="5">${(r.path || []).length > 2 ? `<label title="Fillet every corner to this centre-line radius (as AutoCAD); right-click a corner on the plan for one alone">Bends r <input type="number" min="0" step="0.5" data-rf="${i}" value="${esc(bendAll(r))}" placeholder="sharp" style="width:4.2em"${dis}> m</label> ` : ""}${r.kind !== "ped" ? `<label title="The cross-section: footpaths, verges each side of the carriageway, drawn and counted with it">Section <select data-rp="${i}"${dis}>${Object.entries(RC.PROFILES).map(([k, q]) => `<option value="${k}"${profKey(r) === k ? " selected" : ""}>${esc(q.label)}</option>`).join("")}${profKey(r) === "custom" ? `<option value="custom" selected>Custom</option>` : ""}</select></label> <small>${f1(RC.fullWidth(r))} m overall</small>` : ""}</td></tr>` : ""}`;
   };
-  const tot = Object.entries(T).map(([k, v]) => `${esc(RC.KINDS[k].label)} ${f0(v.length)} m, ${f0(v.area)} m²`).join(" · ");
+  const tot = Object.entries(T).map(([k, v]) => `${esc((RC.KINDS[k] || RC.LAYERS[k] || { label: k }).label)} ${f0(v.length)} m, ${f0(v.area)} m²`).join(" · ");
   return `<section class="st-card ms-roads">
     <div class="st-head"><b>Roads, EVA and footpaths</b><span class="muted">${tot || "none drawn yet"}</span></div>
     ${can ? `<div class="st-row"><button type="button" class="ghost st-ib" data-rdraw="veh" title="Click its centre line on the plan (it snaps to the site's corners and edges); double-click or Enter to finish">+ Road</button><button type="button" class="ghost st-ib" data-rdraw="eva" title="An emergency vehicular access: 7.3 m carriageway (or 6 m hard-paved), within 10 m of a quarter of each building's perimeter">+ EVA</button><button type="button" class="ghost st-ib" data-rdraw="ped" title="A footpath">+ Footpath</button></div>` : ""}
@@ -1137,6 +1152,7 @@ function makeScene(THREE, Orbit, host) {
         const K = RC.KINDS[r.kind] || RC.KINDS.veh;
         const rm = new THREE.Mesh(new THREE.ShapeGeometry(shape(out)), new THREE.MeshLambertMaterial({ color: new THREE.Color(K.fill), transparent: !!r.covered, opacity: r.covered ? 0.6 : 1 }));
         rm.position.z = 0.04 + i * 0.002; rm.receiveShadow = true; group.add(rm);
+        for (const q of RC.layers(r)) { if (q.poly.length < 3) continue; const Ly = RC.LAYERS[q.kind] || RC.LAYERS.ped, lm = new THREE.Mesh(new THREE.ShapeGeometry(shape(q.poly)), new THREE.MeshLambertMaterial({ color: new THREE.Color(Ly.fill) })); lm.position.z = (q.kind === "ped" || q.kind === "kerb" ? 0.15 : 0.05) + i * 0.002; lm.receiveShadow = true; group.add(lm); }
       });
       // below ground: the site and ground seen through when there is a basement
       SEEB = M.stacks(mdl).some((x) => x.storeys.some((q) => q.below));

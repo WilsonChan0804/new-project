@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-27", date: "3 Dec 2026",
+    items: [
+      "**Curved roads** in 2 · Massing: fillet a road's corners as in AutoCAD - **Bends r** for every corner, or right-click one corner for its own radius. The road runs on the arcs; a driveway gets the widening for each bend (APP-111 Table 2), and an EVA bend under 13 m outside asks for a swept-path check.",
+      "**A road's cross-section**: a footpath each side, one side, or a verge and a footpath - drawn beside the carriageway on the plan and in the 3D, and counted with the footpaths.",
+      "**4 · Floors**: select a unit or a core piece and its distances show in blue; click one and type it (mm) to move it there, as on 5 · Podium.",
+    ],
+  },
+  {
     version: "2027-04-26", date: "3 Dec 2026",
     items: [
       "**5 · Podium: the car park reworked.** The car park's area is any polygon - the plate set in by a figure (it follows the plate), or traced with its corners snapping to the plate. Put in **entries**, **copy a tower's core** down from 4 · Floors (or draw one), and lay a **structural grid** at any angle and spacing, with columns at its crossings, columns omitted or added, and a setting-out point you drag to move it all.",

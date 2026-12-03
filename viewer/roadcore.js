@@ -16,7 +16,11 @@
  *     circle 26 m - turning space at a dead end; it serves at least one major
  *     facade, at least a quarter of the building's perimeter, within 10 m of the
  *     facade; the part serving a facade not covered.
+ *   Bends: a radius at each inner point (r.rad[i], as AutoCAD's FILLET); the road
+ *   runs on the arcs. Its cross-section (r.profile): layers each side of the
+ *   carriageway - footpaths, verges, cycle tracks - drawn and counted with it.
  */
+import * as AP from "./arcpath.js";
 const n = (x, d = 0) => (x === "" || x == null || isNaN(Number(x)) ? d : Number(x));
 
 export const KINDS = {
@@ -35,7 +39,17 @@ export function widening(w, radius) {
 }
 
 const len = (P) => P.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - P[i][0], p[1] - P[i][1]), 0);
-export const lengthOf = (r) => len(r.path || []);
+/* the radius at each inner point: rad[i], or the road's one radius (the first form) */
+export const radii = (r) => (r.path || []).map((_, i) => (i === 0 || i === (r.path || []).length - 1 ? 0 : Math.max(0, n((r.rad || [])[i], n(r.radius) && !(r.rad || []).length ? n(r.radius) : 0))));
+/* the centre line as it runs: the corners filleted to their radii, sampled every 0.5 m on the arcs */
+export function centre(r) {
+  const P = r.path || [], R = radii(r);
+  if (P.length < 3 || !R.some((x) => x > 0)) return P;
+  return AP.sample(AP.fillet(P, R).path, 0.5);
+}
+/* the radii as made at each bend (less where the legs are too short for the one asked) */
+export const madeRadii = (r) => ((r.path || []).length < 3 ? [] : AP.fillet(r.path, radii(r)).radii);
+export const lengthOf = (r) => len(centre(r));
 /* the nearest point on a polyline -> {d, p, t (along it), seg} */
 export function nearest(P, q) {
   let best = { d: Infinity, p: null, t: 0, seg: -1 }, acc = 0;
@@ -49,7 +63,7 @@ export function nearest(P, q) {
 }
 /* a centreline as a band of its width: one quad a leg, mitred where legs meet (short of a spike at a sharp turn) */
 export function band(r) {
-  const P = (r.path || []).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-6), h = n(r.w, KINDS[r.kind] ? KINDS[r.kind].w : 6) / 2;
+  const P = centre(r).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-6), h = n(r.w, KINDS[r.kind] ? KINDS[r.kind].w : 6) / 2;
   if (P.length < 2) return [];
   const nrm = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / L, (b[0] - a[0]) / L]; };
   const off = (s) => P.map((p, i) => {
@@ -77,7 +91,7 @@ export function turns(r) {
   for (let i = 1; i < P.length - 1; i++) {
     const a = Math.atan2(P[i][1] - P[i - 1][1], P[i][0] - P[i - 1][0]), b = Math.atan2(P[i + 1][1] - P[i][1], P[i + 1][0] - P[i][0]);
     let d = (b - a) * 180 / Math.PI; while (d > 180) d -= 360; while (d < -180) d += 360;
-    out.push({ at: P[i], deg: Math.abs(d) });
+    out.push({ at: P[i], deg: Math.abs(d), i, r: (madeRadii(r)[i] || 0) });
   }
   return out;
 }
@@ -87,7 +101,7 @@ export function ends(r, all, site, streets) {
   const w = n(r.w, 6);
   return [P[0], P[P.length - 1]].map((q, k) => {
     for (const i of streets || []) { const a = site[i], b = site[(i + 1) % site.length]; if (a && b && nearest([a, b], q).d <= Math.max(1.5, w / 2)) return { k, to: "street", edge: i }; }
-    for (const o of all) { if (o === r || !(o.path || []).length) continue; if (nearest(o.path, q).d <= n(o.w, 6) / 2 + 0.5) return { k, to: "road", road: o.id }; }
+    for (const o of all) { if (o === r || !(o.path || []).length) continue; if (nearest(centre(o), q).d <= n(o.w, 6) / 2 + 0.5) return { k, to: "road", road: o.id }; }
     return { k, to: null };
   });
 }
@@ -99,7 +113,7 @@ export function evaServes(roads, fp) {
   for (let i = 0; i < fp.length; i++) {
     const a = fp[i], b = fp[(i + 1) % fp.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); per += L;
     const k = Math.max(1, Math.ceil(L / 0.5)); let s = 0;
-    for (let j = 0; j < k; j++) { const t = (j + 0.5) / k, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; if (ev.some((r) => nearest(r.path, q).d - n(r.w, 6) / 2 <= EVA.reach + 1e-9)) s += L / k; }
+    for (let j = 0; j < k; j++) { const t = (j + 0.5) / k, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; if (ev.some((r) => nearest(centre(r), q).d - n(r.w, 6) / 2 <= EVA.reach + 1e-9)) s += L / k; }
     served += s; best = Math.max(best, s);
   }
   return { perim: per, served, need: per * EVA.share, longest: best, ok: per > 0 && served >= per * EVA.share - 1e-6 };
@@ -112,7 +126,7 @@ export function checks(roads, ctx = {}) {
   const name = (r, i) => `${(KINDS[r.kind] || KINDS.veh).short} ${i + 1}`;
   roads.forEach((r, i) => {
     const P = r.path || []; if (P.length < 2) return;
-    const w = n(r.w, KINDS[r.kind] ? KINDS[r.kind].w : 6), L = len(P), nm = name(r, i);
+    const w = n(r.w, KINDS[r.kind] ? KINDS[r.kind].w : 6), L = len(centre(r)), nm = name(r, i), T0 = turns(r);
     if (r.kind === "veh") {
       const T = r.oneWay ? DRIVE.oneWay : DRIVE.twoWay, way = r.oneWay ? "one-way" : "two-way";
       if (w < T.abs - 1e-9) out.push({ lvl: "bad", road: i, msg: `${nm}: ${w.toFixed(2)} m is under the absolute minimum for a ${way} driveway (${T.abs} m, private cars only)`, src: KINDS.veh.src });
@@ -120,7 +134,12 @@ export function checks(roads, ctx = {}) {
       const g = n(r.rise) > 0 ? L / n(r.rise) : null;
       if (g != null && g < DRIVE.grad.abs - 1e-9) out.push({ lvl: "bad", road: i, msg: `${nm}: 1:${g.toFixed(1)} is steeper than 1:${DRIVE.grad.abs} (absolute)`, src: KINDS.veh.src });
       else if (g != null && g < DRIVE.grad.max - 1e-9) out.push({ lvl: "warn", road: i, msg: `${nm}: 1:${g.toFixed(1)} is steeper than 1:${DRIVE.grad.max} (the maximum)`, src: KINDS.veh.src });
-      if (turns(r).some((t) => t.deg > 20) && n(r.radius) > 0) { const wd = widening(w, r.radius); out.push({ lvl: "warn", road: i, msg: `${nm}: widen it by ${wd} m on its bends (centre-line radius ${n(r.radius)} m)`, src: KINDS.veh.src }); }
+      // each bend: the widening for its radius (APP-111 Table 2); a sharp one with no radius
+      for (const t of T0) {
+        if (t.deg <= 20) continue;
+        if (t.r > 0) out.push({ lvl: "warn", road: i, msg: `${nm}: widen it by ${widening(w, t.r)} m on its bend at point ${t.i + 1} (centre-line radius ${t.r.toFixed(1)} m)`, src: KINDS.veh.src });
+        else if (t.deg > 45) out.push({ lvl: "warn", road: i, msg: `${nm}: a sharp corner at point ${t.i + 1} (${t.deg.toFixed(0)}°) - give it a radius (Fillet)`, src: KINDS.veh.src });
+      }
     }
     if (r.kind === "eva") {
       const need = r.paved ? EVA.paved : EVA.carriageway;
@@ -128,6 +147,8 @@ export function checks(roads, ctx = {}) {
       const g = n(r.rise) > 0 ? L / n(r.rise) : null;
       if (g != null && g < EVA.gradAside - 1e-9) out.push({ lvl: "bad", road: i, msg: `${nm}: 1:${g.toFixed(1)} is steeper than 1:${EVA.gradAside} (D22.2(c))`, src: KINDS.eva.src });
       else if (g != null && g < EVA.grad - 1e-9) out.push({ lvl: "warn", road: i, msg: `${nm}: 1:${g.toFixed(1)} is steeper than 1:${EVA.grad} - only where it serves no major facade (D22.2(c))`, src: KINDS.eva.src });
+      // a bend tighter than the appliance turns: its outside under half the 26 m turning circle
+      for (const t of T0) if (t.deg > 20 && (t.r > 0 ? t.r + w / 2 : 0) < EVA.turning / 2 - 1e-9) out.push({ lvl: "warn", road: i, msg: `${nm}: its bend at point ${t.i + 1} is ${t.r > 0 ? `${(t.r + w / 2).toFixed(1)} m outside radius` : "a sharp corner"} - under ${EVA.turning / 2} m (a ${EVA.turning} m turning circle): check the appliance's swept path`, src: KINDS.eva.src });
       const E = ends(r, roads, site, ctx.streets);
       if (E.some((e) => !e.to)) out.push({ lvl: "warn", road: i, msg: `${nm}: a dead end - turning space for a fire appliance (12 m long, 26 m turning circle, 30 t) is needed there (D22.2(d))`, src: KINDS.eva.src });
       if (!E.some((e) => e.to === "street")) out.push({ lvl: "warn", road: i, msg: `${nm}: does not reach a street on the site's boundary`, src: KINDS.eva.src });
@@ -153,9 +174,39 @@ export function checks(roads, ctx = {}) {
   } else if (blocks.some((b) => b.top)) out.push({ lvl: "warn", road: null, msg: "No EVA drawn: an EVA should serve a major facade of each building (B(P)R 41D, FS Code D22)", src: KINDS.eva.src });
   return out;
 }
-/* the totals by kind: {veh: {n, length, area}, ...} */
+/* ---------- the cross-section: layers each side of the carriageway, out from its edge */
+export const LAYERS = {
+  ped: { label: "Footpath", color: "#b08a3e", fill: "#e3cf9b", w: 2.0 },
+  verge: { label: "Verge / planting", color: "#5f8d4e", fill: "#b9d7a8", w: 1.0 },
+  kerb: { label: "Kerb", color: "#6d7680", fill: "#c4c9cf", w: 0.15 },
+  cycle: { label: "Cycle track", color: "#2e7d6b", fill: "#9fd3c4", w: 2.0 },
+};
+export const PROFILES = {
+  none: { label: "Carriageway only", l: [], r: [] },
+  "fp2": { label: "Footpath 2.0 m each side", l: [{ kind: "ped", w: 2 }], r: [{ kind: "ped", w: 2 }] },
+  "fp1": { label: "Footpath 2.0 m on the left", l: [{ kind: "ped", w: 2 }], r: [] },
+  "fpv": { label: "Verge 1.0 m + footpath 2.0 m each side", l: [{ kind: "verge", w: 1 }, { kind: "ped", w: 2 }], r: [{ kind: "verge", w: 1 }, { kind: "ped", w: 2 }] },
+};
+/* the layers of a road as bands: [{kind, side, w, o (offset of its middle), poly, area}] */
+export function layers(r) {
+  const p = r.profile; if (!p || r.kind === "ped") return [];
+  const S = centre(r), h = n(r.w, KINDS[r.kind] ? KINDS[r.kind].w : 6) / 2, L = len(S), out = [];
+  for (const [side, sg] of [["l", 1], ["r", -1]]) {
+    let o = h;
+    for (const q of p[side] || []) { const w = n(q.w, (LAYERS[q.kind] || LAYERS.ped).w); if (!(w > 0)) continue; const poly = AP.band(S, w, sg * (o + w / 2)); out.push({ kind: q.kind, side, w, o: sg * (o + w / 2), poly, area: w * L }); o += w; }
+  }
+  return out;
+}
+/* its whole width, the carriageway and the layers */
+export const fullWidth = (r) => n(r.w, KINDS[r.kind] ? KINDS[r.kind].w : 6) + ["l", "r"].reduce((s, k) => s + ((r.profile || {})[k] || []).reduce((a, q) => a + n(q.w), 0), 0);
+/* the totals by kind: {veh: {n, length, area}, ...} - a road's footpaths with the footpaths, its verges and cycle tracks as their own */
 export function totals(roads) {
   const t = {};
-  for (const r of roads) { const k = r.kind || "veh", o = t[k] || (t[k] = { n: 0, length: 0, area: 0 }); o.n++; o.length += len(r.path || []); o.area += areaOf(r); }
+  const add = (k, L, A, one) => { const o = t[k] || (t[k] = { n: 0, length: 0, area: 0 }); if (one) o.n++; o.length += L; o.area += A; };
+  for (const r of roads) {
+    const L = len(centre(r));
+    add(r.kind || "veh", L, areaOf(r), true);
+    for (const q of layers(r)) add(q.kind === "ped" ? "ped" : q.kind, L, q.area, false);
+  }
   return t;
 }

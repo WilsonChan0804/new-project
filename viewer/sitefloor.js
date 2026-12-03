@@ -23,6 +23,7 @@ import { clipConvex } from "./unitcore.js";
 import * as UN from "./siteunits.js";
 import * as ME from "./measure.js";
 import * as DM from "./dims.js";
+import * as TD from "./tempdims.js";
 import * as PS from "./planstyle.js";
 import { headers } from "./nav.js";
 
@@ -1037,6 +1038,7 @@ function drawPlan0() {
   drawPlan.cpath = NM ? null : spPath;
   const PTW = drawPlan.ptw = [];
   // every leg's left-over and strips first, then every leg's units and core over them, so no leg covers another's units
+  FTD = [];
   const LG = legs().map((l) => drawLeg(l, sx, sy, fs, PTW));
   for (const q of LG) g += q.under;
   // the plate's overall dimensions, above and to the left
@@ -1289,6 +1291,7 @@ function drawLeg(l, SX, SY, fs, PTW) {
       <text x="${sx(ox + q.w / 2)}" y="${sy(oy + q.h / 2) + fs + 2}" text-anchor="middle" font-size="${fs - 1}" fill="${bad ? "#c62828" : "#3c4650"}" paint-order="stroke" stroke="#fff" stroke-width="3" pointer-events="none">${bad ? esc(q.flags[0]) : `${f1(q.fig.saleable)} m² · ${f3(q.w)} m`}</text>`;
     g += `<rect class="fl-u" data-pi="${pi}" x="${sx(ox)}" y="${sy(oy)}" width="${q.w * SC}" height="${q.h * SC}" fill="transparent" />`;
   }
+  if (can && !DRAG && VIEW === "plan") g += tempDims(l, sx, sy, fs);
   for (const w of PTW.filter((q) => q.leg === l.k)) { const sel = PTSEL && PTSEL.key === w.key && PTSEL.leg === l.k; g += `<rect class="fl-fw" data-ptw="${w.key}" data-leg="${l.k}" x="${sx(w.x0) - 3}" y="${sy(w.y0)}" width="${(w.x1 - w.x0) * SC + 6}" height="${(w.y1 - w.y0) * SC}" fill="${sel ? "rgba(242,128,34,.25)" : "transparent"}" stroke="${sel ? "#f28022" : "none"}" stroke-width="1.5" />`; }
   // the dimensions: the units' widths along each side of the corridor, and the corridor's clear width
   if (DIMS() && VIEW === "plan" && SC > 6) {
@@ -1417,6 +1420,52 @@ function stairSvg(st, X, Y, W, H) {
   return g;
 }
 const toPlan = (ev) => { const b = $("#st-fplan").getBoundingClientRect(); return [X0 + (ev.clientX - b.left - OX) / SC, Y0 + (ev.clientY - b.top - OY) / SC]; };
+/* ---------- the temporary dimensions of the selected unit or core piece (as Revit): from its sides along the leg and across it
+   to the nearest faces - the plate's ends, the corridor's sides, the other units and pieces; click a figure to type it */
+let FTD = [];
+function tempDims(l, sx, sy, fs) {
+  const r = l.r; let box = null, kind = null, li = -1;
+  if (PSEL != null && PSEL - l.po >= 0 && PSEL - l.po < r.placed.length) { li = PSEL - l.po; const q = r.placed[li]; box = { x: q.x, y: q.y, w: q.w, h: q.h }; kind = "unit"; }
+  else if (CSEL != null && typeof CSEL === "number" && CSEL - l.co >= 0 && CSEL - l.co < r.core.length) { li = CSEL - l.co; const c = r.core[li]; if (c.kind === "passage") return ""; box = { x: c.x, y: c.y, w: c.w, h: c.h }; kind = "core"; }
+  if (!box) return "";
+  const faces = [], seg = (a, b) => faces.push([a, b]), rect = (o) => { const P = [[o.x, o.y], [o.x + o.w, o.y], [o.x + o.w, o.y + o.h], [o.x, o.y + o.h]]; P.forEach((p, k) => seg(p, P[(k + 1) % 4])); };
+  seg([0, -500], [0, 500]); seg([r.L, -500], [r.L, 500]);
+  if (kind === "core") { seg([-500, 0], [500, 0]); seg([-500, r.D], [500, r.D]); seg([-500, r.y0], [500, r.y0]); seg([-500, r.y1], [500, r.y1]); }
+  r.placed.forEach((q, k) => { if (!(kind === "unit" && k === li)) rect(q); });
+  r.core.forEach((c, k) => { if (!(kind === "core" && k === li) && c.kind !== "passage") rect(c); });
+  const shape = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]];
+  // a unit moves along the corridor only: its dimensions along it
+  const D = TD.dims(shape, { ang: 0 }, faces, 60).filter((d) => kind === "core" || d.side[0] === "u");
+  let g = "";
+  for (const dm of D) {
+    if (dm.len < 0.001) continue;
+    // a short one: its figure beside it, off the line
+    const k = FTD.push({ leg: l.k, kind, li, dir: dm.dir, len: dm.len }) - 1, m = [(dm.a[0] + dm.b[0]) / 2, (dm.a[1] + dm.b[1]) / 2], sh = dm.len * SC < 52 ? 16 : 0, X = sx(m[0]) - dm.dir[1] * sh, Y = sy(m[1]) + dm.dir[0] * sh;
+    g += `<line x1="${sx(dm.a[0])}" y1="${sy(dm.a[1])}" x2="${sx(dm.b[0])}" y2="${sy(dm.b[1])}" stroke="#1f6feb" stroke-width="1" pointer-events="none" />`;
+    g += `<g class="fl-td" data-ftd="${k}"><rect data-ftd="${k}" x="${X - 24}" y="${Y - 8}" width="48" height="16" rx="8" fill="#fff" stroke="#1f6feb" /><text data-ftd="${k}" x="${X}" y="${Y + 4}" text-anchor="middle" font-size="${Math.max(9, fs - 1)}" font-weight="700" fill="#1f6feb">${Math.round(dm.len * 1000)}</text><title>Click and type the distance (mm): the ${kind === "unit" ? "unit" : "piece"} moves</title></g>`;
+  }
+  return g;
+}
+function typeTempDim(el, k) {
+  const D = FTD[k]; if (!D) return;
+  const host = $("#st-fplan"), hb = host.getBoundingClientRect(), b = el.getBoundingClientRect();
+  const old = host.querySelector(".un-dimin"); if (old) old.remove();
+  const inp = document.createElement("input"); inp.type = "number"; inp.step = "10"; inp.className = "un-dimin"; inp.value = Math.round(D.len * 1000); inp.title = "mm";
+  inp.style.left = (b.left + b.width / 2 - hb.left - 36) + "px"; inp.style.top = (b.top + b.height / 2 - hb.top - 12) + "px";
+  host.appendChild(inp); inp.focus(); inp.select();
+  let done = false; const close = () => { if (done) return; done = true; inp.remove(); };
+  inp.addEventListener("keydown", (ev) => {
+    ev.stopPropagation();
+    if (ev.key === "Escape") { ev.preventDefault(); close(); return; }
+    if (ev.key !== "Enter") return;
+    ev.preventDefault(); const v = Number(inp.value) / 1000; close(); if (!isFinite(v) || v < 0) return;
+    const [dx, dy] = TD.moveFor(D, v), l = legK(D.leg), A = l.A;
+    if (D.kind === "unit") { const q = l.r.placed[D.li], me = entryOf(q); return edit((SQ) => { const e = SQ(me.leg)[me.band][me.i]; e.x = R3(q.x + dx - A[0]); }); }
+    const c0 = l.r.core[D.li], i = pIdx(l.co + D.li);
+    return editCore((P) => { const q = P[i]; if (Array.isArray(q.path)) q.path = q.path.map(([x, y]) => [R3(x + dx), R3(y + dy)]); q.x = R3(c0.x + dx - A[0]); q.y = R3(c0.y + dy - A[1]); return i; });
+  });
+  inp.addEventListener("blur", close); inp.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+}
 /* the edges a dragged thing may snap to, along x and across y, in a leg's frame */
 function edgesFor(l, skipUnit, skipCore, skipVert) {
   const r = l.r, ex = [0, r.L], ey = [0, r.D, r.y0, r.y1];
@@ -1783,7 +1832,8 @@ function wirePlan() {
   });
   host.addEventListener("dblclick", (ev) => { if (WALLDRAW) { ev.preventDefault(); finishDraw(); return; } const t = ev.target; if (t.dataset && t.dataset.vi != null) { ev.preventDefault(); removeCorner(+t.dataset.vi); } });
   host.addEventListener("pointerdown", (ev) => {
-    if (ev.target.closest(".pz-bar")) return;
+    if (ev.target.closest(".pz-bar,.un-dimin")) return;
+    { const td = ev.target.closest("[data-ftd]"); if (td && ev.button === 0) { ev.preventDefault(); ev.stopPropagation(); typeTempDim(td, +td.dataset.ftd); return; } }
     if (ev.button === 2) return;   // the right button: its menu
     // the middle button (or Space held): pan, whatever is under it
     if (ev.button === 1 || SPACE) { if (SPACE) SPACEPAN = true; ev.preventDefault(); DRAG = null; pan = { x: ev.clientX, y: ev.clientY, px: ZM.px, py: ZM.py, moved: false }; cap(host, ev); return; }
