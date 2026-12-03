@@ -50,5 +50,6 @@ const lc = P.levelChecks({ h: 2.8, slab: 0.6, bays: f.bays, aisles: f.aisles, en
 ok(lc.some((c) => /Headroom 2\.20/.test(c.msg)) && lc.some((c) => /No way in/.test(c.msg)), "a 2.8 m storey: headroom 2.2 m under 2.4 m; no way in");
 const cnt = P.counts([{ type: "car" }, { type: "car", ev: false }, { type: "dis" }]);
 ok(cnt.car === 2 && cnt.dis === 1 && cnt.ev === 2 && cnt.total === 3, "counts by type");
+{ const z = P.provision({ flats: [] }); ok(Object.is(z.cars, 0) && Object.is(z.mc, 0) && z.lul === 0, "no flats: 0 cars (not -0)"); }
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

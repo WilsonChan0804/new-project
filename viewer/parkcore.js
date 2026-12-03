@@ -58,10 +58,11 @@ export function provision(o) {
   const flats = rows.reduce((s, r) => s + r.flats, 0);
   let cars = rows.reduce((s, r) => s + r.cars, 0);
   const retail = n(o.retail) > 0 ? n(o.retail) / n(o.retailPer, 200) : 0, office = n(o.office) > 0 ? officeCars(n(o.office), n(o.officePer, 175)) : 0;
-  cars = Math.ceil(cars - 1e-9) + Math.ceil(retail - 1e-9) + Math.ceil(office - 1e-9);
+  cars = Math.max(0, Math.ceil(cars - 1e-9)) + Math.max(0, Math.ceil(retail - 1e-9)) + Math.max(0, Math.ceil(office - 1e-9));
   const lulRes = flats ? Math.max(Math.ceil(flats / 800 - 1e-9), Math.max(1, n(o.blocks, 1))) : 0;
   const lul = lulRes + (n(o.retail) > 0 ? Math.ceil(n(o.retail) / n(o.retailLul, 1000) - 1e-9) : 0) + (n(o.office) > 0 ? Math.ceil(n(o.office) / n(o.officeLul, 2500) - 1e-9) : 0);
-  const mc = Math.ceil(cars * n(o.mcPct, 5) / 100 - 1e-9);
+  const mc = Math.max(0, Math.ceil(cars * n(o.mcPct, 5) / 100 - 1e-9));
+  cars = Math.max(0, cars);   // no flats: 0, not -0
   return { gps, R2, R3: r3, rows, flats, cars, dis: accessibleFor(cars), mc, lul, retailCars: Math.ceil(retail - 1e-9), officeCars: Math.ceil(office - 1e-9),
     src: "HKPSG Ch. 8 Table 1 (private housing); Tables 4, 5 (retail, office); BFA 2008 Div. 2 para 8(2)" };
 }
