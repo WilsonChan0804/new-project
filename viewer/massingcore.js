@@ -169,7 +169,7 @@ export function inside(p, x, y) {
 }
 
 /* the figures: GFA, SC, PR, heights, storeys, refuge */
-export function figures(m, siteArea, level, uc6) {
+export function figures(m, siteArea, level, uc6, step) {
   const st = stacks(m);
   let dom = 0, non = 0, conc = 0, capConc = 0;
   for (const x of st) for (const s of x.storeys) { if (s.cls === "dom") dom += s.gfa; else non += s.gfa; conc += s.conc; if (s.cap) capConc += s.conc; }
@@ -178,7 +178,7 @@ export function figures(m, siteArea, level, uc6) {
   for (const x of st) { if (!x.storeys.length) continue; const seen = new Set(); for (const s2 of x.storeys) if (!s2.below && !seen.has(s2.fp)) { seen.add(s2.fp); plates.push(s2.fp); } }
   // below ground: its levels and depth, the deepest block's
   let bl = 0, bd = 0; for (const x of st) { const B = x.storeys.filter((q) => q.below); if (B.length) { bl = Math.max(bl, B.length); bd = Math.max(bd, -Math.min(...B.map((q) => q.z0))); } }
-  const covered = unionArea(plates);
+  const covered = unionArea(plates, step);   // step: a coarser sampling, for many options tried at once
   const bs = buildings(m).map((b) => {
     const top = b.storeys.length ? b.storeys[b.storeys.length - 1].z1 : 0;
     const lv = Number(level);

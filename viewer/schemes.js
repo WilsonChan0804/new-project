@@ -11,9 +11,10 @@ export function nextName(study) {
   for (let i = 0; i < 702; i++) { const n = "Scheme " + (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26))); if (!used.has(n)) return n; }
   return "Scheme " + (list(study).length + 1);
 }
-export function save(study, name, fig, png) {
-  const s = { id: "s" + Math.random().toString(36).slice(2, 8), name: name || nextName(study), at: new Date().toISOString(), massing: JSON.parse(JSON.stringify(study.massing || {})), fig: fig || null, png: png || null };
-  list(study).push(s); study.schemeOn = s.id;   // the scheme the study is on (the step bar's chip)
+/* the study's massing (or the one given: an option generated) saved as a scheme */
+export function save(study, name, fig, png, massing) {
+  const s = { id: "s" + Math.random().toString(36).slice(2, 8), name: name || nextName(study), at: new Date().toISOString(), massing: JSON.parse(JSON.stringify(massing || study.massing || {})), fig: fig || null, png: png || null };
+  list(study).push(s); if (!massing) study.schemeOn = s.id;   // the scheme the study is on (the step bar's chip)
   return s;
 }
 /* the study's massing becomes the scheme's (the scheme kept as it is) */
@@ -31,6 +32,7 @@ export const ROWS = [
   ["pr", "Plot ratio", "", null, 2], ["sc", "Site coverage", "%", null, 1], ["height", "Height", "m", "lo", 1], ["mpd", "Top", "mPD", "lo", 1], ["storeys", "Storeys", "", null, 0],
   ["flats", "Flats", "", "hi", 0], ["mix", "Mix", "", null, null], ["sale", "Saleable", "m²", "hi", 0], ["avg", "Average saleable", "m²", null, 1],
   ["eff", "Saleable ÷ domestic GFA", "%", "hi", 1], ["capPct", "Concessions (10% cap)", "%", "lo", 1],
+  ["park", "Parking needed (HKPSG)", "", null, 0], ["parkRoom", "  room for, about", "", "hi", 0],
 ];
 const fmt = (v, d) => (v == null || v === "" ? "–" : typeof v === "number" ? v.toLocaleString("en-GB", { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }) : esc(v));
 

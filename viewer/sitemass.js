@@ -12,6 +12,8 @@ import * as UC from "./unitcore.js";
 import { toast } from "./tasks-util.js";
 import * as PT from "./plantools.js";
 import * as SCH from "./schemes.js";
+import * as OP from "./optioncore.js";
+import * as IFC from "./ifccore.js";
 import * as SUN from "./sun.js";
 import { iconSvg, iconColor } from "./icons.js";
 
@@ -313,6 +315,7 @@ function panel() {
     </section>
     ${!noSite ? sbdCard(can) : ""}
     ${!noSite ? schemesCard(can) : ""}
+    ${!noSite ? genCard(can) : ""}
     ${!noSite ? roadsCard(can, dis) : ""}
     ${m.blocks.map((b, bi) => blockCard(b, bi, m, dis)).join("")}
     ${can && !noSite ? `<div class="st-row ms-add"><button type="button" class="primary" data-ma="podium">+ Podium</button><button type="button" class="ghost" data-ma="tower">+ Tower</button><button type="button" class="ghost" data-ma="example">Example: podium + tower</button></div>` : ""}
@@ -321,7 +324,7 @@ function panel() {
     ${!noSite && m.blocks.length ? stackCard(m) : ""}
     <section class="st-card" data-r="1">
       <div class="st-head"><b>Export</b></div>
-      <div class="st-row"><button type="button" class="ghost" data-mx="obj"${m.blocks.length ? "" : " disabled"}>OBJ (3D)</button><button type="button" class="ghost" data-mx="png">PNG</button><button type="button" class="ghost" data-mx="gbp"${can && f.gfa ? "" : " disabled"}>Send GFA and height to GBP workbook</button></div>
+      <div class="st-row"><button type="button" class="ghost" data-mx="obj"${m.blocks.length ? "" : " disabled"}>OBJ (3D)</button><button type="button" class="ghost" data-mx="ifc"${m.blocks.length ? "" : " disabled"} title="IFC4 for Revit or Archicad: a level a storey height, a slab and a space (its use, GFA, GFA %) on each, the site and the roads">IFC</button><button type="button" class="ghost" data-mx="png">PNG</button><button type="button" class="ghost" data-mx="gbp"${can && f.gfa ? "" : " disabled"}>Send GFA and height to GBP workbook</button></div>
     </section>`;
   { const P = $("#st-mpanel"), R = $("#st-mright"); if (R) { R.innerHTML = ""; for (const el of [...P.querySelectorAll('[data-r="1"]')]) R.appendChild(el); } }
 }
@@ -356,7 +359,98 @@ function schemeFig(m0) {
   for (const b of m.blocks || []) for (const g of b.groups || []) { const x = mixOf(g), k = Number(g.n) || 0; fl += x.n * k; sa += x.sale * k; for (const q of g.mix || []) by[q.u] = (by[q.u] || 0) + (Number(q.n) || 0) * k; }
   const r1 = (x) => (x == null ? null : Math.round(x * 1000) / 1000);
   const mix = fl ? Object.entries(by).sort((a, c) => c[1] - a[1]).map(([u, n]) => `${u.replace(/\s*\(.*$/, "")} ${Math.round(n / fl * 100)}%`).join(" · ") : "";
-  return { gfa: f.gfa, dgfa: f.dgfa, ngfa: f.ngfa, pr: f.pr, sc: f.sc, height: f.height, mpd: f.mpd, storeys: f.storeys, flats: fl, mix, sale: r1(sa), avg: fl ? r1(sa / fl) : null, eff: f.dgfa ? r1(sa / f.dgfa * 100) : null, capPct: f.gfa ? r1(f.capConc / f.gfa * 100) : null };
+  let pk = { park: null, parkRoom: null }; try { pk = OP.score({ unit: unitFig, prov: (s.podium || {}).prov, siteArea: C.siteArea(), lim: C.potential() }, { md: model(m), f }); } catch (e) { /* no parking figures */ }
+  return { gfa: f.gfa, dgfa: f.dgfa, ngfa: f.ngfa, pr: f.pr, sc: f.sc, height: f.height, mpd: f.mpd, storeys: f.storeys, flats: fl, mix, sale: r1(sa), avg: fl ? r1(sa / fl) : null, eff: f.dgfa ? r1(sa / f.dgfa * 100) : null, capPct: f.gfa ? r1(f.capConc / f.gfa * 100) : null, park: fl ? pk.park : null, parkRoom: pk.parkRoom };
+}
+/* a unit's GFA and saleable area by its name (3 · Units) */
+function unitFig(name) { const u = unitList().find((q) => q.name === name); if (!u) return null; const x = UC.figures(u); return { gfa: x.gfa, saleable: x.saleable }; }
+
+/* ---------- Generate options (as Nemetschek Creator's): massings within the limits, laid out, checked and ranked (optioncore.js) */
+function genOpts() { const m = mass(); m.gen = Object.assign({}, OP.DEF, m.gen || {}); return m.gen; }
+function optCtx() {
+  const s = C.study(), I = sbdInput(); if (!I) return null;
+  return { site: I.site, siteArea: C.siteArea(), level: s.plan && s.plan.level, uc6: mass().uc6, lim: C.potential(), edges: I.edges, tpl: OP.templateOf(I.md), unit: unitFig, prov: (s.podium || {}).prov };
+}
+let GEN = null;   // {busy, tried} while it runs
+function genCard(can) {
+  const g = genOpts(), dis = can ? "" : " disabled", rng = (k, step, w, lab, ttl) => `<label title="${esc(ttl)}">${lab} <input type="number" step="${step}" data-og="${k}.0" value="${esc(g[k][0])}" style="width:${w}"${dis}>–<input type="number" step="${step}" data-og="${k}.1" value="${esc(g[k][1])}" style="width:${w}"${dis}></label>`;
+  return `<section class="st-card ms-gen"><div class="st-head"><b>Generate options</b><span class="muted">within the limits, ranked</span></div>
+    <div class="fl-set">
+      ${rng("towers", 1, "3em", "Towers", "How many towers: from - to")}
+      ${rng("plate", 25, "4.6em", "Tower plate m²", "The tower's floor plate: from - to")}
+      ${rng("aspect", 0.1, "3.6em", "Long ÷ short", "The plate's proportion: from - to")}
+      ${rng("podium", 1, "3em", "Car park storeys", "The podium's car park storeys: from - to (0: no podium, the towers on the ground)")}
+      <label title="Towers at least this far apart (a screening figure: run the APP-152 check on the one you pick)">Apart ≥ <input type="number" step="1" min="0" data-og="sep" value="${esc(g.sep)}" style="width:3.6em"${dis}> m</label>
+      <label title="The podium set in from the site all round (more on a street under 15 m wide, APP-152 (1)(b), and where the site coverage asks)">Set in <input type="number" step="0.5" min="0" data-og="setback" value="${esc(g.setback)}" style="width:3.6em"${dis}> m</label>
+      <label>Rank by <select data-og="rank"${dis}>${Object.entries(OP.RANKS).map(([k, v]) => `<option value="${k}"${g.rank === k ? " selected" : ""}>${v}</option>`).join("")}</select></label>
+    </div>
+    <div class="st-row"><button type="button" class="primary" data-gen="run"${can && !(GEN && GEN.busy) ? "" : " disabled"}>${GEN && GEN.busy ? `Trying… ${GEN.tried}` : "Generate"}</button></div>
+    <p class="muted st-note">Podium and towers as the massing now (its storey heights, GFA % and unit mix; the Example's if there is none), squared to a street or the site's longest edge; each as tall as the GFA, the height and the storeys allow, with refuge floors (B18), the street setback and the site coverage kept. Parking: needed by HKPSG Ch. 8, the room for it about ${OP.STALL_M2} m² of car park a stall. APP-152 separation is not part of it: check the option you pick.</p></section>`;
+}
+function genRun() {
+  const ctx = optCtx(); if (!ctx) return;
+  if (!ctx.lim.some((r) => r.value != null)) toast("No limits on 1 · Site (OZP, lease or B(P)R): the options are not held to any", true);
+  const it = OP.generate(ctx, genOpts()); GEN = { busy: true, tried: 0 }; render();
+  const step = () => {
+    const t = performance.now(); let r;
+    do { r = it.next(); } while (!r.done && performance.now() - t < 40);
+    if (!r.done) { GEN.tried = r.value.tried; const b = document.querySelector('[data-gen="run"]'); if (b) b.textContent = `Trying… ${GEN.tried}`; return setTimeout(step, 0); }
+    GEN = null; render(); genShow(r.value, ctx);
+  };
+  setTimeout(step, 0);
+}
+/* an option's massing as the study keeps it: the footprints in latitude and longitude, the rest of the massing as it is */
+function optStored(x) {
+  const o = origin(), cur = JSON.parse(JSON.stringify(mass()));
+  cur.blocks = x.md.blocks.map((b) => Object.assign(JSON.parse(JSON.stringify(b)), { id: uid(), fp: S.fromXY(b.fp, o) }));
+  const ids = Object.fromEntries(x.md.blocks.map((b, i) => [b.id, cur.blocks[i].id]));
+  for (const b of cur.blocks) if (b.on) b.on = ids[b.on] || "";
+  return cur;
+}
+function optSvg(x, site) {
+  const all = site, xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), x0 = Math.min(...xs), y1 = Math.max(...ys), W = Math.max(...xs) - x0 || 1, H = y1 - Math.min(...ys) || 1, k = Math.min(150 / W, 110 / H);
+  const P = (Q) => Q.map((p) => `${(5 + (p[0] - x0) * k).toFixed(1)},${(5 + (y1 - p[1]) * k).toFixed(1)}`).join(" ");
+  let g = `<polygon points="${P(site)}" fill="#e8efe4" stroke="#9aa79a" />`;
+  for (const b of x.md.blocks) g += `<polygon points="${P(b.fp)}" fill="${b.on ? (M.USES.dom.color) : "#d5dbe2"}" stroke="#3a4048" stroke-width="${b.on ? 1.2 : 0.8}" />`;
+  // the stack beside it: each building's storeys by use
+  const B = M.buildings(x.md), Hm = Math.max(1, ...B.map((b) => (b.storeys.length ? b.storeys[b.storeys.length - 1].z1 : 0))), K = 110 / Hm;
+  B.forEach((b, i) => { const X0 = 170 + i * 16; for (const q of b.storeys) if (!q.below) g += `<rect x="${X0}" y="${(115 - q.z1 * K).toFixed(1)}" width="12" height="${Math.max(0.5, (q.z1 - q.z0) * K).toFixed(1)}" fill="${(M.USES[q.use] || {}).color || "#ccc"}" />`; });
+  return `<svg viewBox="0 0 ${170 + B.length * 16 + 4} 120" width="100%" height="120">${g}</svg>`;
+}
+let GENR = null;   // the last options, for their buttons
+function genShow(R, ctx) {
+  GENR = R; document.querySelectorAll(".sch-modal").forEach((q) => q.remove());
+  const el = document.createElement("div"); el.className = "sch-modal op-modal"; el.tabIndex = -1;
+  const gmax = (ctx.lim.find((q) => q.key === "gfa") || {}).value;
+  const card = (x, i) => `<div class="op-card"><div class="op-h"><b>Option ${i + 1}</b><small>${esc(OP.label(x))}</small></div>${optSvg(x, ctx.site)}
+    <table class="op-f"><tbody>
+      <tr><td>GFA</td><td>${f0(x.f.gfa)} m²${gmax ? ` <small>${f1(x.f.gfa / gmax * 100)}%</small>` : ""}</td></tr>
+      <tr><td>Plot ratio · coverage</td><td>${f2(x.f.pr)} · ${f1(x.f.sc)}%</td></tr>
+      <tr><td>Height</td><td>${f1(x.f.height)} m${x.f.mpd != null ? ` · ${f1(x.f.mpd)} mPD` : ""} · ${x.f.storeys} storeys</td></tr>
+      <tr><td>Flats</td><td>${x.s.flats ? f0(x.s.flats) : "– <small>(no unit mix)</small>"}</td></tr>
+      <tr class="${x.s.parkOk ? "" : "op-warn"}"><td>Parking</td><td>${x.s.flats ? `${f0(x.s.park)} needed · ` : ""}room for about ${f0(x.s.parkRoom)}</td></tr>
+      ${x.s.capOver ? `<tr class="op-warn"><td>Concessions</td><td>over the 10% cap</td></tr>` : ""}
+      <tr><td>Open space</td><td>${f0(x.s.open)} m²</td></tr>
+    </tbody></table>
+    ${C.can() ? `<div class="op-b"><button type="button" class="ghost" data-op="save" data-oi="${i}">Save as scheme</button><button type="button" class="primary" data-op="use" data-oi="${i}">Use this</button></div>` : ""}</div>`;
+  const why = Object.entries(R.why || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${esc(k)} (${v})`).join(" · ");
+  el.innerHTML = `<div class="sch-box op-box" role="dialog" aria-label="Options"><div class="sch-h"><b>Options</b><span>${R.options.length} of ${R.kept} that work, of ${R.tried} tried · ${esc(OP.RANKS[genOpts().rank] || "")} first${why ? ` · not kept: ${why}` : ""}</span><button type="button" data-x title="Close (Esc)">✕</button></div>
+    <div class="sch-scroll">${R.options.length ? `<div class="op-grid">${R.options.map(card).join("")}</div>` : `<p class="st-need">No option works with these settings${why ? `: ${why}` : ""}. Try fewer or smaller towers, or a lower podium.</p>`}</div>
+    <div class="sch-f"><button type="button" class="ghost" data-op="cmp"${SCH.list(C.study()).length ? "" : " disabled"}>Compare the schemes</button></div></div>`;
+  const close = () => { el.remove(); document.removeEventListener("keydown", key, true); };
+  const key = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } };
+  el.addEventListener("click", (ev) => {
+    if (ev.target === el || ev.target.closest("[data-x]")) return close();
+    const b = ev.target.closest("[data-op]"); if (!b) return;
+    const x = GENR && GENR.options[+b.dataset.oi], s = C.study();
+    if (b.dataset.op === "cmp") { close(); return onScheme({ sch: "cmp" }); }
+    if (!x) return;
+    const stored = optStored(x);
+    if (b.dataset.op === "save") { const name = SCH.nextName(s); SCH.save(s, name, schemeFig(stored), null, stored); C.save(); b.textContent = `Saved: ${name}`; b.disabled = true; const c = el.querySelector('[data-op="cmp"]'); if (c) c.disabled = false; render(); toast(`Option ${+b.dataset.oi + 1} saved as ${name}`); return; }
+    if (b.dataset.op === "use") { close(); s.massing = stored; s.schemeOn = null; SEL = null; SELG = null; changed(); toast(`Option ${+b.dataset.oi + 1} is the massing now (Undo brings back the one before)`); }
+  });
+  document.addEventListener("keydown", key, true);
+  document.body.appendChild(el); el.focus();
 }
 function schemesCard(can) {
   const L = SCH.list(C.study());
@@ -472,6 +566,7 @@ function changed() { snapHist(); C.save(); render(); }
 function onChange(ev) {
   const t = ev.target, m = mass();
   if (t.dataset.mf === "uc6") { m.uc6 = t.checked; return changed(); }
+  if (t.dataset.og) { const g = genOpts(), [k, i] = t.dataset.og.split("."); if (k === "rank") g.rank = t.value; else if (i != null) { g[k] = g[k].slice(); g[k][+i] = Number(t.value); } else g[k] = Number(t.value); C.save(); return; }
   if (t.dataset.b) { const [bi, k] = t.dataset.b.split("."); m.blocks[+bi][k] = t.value; return changed(); }
   if (t.dataset.gmu || t.dataset.gmn) {
     const [bi, gi, mi] = (t.dataset.gmu || t.dataset.gmn).split(".").map(Number), x = m.blocks[bi].groups[gi].mix[mi];
@@ -540,6 +635,7 @@ function onClick(ev) {
   if (d.rdel != null) { m.access.roads.splice(+d.rdel, 1); RSEL = null; return changed(); }
   if (d.rsel != null) { RSEL = RSEL === +d.rsel ? null : +d.rsel; SEL = null; return render(); }
   if (d.sch) return onScheme(d);
+  if (d.gen === "run") return genRun();
   if (d.sbd) return onSbd(d.sbd);
   if (d.ma) {
     if (d.ma === "example") {
@@ -595,6 +691,14 @@ function onClick(ev) {
   if (d.ctxdel != null) { m.context.splice(+d.ctxdel, 1); return changed(); }
   if (d.mx === "obj") return download(M.toObj(model(), C.study().plan && C.study().plan.level), "massing.obj", "text/plain");
   if (d.mx === "png") return png();
+  if (d.mx === "ifc") {
+    const s = C.study(), o = origin(); if (!o) return;
+    const roads = roadsXY().flatMap((r, i) => [{ name: `${(RC.KINDS[r.kind] || RC.KINDS.veh).short} ${i + 1}`, kind: r.kind, outline: RC.outlineOf(r) }, ...RC.layers(r).map((q) => ({ name: `${(RC.KINDS[r.kind] || RC.KINDS.veh).short} ${i + 1} · ${(RC.LAYERS[q.kind] || {}).label || q.kind}`, kind: q.kind, outline: q.poly }))]);
+    const sch = (SCH.list(s).find((q) => q.id === s.schemeOn) || {}).name;
+    const R = IFC.ifcOf(model(), { name: "Site study massing" + (sch ? " · " + sch : ""), level: s.plan && s.plan.level, ll: o, site: S.toXY(s.pts, o), roads, file: "massing.ifc" });
+    download(R.text, "massing.ifc", "application/x-step");
+    return toast(`IFC: ${R.counts.storey} levels, ${R.counts.slab} slabs and spaces${R.counts.proxy ? `, ${R.counts.proxy} roads` : ""} (metres about the site's centre)`);
+  }
   if (d.mx === "gbp") {
     const s = C.study(), f = M.figures(model(), C.siteArea(), s.plan && s.plan.level, m.uc6);
     C.sendToWorkbook({ gfaTotal: +f.gfa.toFixed(3), height: +f.height.toFixed(3) });

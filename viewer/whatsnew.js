@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-28", date: "4 Dec 2026",
+    items: [
+      "**Generate options** in 2 · Massing, as Nemetschek Creator does: give the towers, the plate sizes, the podium's car park storeys and how far apart the towers are to be, and it tries the layouts within the limits - the street setback, the site coverage, the height, the GFA and refuge floors kept - and ranks them by GFA, flats, height or open space, with the flats and the parking for each.",
+      "**Save as scheme** or **Use this** on any option; Compare now shows the parking needed and the room for it.",
+      "**IFC** in the Export card: the massing for Revit or Archicad - a level each storey height, a slab and a space on each with its use and GFA, the site and the roads.",
+    ],
+  },
+  {
     version: "2027-04-27", date: "3 Dec 2026",
     items: [
       "**Curved roads** in 2 · Massing: fillet a road's corners as in AutoCAD - **Bends r** for every corner, or right-click one corner for its own radius. The road runs on the arcs; a driveway gets the widening for each bend (APP-111 Table 2), and an EVA bend under 13 m outside asks for a swept-path check.",
