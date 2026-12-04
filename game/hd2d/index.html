@@ -2,70 +2,128 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>My Home Adventure</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
 <style>
   [hidden] { display: none !important; }
-  html, body { margin: 0; height: 100%; background: #14100c; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; color: #3b2a1a; }
+  :root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+    --ink: #3b2a1a; --paper: #f7ebcfe6; --edge: #8a6a3a; }
+  html, body { margin: 0; height: 100%; background: #14100c; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; color: var(--ink);
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  .panel { position: fixed; background: #f7ebcfee; border: 2px solid #8a6a3a; border-radius: 12px; box-shadow: 0 3px 0 #0004; }
-  #title { left: 14px; top: 12px; padding: 6px 14px; }
-  #title b { display: block; font-size: 20px; }
-  #title span { font-size: 13px; color: #7a5a35; }
-  #room { right: 14px; top: 12px; padding: 6px 14px; font-weight: 600; font-size: 17px; }
-  #room.pop { animation: pop .5s ease; }
-  @keyframes pop { 0% { transform: scale(.7); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
-  #bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-  #bar button { font: 600 14px Fredoka, sans-serif; color: #3b2a1a; background: #f7ebcfee; border: 2px solid #8a6a3a; border-radius: 10px; padding: 7px 12px; box-shadow: 0 3px 0 #0004; cursor: pointer; }
-  #bar button.on { background: #e9c46a; }
-  #hint { position: fixed; left: 14px; bottom: 14px; font-size: 12px; color: #f7ebcf; text-shadow: 0 1px 2px #000; line-height: 1.5; }
-  #quest { left: 14px; top: 84px; padding: 8px 12px; max-width: 260px; font-size: 13px; }
-  #quest b { font-size: 15px; } #quest .n { color: #b5532f; }
-  #tag { position: fixed; transform: translate(-50%, -100%); background: #fff7e2; border: 2px solid #8a6a3a; border-radius: 9px; padding: 2px 9px; font-weight: 600; font-size: 14px; pointer-events: none; box-shadow: 0 2px 0 #0003; }
-  #dlg { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); width: min(720px, 92vw); padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
-  #dlg div { flex: 1; } #dName { font-weight: 600; color: #8a4a20; margin-bottom: 2px; } #dText { font-size: 17px; line-height: 1.35; }
-  #dlg button, #end button { font: 600 15px Fredoka, sans-serif; color: #3b2a1a; background: #e9c46a; border: 2px solid #8a6a3a; border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+  .panel { position: fixed; background: var(--paper); border: 2px solid var(--edge); border-radius: 12px; box-shadow: 0 2px 0 #0004; }
+  button { font-family: Fredoka, sans-serif; color: var(--ink); touch-action: manipulation; }
+
+  /* ---- top bar: small and out of the way */
+  #quest { left: calc(10px + var(--sl)); top: calc(8px + var(--st)); padding: 4px 10px 5px; max-width: min(420px, 46vw); font-size: 12px; line-height: 1.35; cursor: pointer; }
+  #qTop { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #qTop .n { color: #b5532f; }
+  #qText { color: #6a4a25; font-size: 11.5px; }
+  #quest.small #qText { display: none; }
+  #energy { right: calc(56px + var(--sr)); top: calc(8px + var(--st)); padding: 3px 8px; font-size: 11px; }
+  #energy .row { display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 6px; opacity: .7; }
+  #energy .row.on { background: #fff3cf; opacity: 1; font-weight: 600; }
+  #energy .nm { width: 64px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #energy .bar { width: 64px; height: 7px; background: #0002; border-radius: 5px; overflow: hidden; } #energy .bar i { display: block; height: 100%; width: 100%; transition: background .3s; }
+  #energy .st { width: 16px; text-align: center; font-size: 11px; }
+  #menuB { position: fixed; right: calc(10px + var(--sr)); top: calc(8px + var(--st)); width: 38px; height: 38px; border-radius: 50%; font-size: 18px; line-height: 1; padding: 0; }
+  #room { left: 50%; top: calc(8px + var(--st)); transform: translateX(-50%); padding: 3px 14px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .6s; pointer-events: none; }
+  #room.show { opacity: 1; animation: pop .5s ease; }
+  @keyframes pop { 0% { transform: translateX(-50%) scale(.7); } 70% { transform: translateX(-50%) scale(1.08); } 100% { transform: translateX(-50%) scale(1); } }
+  #toast { left: 50%; top: calc(44px + var(--st)); transform: translateX(-50%); padding: 5px 12px; font-size: 13px; font-weight: 600; max-width: min(520px, 62vw); text-align: center; pointer-events: none; }
+  #tag { position: fixed; transform: translate(-50%, -100%); background: #fff7e2; border: 2px solid var(--edge); border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: 13px; pointer-events: none; box-shadow: 0 2px 0 #0003; }
+
+  /* ---- touch controls: joystick on the left, buttons on the right */
+  #joyZone { position: fixed; left: 0; bottom: 0; width: 46%; height: 72%; touch-action: none; }
+  #joy { position: fixed; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; background: radial-gradient(#fff3 30%, #fff1 70%); border: 2px solid #fff6; pointer-events: none; opacity: .55; transition: opacity .2s; }
+  #joy.on { opacity: .95; transition: none; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: #f7ebcf; border: 2px solid var(--edge); box-shadow: 0 3px 0 #0005; }
+  #joy.run #knob { background: #f2b6a0; }
+  #pad { position: fixed; right: calc(14px + var(--sr)); bottom: calc(14px + var(--sb)); width: 250px; height: 200px; pointer-events: none; }
+  #pad button { position: absolute; pointer-events: auto; border: 2px solid var(--edge); border-radius: 50%; background: var(--paper); box-shadow: 0 3px 0 #0005; padding: 0; display: grid; place-items: center; touch-action: none; }
+  #pad button:active, #pad button.press { transform: translateY(2px); box-shadow: 0 1px 0 #0005; }
+  #pad button b { font-weight: 600; font-size: 15px; } #pad button small { display: block; font-size: 10px; font-weight: 600; line-height: 1.1; }
+  #jumpB { right: 0; bottom: 0; width: 84px; height: 84px; background: #f2b6a0f0 !important; }
+  #talkB { right: 96px; bottom: 18px; width: 78px; height: 78px; background: #bfe0b0f0 !important; }
+  #talkB b { font-size: 14px !important; }
+  #runB { right: 14px; bottom: 98px; width: 54px; height: 54px; }
+  #runB.on { background: #e9c46a !important; }
+  #swapB { right: 92px; bottom: 108px; width: 54px; height: 54px; }
+  #stayB { right: 160px; bottom: 88px; width: 54px; height: 54px; }
+  #pad #turnL, #pad #turnR { width: 40px; height: 40px; font-size: 17px; opacity: .8; }
+  #turnL { right: 206px; bottom: 150px; } #turnR { right: 160px; bottom: 150px; }
+  body.talking #pad, body.talking #joy { opacity: 0 !important; pointer-events: none; }
+  body.talking #pad button { pointer-events: none; }
+  body:not(.touch) #joy, body:not(.touch) #joyZone { display: none; }
+
+  /* ---- dialogue, menu, end card */
+  #dlg { left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); width: min(680px, 88vw); padding: 10px 14px; display: flex; gap: 12px; align-items: center; }
+  #dlg div { flex: 1; } #dName { font-weight: 600; color: #8a4a20; margin-bottom: 1px; font-size: 14px; } #dText { font-size: 16px; line-height: 1.32; }
+  #dlg button, #end button, #menu button, #turn button { font: 600 15px Fredoka, sans-serif; background: #e9c46a; border: 2px solid var(--edge); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+  #menu { inset: 0; position: fixed; display: grid; place-items: center; background: #0007; }
+  #menu .card, #turn .card { background: #fff6e0; border: 3px solid var(--edge); border-radius: 16px; padding: 14px 18px; max-width: min(520px, 88vw); max-height: 86vh; overflow: auto; box-shadow: 0 6px 0 #0004; }
+  #menu h3 { margin: 0 0 8px; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  #menu button { background: #f7ebcf; } #menu button.on { background: #e9c46a; }
+  #menu p { margin: 4px 0; font-size: 13px; line-height: 1.4; color: #5a4025; }
   #end { position: fixed; inset: 0; display: none; place-items: center; background: #0006; }
   #end.on { display: grid; }
-  #end .card { background: #fff6e0; border: 3px solid #8a6a3a; border-radius: 18px; padding: 22px 28px; text-align: center; max-width: 86vw; box-shadow: 0 6px 0 #0004; animation: pop .6s ease; }
-  #end h2 { margin: 0 0 6px; font-size: 32px; color: #b5532f; } #end p { margin: 0 0 14px; font-size: 18px; }
-  #energy { right: 14px; top: 58px; padding: 7px 10px; font-size: 13px; min-width: 190px; }
-  #energy .row { display: flex; align-items: center; gap: 7px; padding: 2px 4px; border-radius: 7px; opacity: .75; }
-  #energy .row.on { background: #fff3cf; opacity: 1; font-weight: 600; }
-  #energy .nm { width: 76px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #energy .bar { flex: 1; height: 9px; background: #0002; border-radius: 6px; overflow: hidden; min-width: 60px; } #energy .bar i { display: block; height: 100%; width: 100%; transition: background .3s; }
-  #energy .st { width: 48px; text-align: right; font-size: 11px; color: #7a5a35; }
-  #qChores { margin-top: 4px; color: #6a4a25; font-size: 12px; }
-  #toast { left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px; font-weight: 600; max-width: 70vw; text-align: center; }
-  #jumpB { background: #f2b6a0 !important; } #talkB { background: #bfe0b0 !important; }
-  @media (pointer: coarse) { #hint { display: none; } }
-  @media (max-width: 700px) { #hint { display: none; } #energy { top: 50px; min-width: 150px; font-size: 11px; } #energy .nm { width: 58px; } #title b { font-size: 16px; } #bar { bottom: 10px; } }
+  #end .card { background: #fff6e0; border: 3px solid var(--edge); border-radius: 18px; padding: 22px 28px; text-align: center; max-width: 86vw; box-shadow: 0 6px 0 #0004; animation: pop2 .6s ease; }
+  @keyframes pop2 { 0% { transform: scale(.7); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
+  #end h2 { margin: 0 0 6px; font-size: 30px; color: #b5532f; } #end p { margin: 0 0 14px; font-size: 18px; }
+  #turn { position: fixed; inset: 0; display: grid; place-items: center; background: #000b; text-align: center; }
+  #turn .phone { font-size: 46px; display: inline-block; animation: tilt 1.8s ease-in-out infinite; } @keyframes tilt { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
+  #turn p { margin: 8px 0 14px; font-size: 17px; }
+
+  /* ---- smaller phones */
+  @media (max-height: 420px) {
+    #pad { transform: scale(.88); transform-origin: right bottom; }
+    #joy { width: 112px; height: 112px; margin: -56px 0 0 -56px; }
+    #dText { font-size: 15px; } #dlg { padding: 8px 12px; }
+  }
+  @media (max-width: 600px) {   /* phone held upright */
+    #quest { max-width: none; right: calc(56px + var(--sr)); } #qTop { white-space: normal; }
+    #energy { top: auto; bottom: calc(232px + var(--sb)); right: calc(10px + var(--sr)); } #energy .nm { width: 70px; }
+    #pad { transform: scale(.8); transform-origin: right bottom; }
+    #toast { top: calc(84px + var(--st)); max-width: 88vw; }
+  }
 </style>
 </head>
 <body data-sprites="../paper/">
 <canvas id="c"></canvas>
-<div id="title" class="panel"><b>My Home Adventure</b><span>Find our little friends!</span></div>
-<div id="quest" class="panel"><b>Friends found <span class="n" id="count">0 / 2</span></b><div id="qText"></div><div id="qChores"></div></div>
+<div id="joyZone"></div>
+<div id="joy"><div id="knob"></div></div>
+<div id="quest" class="panel" title="Tap to show or hide the hints"><div id="qTop">Friends <span class="n" id="count">0 / 2</span><span id="qChores"></span></div><div id="qText"></div></div>
 <div id="energy" class="panel"><div class="row" id="e0"><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div><div class="row" id="e1"><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div></div>
+<button id="menuB" class="panel" aria-label="Menu">☰</button>
+<div id="room" class="panel">Hall</div>
 <div id="toast" class="panel" hidden></div>
 <div id="tag" hidden>Talk</div>
-<div id="dlg" class="panel" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext">Next</button></div>
-<div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again">Keep playing</button></div></div>
-<div id="room" class="panel">Hall</div>
-<div id="bar">
-  <button data-mode="paper" class="on">Paper view</button>
-  <button data-mode="cat">Cat's eye view</button>
+<div id="pad">
   <button id="turnL" aria-label="Turn camera left">⟲</button>
   <button id="turnR" aria-label="Turn camera right">⟳</button>
-  <button id="runB">Run</button>
-  <button id="jumpB">Jump</button>
-  <button id="talkB">Action</button>
-  <button id="swapB">Switch cat</button>
-  <button id="stayB">Stay / Follow</button>
+  <button id="stayB"><small>Stay /<br>Follow</small></button>
+  <button id="swapB"><small>Switch<br>cat</small></button>
+  <button id="runB"><small>Run</small></button>
+  <button id="talkB"><b>Meow</b></button>
+  <button id="jumpB"><b>Jump</b></button>
 </div>
-<div id="hint">WASD / arrows: walk · Shift: run · Space: jump<br>E: talk / swipe / eat / nap · Q: switch cat · R: stay / follow<br>C: switch view · Z / X: turn camera</div>
+<div id="dlg" class="panel" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext">Next</button></div>
+<div id="menu" hidden><div class="card">
+  <h3>My Home Adventure</h3>
+  <div class="row"><button data-mode="paper" class="on">Paper view</button><button data-mode="cat">Cat's eye view</button></div>
+  <div class="row"><button id="mTurnL">⟲ Turn camera</button><button id="mTurnR">Turn camera ⟳</button><button id="fullB" hidden>Full screen</button></div>
+  <p id="howTouch"><b>Move:</b> drag on the left side of the screen. Drag past the ring to run. <b>Turn the camera:</b> swipe across the right side.</p>
+  <p id="howKeys"><b>Keys:</b> WASD / arrows walk · Shift run · Space jump · E action · Q switch cat · R stay / follow · C view · Z / X turn camera</p>
+  <p><b>Action</b> does whatever is nearby: talk, swipe clutter off a table, pick up rubbish and drop it in the bin by the kitchen, eat, ask a friend for help, or nap.</p>
+  <p>Walk into things with a dotted outline nearby to push them home. Running over the banana peel makes you slip!</p>
+  <div class="row" style="margin: 10px 0 0"><button id="menuClose" style="background:#e9c46a">Back to the game</button></div>
+</div></div>
+<div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again">Keep playing</button></div></div>
+<div id="turn" hidden><div class="card"><span class="phone">📱</span><p>Turn your phone sideways<br>for the biggest view.</p><button id="turnOk">Play like this</button></div></div>
 <script type="module" src="hd2d.js"></script>
 </body>
 </html>

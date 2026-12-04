@@ -1,6 +1,8 @@
 // Chores: the cats get the home ready for the party.
 //  - clutter (items of kind 'swat'): things that don't belong on a table, the sofa or a cabinet. Claws out (E)!
 //  - misplaced things (kind 'push'): push them back into their dotted outline on the floor
+//  - rubbish (kind 'trash'): snack leftovers. Pick them up and carry them to the pedal bin by the kitchen.
+//    Running over the banana peel makes a cat slip!
 //  - energy: the cats get tired. Eat at the food bowls or find treats, nap (sofa, beds and the cat bed are best),
 //    or switch to the other cat and let the tired one rest
 //  - found friends can be asked to do a chore while the cats rest
@@ -15,9 +17,22 @@ export function makeChores(ctx) {
   const { scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof, cats, FRIENDS, onDone } = ctx;
   const ch = {
     clutter: world.items.filter(i => i.kind === 'swat'), push: world.items.filter(i => i.kind === 'push'),
-    bowls: world.items.filter(i => i.kind === 'bowl'), treats: [], fx: [], tidied: 0, pushed: 0,
+    bowls: world.items.filter(i => i.kind === 'bowl'), trash: world.items.filter(i => i.kind === 'trash'), treats: [], fx: [], tidied: 0, pushed: 0, binned: 0,
   };
-  ch.total = ch.clutter.length + ch.push.length;
+  ch.total = ch.clutter.length + ch.push.length + ch.trash.length;
+  const bin = world.bin;
+
+  // ---------------------------------------------------------------- things on tables and the sofa are solid too
+  const bb = new THREE.Box3(); world.group.updateMatrixWorld(true);
+  function solidify(it) {
+    bb.setFromObject(it.g);
+    const r = [bb.min.x / S + 410, bb.min.z / S + 400, bb.max.x / S + 410, bb.max.z / S + 400].map((v, i) => v + (i < 2 ? 1 : -1));
+    const y0 = Math.max(it.y, bb.min.y), y1 = bb.max.y;
+    if (y1 - y0 < .05) return;
+    it.solid = { r, y0, y1, top: r[2] - r[0] >= 8 && r[3] - r[1] >= 8 }; world.solids.push(it.solid);
+  }
+  const unsolid = it => { if (!it.solid) return; const i = world.solids.indexOf(it.solid); if (i >= 0) world.solids.splice(i, 1); it.solid = null; };
+  for (const it of world.items) if (it.kind === 'swat' || it.kind === 'decor' || it.kind === 'trash') solidify(it);
   for (const b of ch.bowls) b.food = b.food || b.g.userData.food;
 
   // ---------------------------------------------------------------- misplaced things and their outlines
@@ -74,7 +89,7 @@ export function makeChores(ctx) {
     return best;
   }
   function fling(it, fromX, fromY) {
-    it.done = true;
+    it.done = true; unsolid(it);
     if (it.fadeWith) { const a = it.fadeWith.meshes; a.splice(a.indexOf(it.g), 1); it.g.traverse(k => { if (k.isMesh) { k.material.opacity = 1; k.material.depthWrite = true; } }); }
     let dx = it.px - fromX, dy = it.py - fromY; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
     it.fly = { vx: dx * 1.6, vz: dy * 1.6, vy: 2.3, t: 0, spin: (Math.random() - .5) * 14 };
@@ -111,14 +126,47 @@ export function makeChores(ctx) {
     }
   }
 
+  // ---------------------------------------------------------------- rubbish: carry it to the bin
+  function nearTrash(c) {
+    if (c.carry) return null;
+    let best = null, bd = .42;
+    for (const it of ch.trash) {
+      if (it.done || it.held || it.glide) continue;
+      const d = Math.hypot(it.px - c.px, it.py - c.py) * S, dy = it.y - c.y;
+      if (d < bd && dy > -.3 && dy < .45) { best = it; bd = d; }
+    }
+    return best;
+  }
+  const nearBin = c => c.carry && Math.hypot(bin.px - c.px, bin.py - c.py) * S < .5 && c.y < bin.top + .2;
+  function pickUp(c, it) {
+    unsolid(it); it.held = c; c.carry = it; it.home0 = it.home0 || [it.px, it.py, it.y];
+    if (it.fadeWith) { const a = it.fadeWith.meshes, i = a.indexOf(it.g); if (i >= 0) a.splice(i, 1); it.g.traverse(k => { if (k.isMesh) { k.material.opacity = 1; k.material.depthWrite = true; } }); it.fadeWith = null; }
+    it.g.scale.setScalar(.75); c.act = 'happy'; c.actT = .4; c.still = 0; c.energy -= 1.5; sfx.blip();
+  }
+  function drop(c) {   // put it down where the cat stands
+    const it = c.carry; if (!it) return; c.carry = null; it.held = null;
+    it.px = c.px + c.hx * 10; it.py = c.py; it.y = groundAt(it.px, it.py, c.y + .05); it.g.scale.setScalar(1); it.g.rotation.set(0, it.g.rotation.y, 0);
+    it.g.position.set(X(it.px), it.y, Z(it.py)); solidify(it); sfx.land();
+  }
+  function binIt(it, c) {
+    it.done = true; it.held = null; if (c) c.carry = null;
+    it.g.visible = false; bin.open = 1; poof(bin.px, bin.py, bin.top, 16); sfx.poof(); ch.binned++; progress();
+  }
+  // a cat running over the banana peel slips (returns true once per slip)
+  function slip(c) {
+    if (c.slipT > 0 || !c.run || !c.moving || c.air) return false;
+    for (const it of ch.trash) if (it.slippery && !it.done && !it.held && Math.hypot(it.px - c.px, it.py - c.py) < 9 && Math.abs(it.y - c.y) < .06) { c.slipT = 2.5; return true; }
+    return false;
+  }
+
   // ---------------------------------------------------------------- friends who help
-  const target = () => ch.clutter.find(i => !i.done && !i.claimed) || ch.push.find(i => !i.done && !i.claimed);
+  const target = () => ch.clutter.find(i => !i.done && !i.claimed) || ch.trash.find(i => !i.done && !i.claimed && !i.held) || ch.push.find(i => !i.done && !i.claimed);
   function offerHelp(f) {
     if (f.help) return say(f.name, ["I'm on it!"]);
     if (f.cool > 0) return say(f.name, ['Phew, I need a little break... ask me again soon!']);
     const it = target();
     if (!it) return say(f.name, ['Everything looks tidy already!']);
-    say(f.name, [it.kind === 'push' ? `Leave the ${it.name.toLowerCase()} to me. You go and have a nap!` : `I'll take care of the ${it.name.toLowerCase()}. Have a rest!`],
+    say(f.name, [it.kind === 'push' ? `Leave the ${it.name.toLowerCase()} to me. You go and have a nap!` : it.kind === 'trash' ? `I'll put that ${it.name.toLowerCase()} in the bin. Have a rest!` : `I'll take care of the ${it.name.toLowerCase()}. Have a rest!`],
       () => { it.claimed = true; f.help = { it, phase: 'go', t: 0, from: [f.px, f.py, f.y], seat: [f.px, f.py, f.y] }; });
   }
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -134,6 +182,7 @@ export function makeChores(ctx) {
       h.did = true;
       if (it.done) { /* a cat beat them to it */ }
       else if (it.kind === 'push') it.glide = { from: [it.px, it.py], t: 0 };
+      else if (it.kind === 'trash') { if (it.held) { /* a cat has it */ } else { unsolid(it); it.glide = { from: [it.px, it.py, it.y], t: 0 }; sfx.blip(); } }
       else { fling(it, f.px, f.py); sfx.swipe(); }
     } else if (h.phase === 'work' && h.t > 1.8) { h.phase = 'back'; h.t = 0; h.from = [f.px, f.py, f.y]; }
   }
@@ -150,15 +199,17 @@ export function makeChores(ctx) {
   }
 
   // ---------------------------------------------------------------- progress
-  const left = () => ch.total - ch.tidied - ch.pushed;
+  const left = () => ch.total - ch.tidied - ch.pushed - ch.binned;
   function progress(msg) { if (onDone && left() === 0) onDone(); }
 
   return {
-    ch, push, nearClutter, swipe, nearFood, eat, offerHelp, left,
+    ch, push, nearClutter, swipe, nearFood, eat, offerHelp, left, nearTrash, nearBin, pickUp, drop, binIt, slip,
     done: () => left() === 0,
     // the nearest thing the controlled cat can do something with, for the on-screen tag
     hint(c) {
+      if (nearBin(c)) return { x: bin.px, y: bin.py, h: bin.top + .3, text: 'Bin it!' };
       const it = nearClutter(c); if (it) return { x: it.px, y: it.py, h: it.y + .3, text: 'Swipe!' };
+      const tr = nearTrash(c); if (tr) return { x: tr.px, y: tr.py, h: tr.y + .3, text: 'Pick up' };
       const f = nearFood(c); if (f) return { x: f.px, y: f.py, h: f.y + .3, text: 'Eat' };
       return null;
     },
@@ -177,6 +228,20 @@ export function makeChores(ctx) {
         it.px = lerp(it.glide.from[0], it.home[0], k); it.py = lerp(it.glide.from[1], it.home[1], k); it.g.position.set(X(it.px), it.y, Z(it.py)); it.solid.r = rectOf(it);
         if (k >= 1) { it.glide = null; settle(it); }
       }
+      for (const it of ch.trash) {
+        if (it.held) {   // in the cat's mouth, on the side it faces
+          const c = it.held, yaw = ctx.yaw(), lx = Math.cos(yaw), lz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw);
+          it.g.position.set(X(c.px) + lx * c.hx * .13 + fx * .03, c.y + .1 + Math.abs(Math.sin(c.dist * 9)) * .015, Z(c.py) + lz * c.hx * .13 + fz * .03);
+          it.px = c.px; it.py = c.py; it.y = c.y;
+        } else if (it.glide) {   // a friend sends it flying into the bin
+          it.glide.t += dt; const k = Math.min(1, it.glide.t / 1), f = it.glide.from;
+          it.g.position.set(X(lerp(f[0], bin.px, k)), lerp(f[2], bin.top + .05, k) + Math.sin(k * Math.PI) * .8, Z(lerp(f[1], bin.py, k))); it.g.rotation.x += dt * 9;
+          if (k >= 1) { it.glide = null; binIt(it); }
+        }
+      }
+      if (bin.open > 0) bin.open = Math.max(0, bin.open - dt * 1.2);
+      bin.lid.rotation.z = -Math.min(1, bin.open * 2.5) * 1.15;
+      for (const c of [cat, pal]) if (c.slipT > 0) c.slipT -= dt;
       for (const it of ch.push) if (it.mark.visible) it.mark.material.opacity = .65 + Math.sin(performance.now() / 250) * .3;
       for (let i = ch.fx.length - 1; i >= 0; i--) { const e = ch.fx[i]; e.t -= dt; e.s.material.opacity = Math.max(0, e.t / .35); e.s.scale.setScalar(.3 + (.35 - e.t)); if (e.t <= 0) { scene.remove(e.s); ch.fx.splice(i, 1); } }
       for (const b of ch.bowls) if (!b.full) { b.refill -= dt; if (b.refill <= 0) { b.full = true; b.food.visible = true; } }

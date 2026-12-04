@@ -18,8 +18,10 @@ const BIRTHDAY = { name: '', message: '' };
 const CAT_NAMES = ['White kitty', 'Ginger kitty'];   // the real names go here
 
 const canvas = document.getElementById('c');
+const TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || /[?&]touch/.test(location.search);
+if (TOUCH) document.body.classList.add('touch');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 
@@ -31,7 +33,7 @@ scene.fog = new THREE.Fog('#cfd9d0', 14, 40);
 const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', .95);
 const sun = new THREE.DirectionalLight('#ffd6a0', 2.6);
 sun.position.set(X(-250), 7.5, Z(80)); sun.target.position.set(X(420), 0, Z(430));
-sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
+sun.castShadow = true; sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
 Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
 scene.add(hemi, sun, sun.target);
 
@@ -134,10 +136,11 @@ function updateCamera(dt) {
   const gy = p.at ? 0 : groundAt(cat.px, cat.py, cat.y + .01);
   cam.fy += ((cat.air ? Math.max(gy, cam.fy) : gy) - cam.fy) * (cam.snap ? 1 : Math.min(1, dt * 3));
   // the low camera comes closer instead of ending up inside furniture or a wall
-  let back = p.back;
-  if (cam.mode === 'cat') for (let b = .25; b <= p.back; b += .05) if (camHit(tx + fx * b, tz + fz * b, p.up + cam.fy)) { back = Math.max(.25, b - .08); break; }
+  const narrow = cam.mode === 'paper' ? Math.max(1, 1 + (1.3 - camera.aspect) * .7) : 1;
+  let back = p.back * narrow;
+  if (cam.mode === 'cat') for (let b = .25; b <= back; b += .05) if (camHit(tx + fx * b, tz + fz * b, p.up + cam.fy)) { back = Math.max(.25, b - .08); break; }
   cam.back = cam.snap || cam.back === undefined ? back : cam.back + (back - cam.back) * Math.min(1, dt * (back < cam.back ? 12 : 3));
-  const pos = new THREE.Vector3(tx + fx * cam.back, p.up + cam.fy, tz + fz * cam.back);
+  const pos = new THREE.Vector3(tx + fx * cam.back, p.up * (narrow > 1 ? (1 + (narrow - 1) * .9) : 1) + cam.fy, tz + fz * cam.back);
   const look = new THREE.Vector3(tx - fx * p.ahead, p.look + cam.fy, tz - fz * p.ahead);
   const a = cam.snap ? 1 : Math.min(1, dt * 4.5);
   cam.pos.lerp(pos, a); cam.look.lerp(look, a); cam.fov += (p.fov - cam.fov) * a; cam.snap = false;
@@ -227,25 +230,27 @@ function birthdaySong() { // the traditional tune
 // ---------------------------------------------------------------- dialogue and quest
 const dlg = { on: false, lines: [], i: 0, after: null };
 const $ = id => document.getElementById(id);
-function say(name, lines, after) { Object.assign(dlg, { on: true, lines, i: 0, after }); $('dlg').hidden = false; $('dName').textContent = name; $('dText').textContent = lines[0]; }
+function say(name, lines, after) { Object.assign(dlg, { on: true, lines, i: 0, after }); $('dlg').hidden = false; document.body.classList.add('talking'); $('dName').textContent = name; $('dText').textContent = lines[0]; }
 function nextLine() {
   if (!dlg.on) return;
   dlg.i++; sfx.blip();
   if (dlg.i < dlg.lines.length) { $('dText').textContent = dlg.lines[dlg.i]; return; }
-  dlg.on = false; $('dlg').hidden = true; const a = dlg.after; dlg.after = null; a && a();
+  dlg.on = false; $('dlg').hidden = true; document.body.classList.remove('talking'); const a = dlg.after; dlg.after = null; a && a();
 }
 $('dNext').addEventListener('click', e => { e.stopPropagation(); nextLine(); });
 function quest() {
-  $('count').textContent = `${state.found} / ${FRIENDS.length}`;
+  $('count').textContent = `${state.found}/${FRIENDS.length}`;
   const left = FRIENDS.filter(f => !f.found);
-  $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => f.hint).join(' ') : state.partyPending ? 'Everyone is found! Go to the living room.' : 'Everyone is found!';
-  if (chores) { const c = chores.ch; $('qChores').textContent = state.party ? '' : `Swipe away clutter: ${c.tidied} / ${c.clutter.length} · Put things back: ${c.pushed} / ${c.push.length}`; }
+  const c = chores && chores.ch, tidy = c && chores.left();
+  $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => f.hint).join(' ') : state.partyPending ? 'Everyone is found! Go to the living room.'
+    : tidy ? `Everyone is found! ${tidy} more to tidy. The friends on the sofa can help.` : 'Everyone is found!';
+  if (c) $('qChores').textContent = state.party ? '' : ` · Clutter ${c.tidied}/${c.clutter.length} · Put back ${c.pushed}/${c.push.length} · Rubbish ${c.binned}/${c.trash.length}`;
 }
 let toastT = 0;
 function toast(msg, sec = 2.6) { const el = $('toast'); el.textContent = msg; el.hidden = false; toastT = sec; }
 
 // ---------------------------------------------------------------- input
-const keys = new Set(), stick = { on: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
+const keys = new Set(), stick = { on: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, run: false };
 let runToggle = false, jumpQueued = false;
 function setMode(m) { cam.mode = m; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); }
 const turn = s => { cam.yawT += s * Math.PI / 2; };
@@ -255,15 +260,32 @@ function action() { // talk / look around
   if ($('end').classList.contains('on') || state.cut) return;
   const f = nearFriend();
   if (f) return findFriend(f);
-  const it = chores.nearClutter(cat); if (it) return chores.swipe(cat, it);
+  if (cat.carry) { if (chores.nearBin(cat)) { const n = cat.carry.name; chores.binIt(cat.carry, cat); cat.act = 'happy'; cat.actT = 1; toast(`${n} in the bin!`); } else chores.drop(cat); return; }
+  const it = chores.nearClutter(cat), tr = chores.nearTrash(cat);
+  if (tr && (!it || Math.hypot(tr.px - cat.px, tr.py - cat.py) < Math.hypot(it.px - cat.px, it.py - cat.py))) { chores.pickUp(cat, tr); toast(`Got the ${tr.name.toLowerCase()}! Take it to the bin by the kitchen.`); return; }
+  if (it) return chores.swipe(cat, it);
   const food = chores.nearFood(cat); if (food) return chores.eat(cat, food);
   const sf = nearSeated(); if (sf) return chores.offerHelp(sf);
   if (cat.energy < 85 && !cat.air && !state.party) { cat.nap = true; cat.still = 19; toast('Zzz... a little nap. Move to wake up.'); return; }
   meow(cat.pitch); cat.act = 'meow'; cat.actT = .7; cat.still = 0;
 }
+function actionLabel() {
+  if (dlg.on) return 'Next';
+  if (state.party || state.cut) return 'Meow';
+  if (nearFriend()) return 'Talk';
+  if (cat.carry) return chores.nearBin(cat) ? 'Bin it' : 'Drop';
+  const it = chores.nearClutter(cat), tr = chores.nearTrash(cat);
+  if (tr && (!it || Math.hypot(tr.px - cat.px, tr.py - cat.py) < Math.hypot(it.px - cat.px, it.py - cat.py))) return 'Pick up';
+  if (it) return 'Swipe';
+  if (chores.nearFood(cat)) return 'Eat';
+  const sf = nearSeated(); if (sf) return 'Ask';
+  if (cat.energy < 85 && !cat.air) return 'Nap';
+  return 'Meow';
+}
 // play as the other cat; the one left behind has a nap where it is
 function switchCat() {
   if (state.party || dlg.on || state.cut) return;
+  if (cat.carry) chores.drop(cat);
   [cat, pal] = [pal, cat]; trail.length = 0;
   Object.assign(pal, { rest: true, nap: true, moving: false }); Object.assign(cat, { rest: false, nap: false, still: 0 });
   cam.fy = groundAt(cat.px, cat.py, cat.y + .01); meow(cat.pitch); toast(`Now playing as ${cat.name}. ${pal.name} has a nap.`);
@@ -292,16 +314,58 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
-canvas.addEventListener('pointerdown', e => { AC(); if (dlg.on) { nextLine(); return; } stick.on = true; stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; stick.dx = stick.dy = 0; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', e => { if (stick.on && e.pointerId === stick.id) { stick.dx = e.clientX - stick.ox; stick.dy = e.clientY - stick.oy; } });
-const endStick = e => { if (e.pointerId === stick.id) { stick.on = false; stick.dx = stick.dy = 0; } };
-canvas.addEventListener('pointerup', endStick); canvas.addEventListener('pointercancel', endStick);
-document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { if (!state.party) setMode(b.dataset.mode); }));
-$('turnL').onclick = () => turn(-1); $('turnR').onclick = () => turn(1);
-$('runB').onclick = e => { runToggle = !runToggle; e.currentTarget.classList.toggle('on', runToggle); };
-$('jumpB').addEventListener('pointerdown', e => { e.preventDefault(); AC(); if (dlg.on) nextLine(); else jumpQueued = true; });
-$('talkB').addEventListener('pointerdown', e => { e.preventDefault(); action(); });
-$('swapB').onclick = () => switchCat(); $('stayB').onclick = () => callPartner();
+// the joystick: touch anywhere on the left side, it appears under the finger
+const joy = $('joy'), knob = $('knob'), JR = 52;
+function joyHome() { const r = innerHeight < 430 ? 56 : 62; joy.style.left = `calc(${r + 26}px + env(safe-area-inset-left, 0px))`; joy.style.top = (innerHeight - r - 26) + 'px'; }
+joyHome(); addEventListener('resize', joyHome);
+$('joyZone').addEventListener('pointerdown', e => {
+  e.preventDefault(); AC(); if (dlg.on) { nextLine(); return; }
+  if (stick.on) return;
+  Object.assign(stick, { on: true, id: e.pointerId, ox: e.clientX, oy: e.clientY, mx: 0, my: 0, run: false });
+  const jr = joy.offsetWidth / 2 + 6; joy.style.left = Math.max(jr, e.clientX) + 'px'; joy.style.top = Math.min(innerHeight - jr, Math.max(jr + 50, e.clientY)) + 'px';
+  stick.ox = parseFloat(joy.style.left); stick.oy = parseFloat(joy.style.top); joy.classList.add('on'); knob.style.transform = '';
+  $('joyZone').setPointerCapture(e.pointerId);
+});
+$('joyZone').addEventListener('pointermove', e => {
+  if (!stick.on || e.pointerId !== stick.id) return;
+  let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy; const d = Math.hypot(dx, dy);
+  stick.run = d > JR * 1.45; joy.classList.toggle('run', stick.run);
+  if (d > JR) { dx *= JR / d; dy *= JR / d; }
+  stick.mx = dx / JR; stick.my = dy / JR; knob.style.transform = `translate(${dx}px, ${dy}px)`;
+});
+const endStick = e => { if (e.pointerId !== stick.id) return; Object.assign(stick, { on: false, id: null, mx: 0, my: 0, run: false }); joy.classList.remove('on', 'run'); knob.style.transform = ''; joyHome(); };
+$('joyZone').addEventListener('pointerup', endStick); $('joyZone').addEventListener('pointercancel', endStick);
+// the rest of the screen: tap to go on talking, swipe sideways to turn the camera
+const swipeT = { id: null, x: 0, y: 0 };
+canvas.addEventListener('pointerdown', e => { AC(); if (dlg.on) { nextLine(); return; } Object.assign(swipeT, { id: e.pointerId, x: e.clientX, y: e.clientY }); });
+canvas.addEventListener('pointerup', e => {
+  if (e.pointerId !== swipeT.id) return; swipeT.id = null;
+  const dx = e.clientX - swipeT.x, dy = e.clientY - swipeT.y;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3 && !state.party) turn(dx > 0 ? -1 : 1);
+});
+$('dlg').addEventListener('pointerdown', e => { if (e.target.id !== 'dNext') nextLine(); });
+document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { if (!state.party) { setMode(b.dataset.mode); closeMenu(); } }));
+// buttons react on touch-down (no click delay); the class gives a pressed look
+const press = (id, fn) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); AC(); b.classList.add('press'); fn(e); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => b.classList.remove('press')); };
+press('turnL', () => turn(-1)); press('turnR', () => turn(1));
+press('runB', () => { runToggle = !runToggle; $('runB').classList.toggle('on', runToggle); });
+press('jumpB', () => { if (dlg.on) nextLine(); else jumpQueued = true; });
+press('talkB', () => action());
+press('swapB', () => switchCat()); press('stayB', () => callPartner());
+// menu
+function openMenu() { $('menu').hidden = false; keys.clear(); }
+function closeMenu() { $('menu').hidden = true; }
+$('menuB').onclick = openMenu; $('menuClose').onclick = closeMenu; $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
+$('mTurnL').onclick = () => turn(-1); $('mTurnR').onclick = () => turn(1);
+$(TOUCH ? 'howKeys' : 'howTouch').hidden = true;
+const fsEl = document.documentElement;
+if (fsEl.requestFullscreen && document.fullscreenEnabled) { $('fullB').hidden = false; $('fullB').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : fsEl.requestFullscreen().then(() => screen.orientation?.lock?.('landscape').catch(() => {}))).catch?.(() => {}); closeMenu(); }; }
+$('quest').onclick = () => $('quest').classList.toggle('small');
+// phone held upright: suggest turning it (once)
+let turnShown = false;
+function checkTurn() { const up = TOUCH && innerHeight > innerWidth * 1.1; if (up && !turnShown) { turnShown = true; $('turn').hidden = false; } if (!up) $('turn').hidden = true; }
+$('turnOk').onclick = () => $('turn').hidden = true; addEventListener('resize', checkTurn); checkTurn();
 $('again').onclick = () => $('end').classList.remove('on');
 
 // ---------------------------------------------------------------- moving, jumping and crawling
@@ -349,10 +413,10 @@ function move(dt) {
   if (!locked) {
     if (keys.has('arrowleft') || keys.has('a')) ix--; if (keys.has('arrowright') || keys.has('d')) ix++;
     if (keys.has('arrowup') || keys.has('w')) iy--; if (keys.has('arrowdown') || keys.has('s')) iy++;
-    if (stick.on && Math.hypot(stick.dx, stick.dy) > 12) { ix = stick.dx; iy = stick.dy; }
+    if (stick.on && Math.hypot(stick.mx, stick.my) > .2) { ix = stick.mx; iy = stick.my; }
   }
-  const m = Math.hypot(ix, iy);
-  cat.run = (keys.has('shift') || runToggle || (stick.on && Math.hypot(stick.dx, stick.dy) > 90)) && cat.crouch < .5 && cat.energy >= 15;
+  const m = Math.hypot(ix, iy), gentle = stick.on && m > 0 && m < .55 ? .6 : 1;   // a small push on the joystick walks slowly
+  cat.run = (keys.has('shift') || runToggle || (stick.on && stick.run)) && cat.crouch < .5 && cat.energy >= 15;
   const tired = cat.energy <= 0 ? .55 : cat.energy < 15 ? .8 : 1;
   cat.t += dt; pal.t += dt;
   for (const c of [cat, pal]) if (c.actT > 0) { c.actT -= dt; if (c.actT <= 0) c.act = null; }
@@ -365,7 +429,9 @@ function move(dt) {
     if (!state.party) cat.act = null;
   }
   if (jumpQueued) { jumpQueued = false; if (!locked && jump(cat)) sfx.jump(); }
-  const moved = physics(cat, dt, wx, wz, SPEED[cat.run ? 1 : 0] * (cat.crouch > .5 ? .55 : 1) * tired);
+  if (chores.slip(cat)) { cat.slide = { t: .7, wx, wz }; if (cat.carry) chores.drop(cat); sfx.tired(); toast('Whoops! Slipped on the banana peel. Walk, don\'t run, to pick it up.', 3); }
+  if (cat.slide) { cat.slide.t -= dt; wx = cat.slide.wx; wz = cat.slide.wz; cat.run = true; cat.p.card.rotation.z = Math.sin(cat.slide.t * 18) * .5; if (cat.slide.t <= 0) { cat.slide = null; cat.p.card.rotation.z = 0; cat.squash = 1; } }
+  const moved = physics(cat, dt, wx, wz, SPEED[cat.run ? 1 : 0] * (cat.crouch > .5 ? .55 : 1) * tired * (cat.run ? 1 : gentle));
   if (moved > 0) cat.nap = false;
   cat.moving = moved > 0; cat.dist += moved * S;
   if (cat.moving || cat.air) cat.still = 0; else cat.still += dt;
@@ -399,7 +465,7 @@ function nearFriend() {
   return FRIENDS.find(f => !f.found && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .55 && Math.abs(f.y - cat.y) < .45);
 }
 const confetti = [];
-chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), FRIENDS,
+chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, FRIENDS,
   onDone: () => { state.checkParty = true; if (state.found < FRIENDS.length) toast('The home is spotless! Now find the rest of the friends.', 3.5); } });
 function poof(px, py, y, n = 30) {
   for (let i = 0; i < n; i++) confetti.push({ x: X(px), y: y + .2, z: Z(py), vx: (Math.random() - .5) * 1.6, vy: Math.random() * 1.8, vz: (Math.random() - .5) * 1.6, life: .9, col: new THREE.Color('#fff4b0') });
@@ -529,23 +595,25 @@ function updateFriends(dt) {
 }
 
 const eRows = CATS.map((c, i) => { const row = $('e' + i); row.querySelector('.nm').textContent = c.name; return { c, row, bar: row.querySelector('i'), st: row.querySelector('.st') }; });
-let hudKey = '';
+let hudKey = '', actLbl = '';
 function updateHud(dt) {
   for (const r of eRows) {
     r.bar.style.width = r.c.energy.toFixed(1) + '%';
     r.bar.style.background = r.c.energy < 15 ? '#e06a4a' : r.c.energy < 40 ? '#e9b44a' : '#7cc46a';
     r.row.classList.toggle('on', r.c === cat);
-    r.st.textContent = r.c === cat ? 'you' : r.c.rest ? 'zzz' : 'with you';
+    r.st.textContent = r.c === cat ? '★' : r.c.rest ? 'z' : '♥';
+    r.row.title = r.c === cat ? 'you' : r.c.rest ? 'napping' : 'with you';
   }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').hidden = true; }
-  const k = chores.ch.tidied + ':' + chores.ch.pushed + ':' + state.found + ':' + state.partyPending + ':' + state.party;
+  const k = chores.ch.tidied + ':' + chores.ch.pushed + ':' + chores.ch.binned + ':' + state.found + ':' + state.partyPending + ':' + state.party;
   if (k !== hudKey) { hudKey = k; quest(); }
+  const al = actionLabel(); if (al !== actLbl) { actLbl = al; $('talkB').querySelector('b').textContent = al; }
   if (state.checkParty && !dlg.on) { state.checkParty = false; checkParty(); }
 }
 let roomShown = null;
 function updateRoom() {
   const id = roomAt(cat.px, cat.py);
-  if (id && id !== roomShown) { roomShown = id; const el = $('room'); el.textContent = ROOMS[id].name; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  if (id && id !== roomShown) { roomShown = id; const el = $('room'); el.textContent = ROOMS[id].name; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); clearTimeout(updateRoom.t); updateRoom.t = setTimeout(() => el.classList.remove('show'), 2200); }
   if (state.partyPending && id === 'living' && !dlg.on) startParty();
 }
 
@@ -569,13 +637,14 @@ say('Today is a special day', [
   BIRTHDAY.name ? `Today is ${BIRTHDAY.name}'s birthday!` : "Today is someone very special's birthday!",
   'But all our little friends are hiding somewhere around the home...',
   "Let's find every one of them, then throw the best party ever!",
-  'Tip: press Space (or Jump) to leap onto furniture. You can crawl under beds and sofas too.',
-  'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft (E), or press Q to switch cats.',
+  "And the home is a mess! Swipe clutter off the tables, put moved things back, and carry the rubbish to the bin by the kitchen.",
+  TOUCH ? 'Drag on the left to walk (drag further to run). Jump onto furniture, and press Action for whatever is nearby.' : 'WASD to walk, Shift to run, Space to jump onto furniture, E for whatever is nearby.',
+  TOUCH ? 'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft, or switch cats. Swipe across the right side to turn the camera.' : 'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft (E), or press Q to switch cats.',
 ]);
 
 // for tests and screenshots
 window.game = {
-  get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
+  THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
   jump: () => { jumpQueued = true; },
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
   sim(sec, hold = [], { jump: j = false } = {}) {

@@ -542,8 +542,39 @@ export function buildWorld() {
   fg.setAttribute('position', new THREE.BufferAttribute(fa, 3));
   const ff = new THREE.Points(fg, new THREE.PointsMaterial({ map: TEX.glow, size: .22, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff2a0' }));
   add(ff); world.motes.push(ff);
-  // tall furniture that should fade when it hides the cat
+  if (!/[?&]noauto/.test(location.search)) autoSolids();
   return world;
+}
+
+// Anything solid-looking that no hand-made solid covers gets one from its bounding box, so the cats can't walk
+// through stool legs, kettles or vases. Leaves, flat pictures, glows, walls/doors and gameplay items are left out.
+function autoSolids() {
+  const skip = new Set(), add = [], box = new THREE.Box3();
+  for (const it of world.items) it.g.traverse(k => skip.add(k));
+  for (const w of world.walls) w.g.traverse(k => skip.add(k));
+  world.group.updateMatrixWorld(true);
+  const green = c => c && c.g > c.r * 1.08 && c.g > c.b * 1.08;
+  world.group.traverse(m => {
+    if (!m.isMesh || skip.has(m) || m.userData.ghost) return;
+    const t = m.geometry.type, mt = m.material;
+    if (t === 'PlaneGeometry' || t === 'CircleGeometry' || t === 'ShapeGeometry') return;
+    if (mt.depthWrite === false || mt.blending === THREE.AdditiveBlending || mt.opacity < .3) return;
+    if ((t === 'SphereGeometry' || t === 'IcosahedronGeometry') && green(mt.color)) return;   // foliage: the cats brush through
+    box.setFromObject(m);
+    const y0 = Math.max(0, box.min.y), y1 = box.max.y;
+    if (y1 - y0 < .06 || y0 > 2.1 || y1 - y0 > 2.3) return;
+    const r = [box.min.x / S + CX, box.min.z / S + CY, box.max.x / S + CX, box.max.z / S + CY], w = r[2] - r[0], d = r[3] - r[1];
+    if (w > 140 || d > 140 || (w < 1.5 && d < 1.5) || !onFloor((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)) return;
+    let n = 0, hit = 0; const yb = Math.min(y1, y0 + .3);
+    for (let i = 1; i < 4; i++) for (let j = 1; j < 4; j++) {
+      const px = r[0] + w * i / 4, py = r[1] + d * j / 4; n++;
+      if (world.solids.some(s => s.y0 < yb && s.y1 > y0 && px >= s.r[0] - 2 && px <= s.r[2] + 2 && py >= s.r[1] - 2 && py <= s.r[3] + 2)) hit++;
+    }
+    if (hit / n >= .5) return;
+    add.push({ r, y0, y1, top: w >= 8 && d >= 8, auto: true });   // thin things (legs, handles) can't be stood on
+  });
+  world.solids.push(...add);
+  world.autoCount = add.length;
 }
 
 // ---------------------------------------------------------------- walking

@@ -36,6 +36,7 @@ export function buildLiving(h) {
     plush: c => std({ color: c, roughness: 1 }),
   };
   const fig = (c) => std({ color: c, roughness: .5 });
+  const fadeRef = {}, tableFade2 = () => fadeRef.table;
   // things lying on a piece of furniture fade together with it
   const joinFade = (o, it) => { it.g.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; c.userData.glow = c.material.emissiveIntensity; } }); o.meshes.push(it.g); it.fadeWith = o; };
 
@@ -130,6 +131,7 @@ export function buildLiving(h) {
     mk(Bx(.006, .006, .76), mat.black, 0, .3, 0, g);
   });
   solid([150, 412, 186, 492], .41, .45);
+  const coffeeFade = world.occluders.at(-1);
   // navy velvet sofa facing the TV, cushions, a teddy, a fleece throw over the south arm
   fades([190, 408, 254, 550], .9, () => {
     const nv = mat.navy, y0 = .17;
@@ -178,7 +180,7 @@ export function buildLiving(h) {
     for (const py of [412, 431]) longRabbit(G(343, py, top, -Math.PI / 2));
     // acrylic case with a white modernist house model inside
     { const g = G(342, 457, top, Math.PI / 2);
-      mk(Bx(.5, .02, .22), fig('#2b2b2e'), 0, .01, 0, g); mk(Bx(.5, .2, .22), mat.acrylic, 0, .12, 0, g, false);
+      mk(Bx(.5, .02, .22), fig('#2b2b2e'), 0, .01, 0, g); mk(Bx(.5, .2, .22), mat.acrylic, 0, .12, 0, g, false); solid([334, 440, 350, 474], top, top + .22);
       mk(Bx(.24, .06, .13), fig('#fbfbf8'), 0, .1, 0, g); for (const [x, z] of [[-.1, -.05], [.1, -.05], [-.1, .05], [.1, .05]]) mk(Cy(.004, .004, .05, 4), fig('#fbfbf8'), x, .045, z, g);
       mk(Bx(.1, .03, .08), fig('#fbfbf8'), -.04, .145, -.01, g); mk(Bx(.04, .03, .01), fig('#3b8f63'), .15, .035, .06, g); mk(Bx(.03, .02, .02), fig('#e5c23a'), .17, .03, -.06, g); }
     // two small boxes, the blue glass vase with a blue drop plush and an orange plush, a white bird
@@ -274,6 +276,7 @@ export function buildLiving(h) {
     boxAt(322, 733, .55, .015, 1.25, 1.27, mat.steel); for (let i = 0; i < 8; i++) { const u = boxAt(307 + i * 4.5, 731.5, .025, .01, 1.06, 1.25, fig(['#f2f0ea', '#9aa0a6', '#2a2a2e', '#d9d4c8'][i % 4])); u.castShadow = false; }
     { const r = cyl(347, 731, .05, .05, 1.2, 1.42, fig('#fbfaf6'), 12); r.rotation.z = Math.PI / 2; r.position.set(X(346), 1.3, Z(730)); }
     fade([127, 690, E, 735], 1.3, [...baseMeshes, ...world.group.children.slice(k1)]);
+    fadeRef.kitchen = world.occluders.at(-1);
     // clutter left on the counter: a teacup and the scissors
     item('teacup', 'Teacup', 222, 711, .92, 'swat', g => { mk(Cy(.05, .035, .06, 14), std({ map: T.cupInk, roughness: .4 }), 0, .03, 0, g); mk(new THREE.TorusGeometry(.022, .007, 6, 10), mat.white, .055, .035, 0, g); mk(Cy(.075, .075, .006, 14), mat.white, 0, .003, 0, g); }, { r: 5 });
     item('scissors', 'Scissors', 252, 707, .92, 'swat', g => { for (const a of [-.25, .25]) { const b = mk(Bx(.012, .006, .12), mat.steel, Math.sin(a) * .02, .004, 0, g); b.rotation.y = a; } for (const sx of [-.025, .025]) mk(new THREE.TorusGeometry(.018, .007, 5, 10), fig('#c0392b'), sx, .005, .07, g).rotation.x = -Math.PI / 2; }, { r: 5 });
@@ -281,7 +284,7 @@ export function buildLiving(h) {
   // the corner by the hall door: the pedal bin, the white kitchen rack, a box and the cats' treat jar on the floor
   {
     const n0 = world.group.children.length;
-    const g = G(345, 626); mk(Rb(.26, .64, .3, .05), std({ color: '#c9cbce', metalness: .5, roughness: .35 }), 0, .32, 0, g); mk(Rb(.27, .04, .31, .02), fig('#d9dbde'), 0, .65, 0, g); mk(Bx(.08, .02, .06), mat.black, -.15, .02, 0, g);
+    const g = G(345, 626); mk(Rb(.26, .64, .3, .05), std({ color: '#c9cbce', metalness: .5, roughness: .35 }), 0, .32, 0, g); const hinge = new THREE.Group(); hinge.position.set(.13, .65, 0); g.add(hinge); mk(Rb(.27, .04, .31, .02), fig('#d9dbde'), -.13, 0, 0, hinge); world.bin = { px: 345, py: 626, top: .67, lid: hinge, open: 0 }; mk(Bx(.08, .02, .06), mat.black, -.15, .02, 0, g);
     solid([336, 616, 354, 636], 0, .67);
     const R = [328, 641, 354, 673], rk = mat.white;
     for (const [x, y] of [[R[0] + 1, R[1] + 1], [R[2] - 1, R[1] + 1], [R[2] - 1, R[3] - 1], [R[0] + 1, R[3] - 1]]) boxAt(x, y, .02, .02, 0, 1.26, rk);
@@ -332,7 +335,7 @@ export function buildLiving(h) {
       for (const [x, y] of [[220, 595], [295, 595], [295, 636], [220, 636]]) boxAt(x, y, .085, .085, 0, .72, mat.oak);
       box([217, 592, 298, 595], .63, .72, mat.oak); box([217, 636, 298, 639], .63, .72, mat.oak); box([216, 592, 219, 639], .63, .72, mat.oak); box([296, 592, 299, 639], .63, .72, mat.oak);
     });
-    const tableFade = world.occluders.at(-1);
+    const tableFade = world.occluders.at(-1); fadeRef.table = tableFade;
     solid([215, 590, 300, 641], .72, .76);
     for (const px of [238, 277]) diningChair(px, 578, 0);
     for (const px of [236, 275]) greyStool(px, 656);
@@ -348,6 +351,41 @@ export function buildLiving(h) {
     item('cap', 'Black cap', 224, 598, tt, 'swat', g => { const c = mk(Sp(.08, 12), fig('#1e1e22'), 0, 0, 0, g); c.scale.set(1, .5, 1.1); mk(Rb(.14, .01, .08, .004), fig('#1e1e22'), 0, .005, .1, g); }, { r: 7 });
     item('dish', 'Glass dish', 256, 616, tt, 'swat', g => mk(Rb(.16, .04, .11, .01), std({ color: '#e8f2f2', transparent: true, opacity: .5, roughness: .05 }), 0, .02, 0, g, false), { r: 6 });
     world.items.slice(-8).forEach(it => joinFade(tableFade, it));
+  }
+
+  // ================================================= RUBBISH: snack leftovers for the cats to carry to the pedal bin
+  {
+    const tr = (id, name, px, py, y, build, extra) => item(id, name, px, py, y, 'trash', build, { r: 6, h: .1, ...extra });
+    const foam = fig('#fbfaf7'), canMat = t => std({ map: t, metalness: .55, roughness: .3 }), alu = std({ color: '#d4d7da', metalness: .8, roughness: .25 });
+    const can = (g, t, lying) => { const c = new THREE.Group(); g.add(c); mk(Cy(.033, .033, .12, 14), canMat(t), 0, 0, 0, c); mk(Cy(.03, .033, .01, 14), alu, 0, .064, 0, c); mk(Cy(.033, .03, .01, 14), alu, 0, -.064, 0, c);
+      if (lying) { c.rotation.z = Math.PI / 2; c.rotation.y = .7; c.position.y = .033; } else c.position.y = .065; };
+    tr('foodbox', 'Takeaway box', 175, 470, .45, g => {   // a foam clamshell with noodles left in it and chopsticks
+      mk(Rb(.17, .055, .14, .012), foam, 0, .028, 0, g); mk(Bx(.15, .012, .12), fig('#e8b04a'), 0, .052, 0, g);
+      const lid = mk(Rb(.17, .03, .14, .012), foam, 0, .07, -.09, g); lid.rotation.x = -1.1;
+      for (const z of [-.01, .012]) { const c = mk(Bx(.2, .007, .007), fig('#c9a26b'), .02, .066, z, g); c.rotation.y = .3; }
+      mk(Bx(.05, .004, .03), fig('#d6432f'), -.04, .06, .03, g, false); }, { r: 8, h: .09 });
+    tr('can1', 'Drink can', 262, 540, 0, g => can(g, T.canRed, true), { h: .07 });
+    tr('can2', 'Drink can', 107, 440, .572, g => can(g, T.canGreen, false), { h: .13 });
+    tr('peel', 'Banana peel', 292, 505, 0, g => {   // careful: running over it is slippery!
+      mk(Sp(.03, 10), fig('#f2cf4a'), 0, .015, 0, g).scale.set(1, .5, 1);
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + .4, f = mk(Rb(.035, .008, .1, .004), fig(i % 2 ? '#f2cf4a' : '#e8c03c'), Math.cos(a) * .05, .006, Math.sin(a) * .05, g); f.rotation.y = -a + Math.PI / 2; mk(Sp(.008, 6), fig('#5a3e1e'), Math.cos(a) * .1, .007, Math.sin(a) * .1, g); }
+      mk(Cy(.008, .01, .03, 6), fig('#6b5a2a'), 0, .03, 0, g); }, { h: .03, slippery: true });
+    tr('core', 'Apple core', 258, 615, 0, g => {   // under the dining table
+      for (const [y, sc] of [[.022, 1], [.088, .9]]) { const b = mk(Sp(.03, 12), fig('#c0392b'), 0, y, 0, g); b.scale.set(sc, .55, sc); }
+      mk(Cy(.018, .022, .06, 10), fig('#f3e7c4'), 0, .055, 0, g); mk(Cy(.004, .004, .03, 5), fig('#5a3e1e'), 0, .12, 0, g);
+      mk(Sp(.004, 5), fig('#2a1a10'), .015, .06, .01, g, false); mk(Sp(.004, 5), fig('#2a1a10'), -.012, .05, .012, g, false); }, { h: .12 });
+    tr('crisps', 'Crisp packet', 214, 494, .5, g => {   // on the sofa, half-eaten
+      const b = mk(Rb(.14, .04, .19, .02), std({ map: T.crisps, metalness: .35, roughness: .35 }), 0, .02, 0, g); b.rotation.y = .5;
+      for (let i = 0; i < 3; i++) mk(Sp(.016, 6), fig('#f0c25a'), .06 + i * .02, .01, .07 - i * .015, g).scale.y = .3; }, { r: 8, h: .05 });
+    tr('paper', 'Paper ball', 285, 440, 0, g => { const p = mk(new THREE.IcosahedronGeometry(.04, 0), std({ color: '#f4f1ea', roughness: 1, flatShading: true }), 0, .04, 0, g); p.scale.set(1, .9, 1.1); p.rotation.set(.4, .8, .2); }, { h: .08 });
+    tr('boba', 'Bubble tea cup', 292, 598, .76, g => {   // a finished bubble tea, straw and all
+      mk(Cy(.042, .033, .15, 14), std({ color: '#f0ebe0', transparent: true, opacity: .55, roughness: .1 }), 0, .075, 0, g, false);
+      mk(Cy(.036, .032, .04, 12), fig('#b88a5e'), 0, .02, 0, g); for (let i = 0; i < 6; i++) mk(Sp(.009, 6), fig('#2a1a14'), Math.cos(i) * .02, .012, Math.sin(i) * .02, g, false);
+      const d = mk(Sp(.043, 14), std({ color: '#f6f3ec', transparent: true, opacity: .7, roughness: .1 }), 0, .15, 0, g, false); d.scale.y = .35;
+      const st = mk(Cy(.006, .006, .2, 6), fig('#e85d75'), .01, .2, 0, g); st.rotation.z = -.15; }, { h: .2 });
+    tr('juice', 'Juice box', 138, 712, .92, g => { mk(Bx(.06, .1, .04), std({ map: T.juice, roughness: .6 }), 0, .05, 0, g); const s2 = mk(Cy(.004, .004, .07, 5), fig('#f4f1ea'), .015, .12, 0, g); s2.rotation.z = .3; }, { h: .13 });
+    const tr0 = world.items.length - 9;
+    joinFade(coffeeFade, world.items[tr0]); joinFade(sofaFade, world.items[tr0 + 5]); joinFade(tableFade2(), world.items[tr0 + 7]); if (fadeRef.kitchen) joinFade(fadeRef.kitchen, world.items[tr0 + 8]);
   }
 
   // ================================================= lights (ceiling downlights)
@@ -550,5 +588,11 @@ function textures(canvasTex, noise, rnd) {
     cafe: canvasTex(18, 22, (g, w, h) => { g.fillStyle = '#f7f5f0'; g.fillRect(0, 0, w, h); g.fillStyle = '#4fb3dc'; g.fillRect(0, 12, w, 10); g.fillStyle = '#ffffff'; g.fillRect(2, 8, 7, 5); g.fillStyle = '#5a3a26'; g.fillRect(3, 9, 5, 1); g.fillStyle = '#e8c43a'; g.fillRect(10, 15, 4, 3); g.fillStyle = '#5e9a4a'; g.fillRect(12, 14, 4, 2); }),
     birds: canvasTex(16, 16, (g, w, h) => { g.fillStyle = '#f4f3ef'; g.fillRect(0, 0, w, h); g.fillStyle = '#8f9096'; g.fillRect(4, 4, 4, 11); g.fillStyle = '#2a2a2e'; for (const [x, y] of [[10, 4], [12, 7], [9, 9], [13, 11], [11, 13]]) g.fillRect(x, y, 2, 1); }),
   };
+  // rubbish labels
+  const canLabel = (base, band, dot) => (g, w, h) => { g.fillStyle = base; g.fillRect(0, 0, w, h); g.fillStyle = band; g.fillRect(0, h * .55, w, h * .14); g.fillStyle = dot; for (let x = 2; x < w; x += 8) { g.beginPath(); g.arc(x, h * .3, 2.5, 0, 7); g.fill(); } };
+  T.canRed = canvasTex(32, 24, canLabel('#d63a33', '#f6f1e8', '#ffffff'));
+  T.canGreen = canvasTex(32, 24, canLabel('#3f9a5a', '#f4e04d', '#e8f5e9'));
+  T.crisps = canvasTex(24, 32, (g, w, h) => { g.fillStyle = '#e9812f'; g.fillRect(0, 0, w, h); g.fillStyle = '#f9d35b'; g.beginPath(); g.arc(12, 16, 7, 0, 7); g.fill(); g.fillStyle = '#c94a26'; g.fillRect(0, 0, w, 4); g.fillRect(0, h - 4, w, 4); g.fillStyle = '#ffffff'; g.fillRect(5, 26, 14, 2); });
+  T.juice = canvasTex(12, 20, (g, w, h) => { g.fillStyle = '#f6d34a'; g.fillRect(0, 0, w, h); g.fillStyle = '#5cae4a'; g.fillRect(0, 0, w, 4); g.fillStyle = '#f08a2c'; g.beginPath(); g.arc(6, 12, 3.5, 0, 7); g.fill(); });
   return T;
 }
