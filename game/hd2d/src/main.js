@@ -239,12 +239,12 @@ function nextLine() {
 }
 $('dNext').addEventListener('click', e => { e.stopPropagation(); nextLine(); });
 function quest() {
-  $('count').textContent = `${state.found}/${FRIENDS.length}`;
+  $('count').textContent = `${state.found} / ${FRIENDS.length}`;
   const left = FRIENDS.filter(f => !f.found);
   const c = chores && chores.ch, tidy = c && chores.left();
   $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => f.hint).join(' ') : state.partyPending ? 'Everyone is found! Go to the living room.'
     : tidy ? `Everyone is found! ${tidy} more to tidy. The friends on the sofa can help.` : 'Everyone is found!';
-  if (c) $('qChores').textContent = state.party ? '' : ` · Clutter ${c.tidied}/${c.clutter.length} · Put back ${c.pushed}/${c.push.length} · Rubbish ${c.binned}/${c.trash.length}`;
+  if (c) { $('cleanN').textContent = `${c.tidied + c.pushed + c.binned} / ${c.total}`; $('qChores').textContent = `Clutter ${c.tidied}/${c.clutter.length} · Put back ${c.pushed}/${c.push.length} · Rubbish ${c.binned}/${c.trash.length}`; }
 }
 let toastT = 0;
 function toast(msg, sec = 2.6) { const el = $('toast'); el.textContent = msg; el.hidden = false; toastT = sec; }
@@ -252,7 +252,7 @@ function toast(msg, sec = 2.6) { const el = $('toast'); el.textContent = msg; el
 // ---------------------------------------------------------------- input
 const keys = new Set(), stick = { on: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, run: false };
 let runToggle = false, jumpQueued = false;
-function setMode(m) { cam.mode = m; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); }
+function setMode(m) { cam.mode = m; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); $('viewB').classList.toggle('on', m === 'cat'); }
 const turn = s => { cam.yawT += s * Math.PI / 2; };
 function action() { // talk / look around
   AC();
@@ -348,20 +348,29 @@ document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click'
 // buttons react on touch-down (no click delay); the class gives a pressed look
 const press = (id, fn) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); AC(); b.classList.add('press'); fn(e); });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => b.classList.remove('press')); };
-press('turnL', () => turn(-1)); press('turnR', () => turn(1));
-press('runB', () => { runToggle = !runToggle; $('runB').classList.toggle('on', runToggle); });
-press('jumpB', () => { if (dlg.on) nextLine(); else jumpQueued = true; });
-press('talkB', () => action());
+press('turnR', () => turn(1));
+press('viewB', () => { if (!state.party) setMode(cam.mode === 'cat' ? 'paper' : 'cat'); });
+// one big button: does whatever is nearby, and jumps when there is nothing to do
+const SMART = { Talk: 'Talk', 'Bin it': 'Bin it!', 'Pick up': 'Pick up', Swipe: 'Swipe!', Eat: 'Eat', Ask: 'Ask for help' };
+function smart() { if (dlg.on) return nextLine(); const a = actionLabel(); if (SMART[a]) action(); else jumpQueued = true; }
+press('jumpB', smart);
 press('swapB', () => switchCat()); press('stayB', () => callPartner());
 // menu
 function openMenu() { $('menu').hidden = false; keys.clear(); }
 function closeMenu() { $('menu').hidden = true; }
-$('menuB').onclick = openMenu; $('menuClose').onclick = closeMenu; $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
+$('menuB').onclick = openMenu; $('helpB').onclick = openMenu; $('roomB').onclick = openMenu; $('menuClose').onclick = closeMenu; $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
 $('mTurnL').onclick = () => turn(-1); $('mTurnR').onclick = () => turn(1);
 $(TOUCH ? 'howKeys' : 'howTouch').hidden = true;
 const fsEl = document.documentElement;
 if (fsEl.requestFullscreen && document.fullscreenEnabled) { $('fullB').hidden = false; $('fullB').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : fsEl.requestFullscreen().then(() => screen.orientation?.lock?.('landscape').catch(() => {}))).catch?.(() => {}); closeMenu(); }; }
-$('quest').onclick = () => $('quest').classList.toggle('small');
+$('quest').onclick = () => { const open = $('quest').classList.toggle('open'); $('qDetail').hidden = !open; };
+// little cat pictures in the interface, cut from the sprite sheets (8 frames a row, 128 x 104 each)
+document.querySelectorAll('[data-spr]').forEach(el => {
+  const img = new Image(); img.onload = () => {
+    const rows = Math.round(img.height / 104), f = +el.dataset.frame, col = f % 8, row = Math.floor(f / 8);
+    Object.assign(el.style, { backgroundImage: `url(${img.src})`, backgroundSize: `800% ${rows * 100}%`, backgroundPosition: `${col / 7 * 100}% ${rows > 1 ? row / (rows - 1) * 100 : 0}%` });
+  }; img.src = SPR + el.dataset.spr;
+});
 // phone held upright: suggest turning it (once)
 let turnShown = false;
 function checkTurn() { const up = TOUCH && innerHeight > innerWidth * 1.1; if (up && !turnShown) { turnShown = true; $('turn').hidden = false; } if (!up) $('turn').hidden = true; }
@@ -599,21 +608,24 @@ let hudKey = '', actLbl = '';
 function updateHud(dt) {
   for (const r of eRows) {
     r.bar.style.width = r.c.energy.toFixed(1) + '%';
-    r.bar.style.background = r.c.energy < 15 ? '#e06a4a' : r.c.energy < 40 ? '#e9b44a' : '#7cc46a';
+    r.bar.className = r.c.energy < 15 ? 'low' : r.c.energy < 40 ? 'mid' : '';
     r.row.classList.toggle('on', r.c === cat);
-    r.st.textContent = r.c === cat ? '★' : r.c.rest ? 'z' : '♥';
-    r.row.title = r.c === cat ? 'you' : r.c.rest ? 'napping' : 'with you';
+    r.st.textContent = r.c === cat ? 'you' : r.c.rest ? 'napping' : 'with you'; r.row.title = r.c.name;
   }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').hidden = true; }
   const k = chores.ch.tidied + ':' + chores.ch.pushed + ':' + chores.ch.binned + ':' + state.found + ':' + state.partyPending + ':' + state.party;
   if (k !== hudKey) { hudKey = k; quest(); }
-  const al = actionLabel(); if (al !== actLbl) { actLbl = al; $('talkB').querySelector('b').textContent = al; }
+  const al = actionLabel(); if (al !== actLbl) {
+    actLbl = al; const ctx = SMART[al];
+    $('jumpB').classList.toggle('ctx', !!ctx); $('jMain').textContent = ctx || 'Jump /'; $('jSub').textContent = ctx ? '' : 'Interact';
+  }
+  $('stayB').classList.toggle('on', pal.rest);
   if (state.checkParty && !dlg.on) { state.checkParty = false; checkParty(); }
 }
 let roomShown = null;
 function updateRoom() {
   const id = roomAt(cat.px, cat.py);
-  if (id && id !== roomShown) { roomShown = id; const el = $('room'); el.textContent = ROOMS[id].name; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); clearTimeout(updateRoom.t); updateRoom.t = setTimeout(() => el.classList.remove('show'), 2200); }
+  if (id && id !== roomShown) { roomShown = id; $('room').textContent = ROOMS[id].name; const el = $('roomB'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
   if (state.partyPending && id === 'living' && !dlg.on) startParty();
 }
 
@@ -638,7 +650,7 @@ say('Today is a special day', [
   'But all our little friends are hiding somewhere around the home...',
   "Let's find every one of them, then throw the best party ever!",
   "And the home is a mess! Swipe clutter off the tables, put moved things back, and carry the rubbish to the bin by the kitchen.",
-  TOUCH ? 'Drag on the left to walk (drag further to run). Jump onto furniture, and press Action for whatever is nearby.' : 'WASD to walk, Shift to run, Space to jump onto furniture, E for whatever is nearby.',
+  TOUCH ? 'Drag on the left to walk (drag further to run). The big button jumps onto furniture, and turns green to do whatever is nearby.' : 'WASD to walk, Shift to run, Space to jump onto furniture, E for whatever is nearby.',
   TOUCH ? 'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft, or switch cats. Swipe across the right side to turn the camera.' : 'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft (E), or press Q to switch cats.',
 ]);
 

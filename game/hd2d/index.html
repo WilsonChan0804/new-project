@@ -7,123 +7,192 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>My Home Adventure</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   [hidden] { display: none !important; }
   :root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
-    --ink: #3b2a1a; --paper: #f7ebcfe6; --edge: #8a6a3a; }
+    --ink: #4a2f17; --cream: #fff4de; --wood: #8a5a2e; --wood2: #b9844c; --gold: #f2b544; --red: #d2452c; }
   html, body { margin: 0; height: 100%; background: #14100c; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; color: var(--ink);
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  .panel { position: fixed; background: var(--paper); border: 2px solid var(--edge); border-radius: 12px; box-shadow: 0 2px 0 #0004; }
-  button { font-family: Fredoka, sans-serif; color: var(--ink); touch-action: manipulation; }
+  button { font-family: Fredoka, sans-serif; color: var(--ink); touch-action: manipulation; cursor: pointer; padding: 0; }
+  svg { display: block; }
+  /* the warm wooden card look of the whole interface */
+  .card { position: fixed; background: linear-gradient(#fffaf0, #fbecd0); border: 3px solid var(--wood2); border-radius: 16px;
+    box-shadow: 0 0 0 2px #6b4321 inset, 0 3px 0 #5a3618, 0 6px 10px #0005; }
+  .round { position: fixed; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #f2d39a; display: grid; place-items: center;
+    background: radial-gradient(circle at 40% 30%, #a46a35, #6b3f1c); box-shadow: 0 0 0 2px #5a3618, 0 3px 0 #3d240f, 0 5px 8px #0006; }
+  .round.light { background: radial-gradient(circle at 40% 30%, #fffaf0, #f3dcb2); border-color: #fff6e0; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e, 0 5px 8px #0005; }
+  .round.on { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2b544); }
+  .press { transform: translateY(2px) scale(.96); filter: brightness(1.08); }
+  .spr { display: inline-block; background-repeat: no-repeat; }
 
-  /* ---- top bar: small and out of the way */
-  #quest { left: calc(10px + var(--sl)); top: calc(8px + var(--st)); padding: 4px 10px 5px; max-width: min(420px, 46vw); font-size: 12px; line-height: 1.35; cursor: pointer; }
-  #qTop { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #qTop .n { color: #b5532f; }
-  #qText { color: #6a4a25; font-size: 11.5px; }
-  #quest.small #qText { display: none; }
-  #energy { right: calc(56px + var(--sr)); top: calc(8px + var(--st)); padding: 3px 8px; font-size: 11px; }
-  #energy .row { display: flex; align-items: center; gap: 5px; padding: 1px 3px; border-radius: 6px; opacity: .7; }
-  #energy .row.on { background: #fff3cf; opacity: 1; font-weight: 600; }
-  #energy .nm { width: 64px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #energy .bar { width: 64px; height: 7px; background: #0002; border-radius: 5px; overflow: hidden; } #energy .bar i { display: block; height: 100%; width: 100%; transition: background .3s; }
-  #energy .st { width: 16px; text-align: center; font-size: 11px; }
-  #menuB { position: fixed; right: calc(10px + var(--sr)); top: calc(8px + var(--st)); width: 38px; height: 38px; border-radius: 50%; font-size: 18px; line-height: 1; padding: 0; }
-  #room { left: 50%; top: calc(8px + var(--st)); transform: translateX(-50%); padding: 3px 14px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .6s; pointer-events: none; }
-  #room.show { opacity: 1; animation: pop .5s ease; }
-  @keyframes pop { 0% { transform: translateX(-50%) scale(.7); } 70% { transform: translateX(-50%) scale(1.08); } 100% { transform: translateX(-50%) scale(1); } }
-  #toast { left: 50%; top: calc(44px + var(--st)); transform: translateX(-50%); padding: 5px 12px; font-size: 13px; font-weight: 600; max-width: min(520px, 62vw); text-align: center; pointer-events: none; }
-  #tag { position: fixed; transform: translate(-50%, -100%); background: #fff7e2; border: 2px solid var(--edge); border-radius: 9px; padding: 1px 8px; font-weight: 600; font-size: 13px; pointer-events: none; box-shadow: 0 2px 0 #0003; }
+  /* ---- logo */
+  #logo { position: fixed; left: calc(8px + var(--sl)); top: calc(6px + var(--st)); width: 170px; height: 76px; pointer-events: none; transform-origin: left top; }
+  #logo .house { position: absolute; left: 0; top: 6px; width: 56px; height: 56px; filter: drop-shadow(0 3px 0 #5a3618); }
+  #logo .name { position: absolute; left: 46px; top: 4px; font: 700 21px/1 Fredoka, sans-serif; color: #fff3c4;
+    -webkit-text-stroke: 5px #5e3816; paint-order: stroke fill; text-shadow: 0 3px 0 #3d240f; transform: rotate(-4deg); white-space: nowrap; }
+  #logo .name span { display: block; margin-left: 6px; }
+  #logo .rib { position: absolute; left: 30px; top: 52px; padding: 2px 12px 3px; font: 700 12px Fredoka, sans-serif; color: #5e3816; background: linear-gradient(#fff6dc, #f4d79a);
+    border: 2px solid #8a5a2e; border-radius: 4px 12px 4px 12px; transform: rotate(-4deg); box-shadow: 0 2px 0 #5a3618; white-space: nowrap; }
+  #logo .leaf { position: absolute; width: 16px; height: 9px; background: #6fae3a; border-radius: 0 100% 0 100%; border: 1.5px solid #3d6b1f; }
 
-  /* ---- touch controls: joystick on the left, buttons on the right */
-  #joyZone { position: fixed; left: 0; bottom: 0; width: 46%; height: 72%; touch-action: none; }
-  #joy { position: fixed; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; background: radial-gradient(#fff3 30%, #fff1 70%); border: 2px solid #fff6; pointer-events: none; opacity: .55; transition: opacity .2s; }
-  #joy.on { opacity: .95; transition: none; }
-  #knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: #f7ebcf; border: 2px solid var(--edge); box-shadow: 0 3px 0 #0005; }
-  #joy.run #knob { background: #f2b6a0; }
-  #pad { position: fixed; right: calc(14px + var(--sr)); bottom: calc(14px + var(--sb)); width: 250px; height: 200px; pointer-events: none; }
-  #pad button { position: absolute; pointer-events: auto; border: 2px solid var(--edge); border-radius: 50%; background: var(--paper); box-shadow: 0 3px 0 #0005; padding: 0; display: grid; place-items: center; touch-action: none; }
-  #pad button:active, #pad button.press { transform: translateY(2px); box-shadow: 0 1px 0 #0005; }
-  #pad button b { font-weight: 600; font-size: 15px; } #pad button small { display: block; font-size: 10px; font-weight: 600; line-height: 1.1; }
-  #jumpB { right: 0; bottom: 0; width: 84px; height: 84px; background: #f2b6a0f0 !important; }
-  #talkB { right: 96px; bottom: 18px; width: 78px; height: 78px; background: #bfe0b0f0 !important; }
-  #talkB b { font-size: 14px !important; }
-  #runB { right: 14px; bottom: 98px; width: 54px; height: 54px; }
-  #runB.on { background: #e9c46a !important; }
-  #swapB { right: 92px; bottom: 108px; width: 54px; height: 54px; }
-  #stayB { right: 160px; bottom: 88px; width: 54px; height: 54px; }
-  #pad #turnL, #pad #turnR { width: 40px; height: 40px; font-size: 17px; opacity: .8; }
-  #turnL { right: 206px; bottom: 150px; } #turnR { right: 160px; bottom: 150px; }
-  body.talking #pad, body.talking #joy { opacity: 0 !important; pointer-events: none; }
-  body.talking #pad button { pointer-events: none; }
+  /* ---- quest card */
+  #quest { left: calc(10px + var(--sl)); top: calc(88px + var(--st)); padding: 4px 8px; min-width: 156px; font-weight: 600; font-size: 13px; }
+  #quest .q { display: flex; align-items: center; gap: 6px; height: 23px; white-space: nowrap; }
+  #quest .q + .q { border-top: 1px dashed #d9b98a; }
+  #quest .n { color: var(--red); margin-left: auto; padding-left: 10px; font-weight: 700; }
+  #quest .ic { width: 18px; height: 18px; flex: none; }
+  #qMore { width: 18px; height: 20px; border: 0; background: none; font: 700 18px/1 Fredoka, sans-serif; color: var(--wood); transition: transform .2s; }
+  #quest.open #qMore { transform: rotate(90deg); }
+  #qDetail { font-size: 11px; font-weight: 500; color: #6a4a25; max-width: 220px; padding: 3px 0 1px; line-height: 1.35; border-top: 1px dashed #d9b98a; }
+
+  /* ---- top right: room, help, settings, friends */
+  #roomB { position: fixed; right: calc(102px + var(--sr)); top: calc(8px + var(--st)); height: 34px; padding: 0 10px 0 8px; display: flex; align-items: center; gap: 5px;
+    border-radius: 18px; border: 3px solid #fff6e0; background: linear-gradient(#fffaf0, #f3dcb2); box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e, 0 5px 8px #0005; font-weight: 700; font-size: 15px; }
+  #room { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #roomB .chev { font-size: 11px; color: var(--wood); margin-left: 2px; }
+  #roomB.pop { animation: pop .5s ease; }
+  @keyframes pop { 0% { transform: scale(.8) } 60% { transform: scale(1.1) } 100% { transform: scale(1) } }
+  #helpB { right: calc(56px + var(--sr)); top: calc(7px + var(--st)); color: #fff3c4; font: 700 22px Fredoka, sans-serif; }
+  #menuB { right: calc(9px + var(--sr)); top: calc(7px + var(--st)); }
+  #energy { right: calc(10px + var(--sr)); top: calc(66px + var(--st)); padding: 13px 7px 5px; width: 156px; }
+  #energy .title { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); display: flex; align-items: center; gap: 3px; padding: 1px 10px 1px 4px; white-space: nowrap;
+    background: linear-gradient(#fff6dc, #f4d79a); border: 2px solid var(--wood2); border-radius: 10px; font-weight: 700; font-size: 12px; box-shadow: 0 2px 0 #8a5a2e; }
+  #energy .row { display: flex; align-items: center; gap: 5px; height: 27px; border-radius: 8px; padding: 0 3px; }
+  #energy .row.on { background: #fff1c9; }
+  #energy .face { width: 32px; height: 26px; flex: none; }
+  #energy .nm { display: none; }
+  #energy .bar { flex: 1; height: 9px; background: #e8d6b6; border: 1.5px solid #b98a55; border-radius: 6px; overflow: hidden; }
+  #energy .bar i { display: block; height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(#9be37a, #4fae3d); }
+  #energy .bar i.mid { background: linear-gradient(#ffe08a, #e9a63a); } #energy .bar i.low { background: linear-gradient(#ff9c7a, #d9502e); }
+  #energy .st { font-size: 10.5px; font-weight: 600; white-space: nowrap; min-width: 38px; text-align: center; color: #6a4a25; }
+  #energy .row.on .st { background: #f6cf55; border-radius: 6px; padding: 0 5px; color: #4a2f17; }
+  #turnR { right: calc(16px + var(--sr)); top: calc(150px + var(--st)); width: 42px; height: 42px; }
+  #viewB { right: calc(16px + var(--sr)); top: calc(202px + var(--st)); width: 42px; height: 42px; }
+
+  #toast { position: fixed; left: 50%; top: calc(48px + var(--st)); transform: translateX(-50%); padding: 5px 14px; font-size: 13px; font-weight: 600; width: max-content; max-width: min(400px, 40vw); text-align: center; pointer-events: none; }
+  #tag { position: fixed; transform: translate(-50%, -100%); background: #fff7e2; border: 2px solid var(--wood2); border-radius: 10px; padding: 1px 9px; font-weight: 700; font-size: 13px; pointer-events: none; box-shadow: 0 2px 0 #8a5a2e; }
+
+  /* ---- bottom: joystick, two pills, the big button */
+  #joyZone { position: fixed; left: 0; bottom: 0; width: 42%; height: 64%; touch-action: none; }
+  #joy { position: fixed; width: 116px; height: 116px; margin: -58px 0 0 -58px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, #ffffff30 0 44%, #ffffff1c 46% 100%); border: 3px solid #fff8; box-shadow: 0 0 0 1px #0002, inset 0 0 18px #fff4; transition: opacity .2s; }
+  #joy .arr { position: absolute; width: 0; height: 0; border: 7px solid transparent; }
+  #joy .u { left: 50%; top: 6px; margin-left: -7px; border-bottom: 10px solid #fffd; border-top: 0; }
+  #joy .d { left: 50%; bottom: 6px; margin-left: -7px; border-top: 10px solid #fffd; border-bottom: 0; }
+  #joy .l { top: 50%; left: 6px; margin-top: -7px; border-right: 10px solid #fffd; border-left: 0; }
+  #joy .r { top: 50%; right: 6px; margin-top: -7px; border-left: 10px solid #fffd; border-right: 0; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; display: grid; place-items: center;
+    background: radial-gradient(circle at 40% 30%, #fffaf0, #f3d9aa); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--wood2), 0 4px 0 #8a5a2e, 0 6px 10px #0005; }
+  #joy.run #knob { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2a544); }
+  .pill { position: fixed; bottom: calc(10px + var(--sb)); height: 50px; min-width: 98px; padding: 2px 12px 0; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 13px; line-height: 1.05; border: 3px solid #fff; white-space: nowrap; }
+  #swapB { left: calc(50% - 108px); background: linear-gradient(#f4e2ff, #cfa6f2); color: #4a2a6e; box-shadow: 0 0 0 2px #9a6cc8, 0 4px 0 #7a4ea6, 0 6px 10px #0005; }
+  #stayB { left: calc(50% + 8px); background: linear-gradient(#e6f5ff, #a9d3f5); color: #1f4a72; box-shadow: 0 0 0 2px #5f9acb, 0 4px 0 #3f78a8, 0 6px 10px #0005; }
+  #stayB.on { background: linear-gradient(#fff3c9, #f6cf55); color: #5e3816; box-shadow: 0 0 0 2px #c0902e, 0 4px 0 #9a6c1a, 0 6px 10px #0005; }
+  .pill .ic { height: 22px; display: flex; gap: 1px; align-items: center; margin-bottom: 1px; }
+  #jumpB { position: fixed; right: calc(18px + var(--sr)); bottom: calc(14px + var(--sb)); width: 104px; height: 104px; border-radius: 50%; border: 4px solid #ffe7a8;
+    background: radial-gradient(circle at 40% 30%, #c98a3e, #8a5426 70%); color: #fff6dc; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 3px #5a3618, 0 0 22px 6px #ffc24a88, 0 5px 0 #3d240f, 0 8px 14px #0007; font: 700 14px/1.05 Fredoka, sans-serif; text-shadow: 0 2px 0 #4a2a0e; }
+  #jumpB .jc { width: 52px; height: 42px; filter: brightness(0) invert(1) drop-shadow(0 2px 0 #4a2a0e); margin-bottom: 1px; }
+  #jumpB.ctx { background: radial-gradient(circle at 40% 30%, #8fd06a, #3f8a2e 70%); border-color: #e4ffd0; box-shadow: 0 0 0 3px #24521a, 0 0 22px 6px #a6f07a88, 0 5px 0 #1d4214, 0 8px 14px #0007; }
+  #jSub { font-size: 12px; }
+  body.talking .ctl { opacity: 0 !important; pointer-events: none !important; }
   body:not(.touch) #joy, body:not(.touch) #joyZone { display: none; }
 
-  /* ---- dialogue, menu, end card */
-  #dlg { left: 50%; bottom: calc(14px + var(--sb)); transform: translateX(-50%); width: min(680px, 88vw); padding: 10px 14px; display: flex; gap: 12px; align-items: center; }
-  #dlg div { flex: 1; } #dName { font-weight: 600; color: #8a4a20; margin-bottom: 1px; font-size: 14px; } #dText { font-size: 16px; line-height: 1.32; }
-  #dlg button, #end button, #menu button, #turn button { font: 600 15px Fredoka, sans-serif; background: #e9c46a; border: 2px solid var(--edge); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
-  #menu { inset: 0; position: fixed; display: grid; place-items: center; background: #0007; }
-  #menu .card, #turn .card { background: #fff6e0; border: 3px solid var(--edge); border-radius: 16px; padding: 14px 18px; max-width: min(520px, 88vw); max-height: 86vh; overflow: auto; box-shadow: 0 6px 0 #0004; }
-  #menu h3 { margin: 0 0 8px; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-  #menu button { background: #f7ebcf; } #menu button.on { background: #e9c46a; }
-  #menu p { margin: 4px 0; font-size: 13px; line-height: 1.4; color: #5a4025; }
-  #end { position: fixed; inset: 0; display: none; place-items: center; background: #0006; }
-  #end.on { display: grid; }
-  #end .card { background: #fff6e0; border: 3px solid var(--edge); border-radius: 18px; padding: 22px 28px; text-align: center; max-width: 86vw; box-shadow: 0 6px 0 #0004; animation: pop2 .6s ease; }
-  @keyframes pop2 { 0% { transform: scale(.7); opacity: 0 } 70% { transform: scale(1.08) } 100% { transform: scale(1); opacity: 1 } }
-  #end h2 { margin: 0 0 6px; font-size: 30px; color: #b5532f; } #end p { margin: 0 0 14px; font-size: 18px; }
-  #turn { position: fixed; inset: 0; display: grid; place-items: center; background: #000b; text-align: center; }
-  #turn .phone { font-size: 46px; display: inline-block; animation: tilt 1.8s ease-in-out infinite; } @keyframes tilt { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } }
-  #turn p { margin: 8px 0 14px; font-size: 17px; }
+  /* ---- dialogue, menu, end card, turn hint */
+  #dlg { left: 50%; bottom: calc(12px + var(--sb)); transform: translateX(-50%); width: min(660px, 88vw); padding: 10px 14px; display: flex; gap: 12px; align-items: center; box-sizing: border-box; }
+  #dlg div { flex: 1; } #dName { font-weight: 700; color: #a0521f; font-size: 14px; } #dText { font-size: 16px; line-height: 1.32; font-weight: 500; }
+  .btn { font: 700 15px Fredoka, sans-serif; background: linear-gradient(#ffe3a0, #f2b544); border: 3px solid #fff3c9; border-radius: 14px; padding: 7px 14px; box-shadow: 0 0 0 2px #a8742a, 0 3px 0 #7a4f1a; }
+  .btn.soft { background: linear-gradient(#fffaf0, #f3dcb2); border-color: #fff; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e; }
+  .btn.soft.on { background: linear-gradient(#ffe3a0, #f2b544); }
+  #menu, #turn, #end { position: fixed; inset: 0; display: grid; place-items: center; background: #0007; }
+  #end:not(.on) { display: none; }
+  #menu .card, #turn .card, #end .card { position: relative; padding: 14px 18px; max-width: min(520px, 88vw); max-height: 84vh; overflow: auto; }
+  #menu h3 { margin: 0 0 8px; font-size: 19px; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  #menu p { margin: 4px 0; font-size: 13px; line-height: 1.4; color: #5a4025; font-weight: 500; }
+  #end .card { text-align: center; padding: 22px 28px; } #end h2 { margin: 0 0 6px; font-size: 30px; color: var(--red); } #end p { margin: 0 0 14px; font-size: 18px; }
+  #turn { background: #000b; text-align: center; } #turn .phone { font-size: 46px; display: inline-block; animation: tilt 1.8s ease-in-out infinite; }
+  @keyframes tilt { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } } #turn p { margin: 8px 0 14px; font-size: 17px; }
 
-  /* ---- smaller phones */
-  @media (max-height: 420px) {
-    #pad { transform: scale(.88); transform-origin: right bottom; }
-    #joy { width: 112px; height: 112px; margin: -56px 0 0 -56px; }
-    #dText { font-size: 15px; } #dlg { padding: 8px 12px; }
+  /* ---- short landscape phones */
+  @media (max-height: 380px) {
+    #logo { transform: scale(.84); } #quest { top: calc(74px + var(--st)); }
+    #energy { top: calc(58px + var(--st)); } #turnR { top: calc(136px + var(--st)); } #viewB { top: calc(184px + var(--st)); }
+    #jumpB { width: 94px; height: 94px; } #joy { width: 106px; height: 106px; margin: -53px 0 0 -53px; }
   }
-  @media (max-width: 600px) {   /* phone held upright */
-    #quest { max-width: none; right: calc(56px + var(--sr)); } #qTop { white-space: normal; }
-    #energy { top: auto; bottom: calc(232px + var(--sb)); right: calc(10px + var(--sr)); } #energy .nm { width: 70px; }
-    #pad { transform: scale(.8); transform-origin: right bottom; }
-    #toast { top: calc(84px + var(--st)); max-width: 88vw; }
+  /* ---- phone held upright */
+  @media (max-width: 600px) {
+    #logo { transform: scale(.8); } #quest { top: calc(70px + var(--st)); min-width: 0; font-size: 12px; } #quest .n { padding-left: 6px; }
+    #roomB { top: calc(56px + var(--st)); right: calc(10px + var(--sr)); font-size: 13px; height: 30px; } #room { max-width: 36vw; }
+    #energy { top: calc(112px + var(--st)); } #turnR { top: calc(196px + var(--st)); } #viewB { top: calc(246px + var(--st)); }
+    #swapB, #stayB { bottom: calc(168px + var(--sb)); min-width: 86px; } #swapB { left: calc(50% - 112px); } #stayB { left: calc(50% + 8px); }
+    #toast { top: calc(156px + var(--st)); max-width: 80vw; }
   }
 </style>
 </head>
 <body data-sprites="../paper/">
 <canvas id="c"></canvas>
-<div id="joyZone"></div>
-<div id="joy"><div id="knob"></div></div>
-<div id="quest" class="panel" title="Tap to show or hide the hints"><div id="qTop">Friends <span class="n" id="count">0 / 2</span><span id="qChores"></span></div><div id="qText"></div></div>
-<div id="energy" class="panel"><div class="row" id="e0"><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div><div class="row" id="e1"><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div></div>
-<button id="menuB" class="panel" aria-label="Menu">☰</button>
-<div id="room" class="panel">Hall</div>
-<div id="toast" class="panel" hidden></div>
-<div id="tag" hidden>Talk</div>
-<div id="pad">
-  <button id="turnL" aria-label="Turn camera left">⟲</button>
-  <button id="turnR" aria-label="Turn camera right">⟳</button>
-  <button id="stayB"><small>Stay /<br>Follow</small></button>
-  <button id="swapB"><small>Switch<br>cat</small></button>
-  <button id="runB"><small>Run</small></button>
-  <button id="talkB"><b>Meow</b></button>
-  <button id="jumpB"><b>Jump</b></button>
+<div id="joyZone" class="ctl"></div>
+<div id="joy" class="ctl"><i class="arr u"></i><i class="arr d"></i><i class="arr l"></i><i class="arr r"></i>
+  <div id="knob"><svg width="26" height="26" viewBox="0 0 24 24" fill="#e8803a"><ellipse cx="12" cy="15.5" rx="5.2" ry="4.4"/><ellipse cx="5.2" cy="10" rx="2.1" ry="2.6"/><ellipse cx="9.3" cy="6" rx="2.1" ry="2.7"/><ellipse cx="14.7" cy="6" rx="2.1" ry="2.7"/><ellipse cx="18.8" cy="10" rx="2.1" ry="2.6"/></svg></div></div>
+
+<div id="logo">
+  <svg class="house" viewBox="0 0 64 64">
+    <rect x="40" y="6" width="8" height="14" rx="1.5" fill="#c9773c" stroke="#5e3816" stroke-width="2.5"/>
+    <path d="M5 32 L32 8 L59 32 Z" fill="#e0833f" stroke="#5e3816" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="12" y="29" width="40" height="28" rx="3" fill="#ffe2a6" stroke="#5e3816" stroke-width="3"/>
+    <path d="M27 57 V44 a5 5 0 0 1 10 0 V57" fill="#9a5a2a" stroke="#5e3816" stroke-width="2.5"/>
+    <rect x="16" y="35" width="8" height="7" rx="1.5" fill="#fff7d6" stroke="#5e3816" stroke-width="2"/>
+    <rect x="41" y="35" width="7" height="7" rx="1.5" fill="#fff7d6" stroke="#5e3816" stroke-width="2"/>
+  </svg>
+  <i class="leaf" style="left:-3px;top:54px;transform:rotate(-30deg)"></i><i class="leaf" style="left:152px;top:46px;transform:rotate(20deg)"></i><i class="leaf" style="left:157px;top:58px;transform:rotate(60deg)"></i>
+  <div class="name">My Home<span>Adventure</span></div>
+  <div class="rib">Birthday Surprise! 🎂</div>
 </div>
-<div id="dlg" class="panel" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext">Next</button></div>
+
+<div id="quest" class="card">
+  <div class="q"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#f2b544" stroke="#a8742a" stroke-width="1.5"/><g fill="#8a4a1e"><ellipse cx="12" cy="14.5" rx="3.6" ry="3"/><circle cx="7.6" cy="10.6" r="1.5"/><circle cx="10.3" cy="7.8" r="1.5"/><circle cx="13.7" cy="7.8" r="1.5"/><circle cx="16.4" cy="10.6" r="1.5"/></g></svg>
+    Find Friends <span class="n" id="count">0 / 2</span><button id="qMore" aria-label="Show details">›</button></div>
+  <div class="q"><svg class="ic" viewBox="0 0 24 24"><path d="M20 2.5 L11.5 12.5" stroke="#8a5a2e" stroke-width="2.6" stroke-linecap="round"/><path d="M8.5 10.5 L13.5 15.5 L9.5 22 Q5 21 2.5 17.5 Z" fill="#f2c14e" stroke="#a8742a" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 17 L4 19 M8 18.5 L6.5 21" stroke="#a8742a" stroke-width="1.2"/></svg>
+    Clean the Home <span class="n" id="cleanN">0 / 0</span><span style="width:18px"></span></div>
+  <div id="qDetail" hidden><div id="qChores"></div><div id="qText"></div></div>
+</div>
+
+<button id="roomB" aria-label="Where am I"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M8 19 C3 13 1 10 1 7 a7 7 0 0 1 14 0 c0 3 -2 6 -7 12z" fill="#e2483a" stroke="#8a2a1e" stroke-width="1.5"/><circle cx="8" cy="7" r="2.6" fill="#fff"/></svg><span id="room">Hall</span><span class="chev">▼</span></button>
+<button id="helpB" class="round" aria-label="How to play">?</button>
+<button id="menuB" class="round" aria-label="Settings"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6" fill="none" stroke="#fff3c4" stroke-width="4" stroke-dasharray="3.4 2.57"/><circle cx="12" cy="12" r="6.2" fill="#fff3c4"/><circle cx="12" cy="12" r="2.6" fill="#7a4720"/></svg></button>
+
+<div id="energy" class="card">
+  <div class="title"><span class="spr" data-spr="cat2.png" data-frame="50" style="width:24px;height:20px"></span>Our Friends</div>
+  <div class="row" id="e0"><span class="spr face" data-spr="cat1.png" data-frame="0"></span><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div>
+  <div class="row" id="e1"><span class="spr face" data-spr="cat2.png" data-frame="0"></span><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div>
+</div>
+<button id="turnR" class="round light ctl" aria-label="Turn the camera"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7a4720" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12 a8 8 0 1 1 -3 -6.2"/><path d="M18 2.5 V7 H13.5"/></svg></button>
+<button id="viewB" class="round light ctl" aria-label="Cat's eye view"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M2 12 C5 6.5 19 6.5 22 12 C19 17.5 5 17.5 2 12 Z" fill="#fff" stroke="#7a4720" stroke-width="2.2"/><circle cx="12" cy="12" r="3.6" fill="#7a4720"/><circle cx="13.2" cy="10.8" r="1.1" fill="#fff"/></svg></button>
+<button id="turnL" hidden></button>
+
+<div id="toast" class="card" hidden></div>
+<div id="tag" hidden>Talk</div>
+
+<button id="swapB" class="pill ctl"><span class="ic"><span class="spr" data-spr="cat1.png" data-frame="0" style="width:26px;height:21px"></span><svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="#7a4ea6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5 H10 L7.5 2.5 M10 11 H2 L4.5 13.5"/></svg><span class="spr" data-spr="cat2.png" data-frame="0" style="width:26px;height:21px"></span></span>Switch Cat</button>
+<button id="stayB" class="pill ctl"><span class="ic"><svg width="24" height="22" viewBox="0 0 24 22"><circle cx="12" cy="6.5" r="4.6" fill="#5f9acb" stroke="#fff" stroke-width="1.5"/><path d="M3 21 C3 14 7.5 12 12 12 S21 14 21 21 Z" fill="#5f9acb" stroke="#fff" stroke-width="1.5"/></svg></span><span id="stayL">Stay / Follow</span></button>
+<button id="jumpB" class="ctl"><span class="spr jc" data-spr="cat1.png" data-frame="19"></span><span id="jMain">Jump /</span><span id="jSub">Interact</span></button>
+
+<div id="dlg" class="card" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext" class="btn">Next</button></div>
 <div id="menu" hidden><div class="card">
   <h3>My Home Adventure</h3>
-  <div class="row"><button data-mode="paper" class="on">Paper view</button><button data-mode="cat">Cat's eye view</button></div>
-  <div class="row"><button id="mTurnL">⟲ Turn camera</button><button id="mTurnR">Turn camera ⟳</button><button id="fullB" hidden>Full screen</button></div>
-  <p id="howTouch"><b>Move:</b> drag on the left side of the screen. Drag past the ring to run. <b>Turn the camera:</b> swipe across the right side.</p>
-  <p id="howKeys"><b>Keys:</b> WASD / arrows walk · Shift run · Space jump · E action · Q switch cat · R stay / follow · C view · Z / X turn camera</p>
-  <p><b>Action</b> does whatever is nearby: talk, swipe clutter off a table, pick up rubbish and drop it in the bin by the kitchen, eat, ask a friend for help, or nap.</p>
-  <p>Walk into things with a dotted outline nearby to push them home. Running over the banana peel makes you slip!</p>
-  <div class="row" style="margin: 10px 0 0"><button id="menuClose" style="background:#e9c46a">Back to the game</button></div>
+  <div class="row"><button data-mode="paper" class="btn soft on">Paper view</button><button data-mode="cat" class="btn soft">Cat's eye view</button></div>
+  <div class="row"><button id="mTurnL" class="btn soft">⟲ Turn camera</button><button id="mTurnR" class="btn soft">Turn camera ⟳</button><button id="fullB" class="btn soft" hidden>Full screen</button></div>
+  <p id="howTouch"><b>Move:</b> drag on the left side of the screen; drag past the ring to run. <b>Jump / Interact:</b> the big button jumps, or does whatever is nearby (it turns green and says what). <b>Turn the camera:</b> the round arrow button, or swipe across the right side.</p>
+  <p id="howKeys"><b>Keys:</b> WASD / arrows walk · Shift run · Space jump · E action (or nap) · Q switch cat · R stay / follow · C view · Z / X turn camera</p>
+  <p><b>Clean the home:</b> swipe clutter off tables and the sofa, push moved things back into their dotted outlines, and carry rubbish to the bin by the kitchen. Running over the banana peel makes you slip!</p>
+  <p><b>Energy:</b> eat at the bowls in the kitchen, find treats, or keep still somewhere soft to nap. Switch cats to let a tired one rest, and ask found friends on the sofa for help.</p>
+  <div class="row" style="margin: 10px 0 0"><button id="menuClose" class="btn">Back to the game</button></div>
 </div></div>
-<div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again">Keep playing</button></div></div>
-<div id="turn" hidden><div class="card"><span class="phone">📱</span><p>Turn your phone sideways<br>for the biggest view.</p><button id="turnOk">Play like this</button></div></div>
+<div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again" class="btn">Keep playing</button></div></div>
+<div id="turn" hidden><div class="card"><span class="phone">📱</span><p>Turn your phone sideways<br>for the biggest view.</p><button id="turnOk" class="btn">Play like this</button></div></div>
 <script type="module" src="hd2d.js"></script>
 </body>
 </html>
