@@ -15,7 +15,7 @@ def cut(box, keep_dust=False):
     m = mx > 80
     lab, n = nd.label(nd.binary_dilation(m, iterations=1))
     sizes = nd.sum(m, lab, range(1, n + 1))
-    keep = np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s > 0.4 * sizes.max()])
+    keep = lab == int(np.argmax(sizes)) + 1   # the cat only: no text, dust or effects
     region = nd.binary_fill_holes(keep)
     core = nd.binary_fill_holes(m & region)
     a = np.clip((mx - 50) / 50, 0, 1)
@@ -35,8 +35,9 @@ def boxes(dy):
     dr = [(88, 170), (170, 245), (245, 322)]
     for k, (a, b) in {'down': (945, 1020), 'left': (1065, 1185), 'right': (1220, 1340), 'up': (1385, 1455)}.items():
         B[k] = [(a, r0 + dy[3], b, r1 + dy[3]) for r0, r1 in dr]
-    for k, (a, b) in {'sit': (325, 445), 'lie': (515, 670), 'happy': (755, 905), 'meow': (985, 1115), 'sleep': (1240, 1370)}.items():
-        B[k] = [(a, 332 + dy[4], b, 432 + dy[4])]
+    # actions start below the "Other Useful Actions" heading, which runs above sit/lie/happy
+    for k, (a, top, b) in {'sit': (325, 346, 445), 'lie': (515, 346, 670), 'happy': (774, 340, 905), 'meow': (985, 332, 1115), 'sleep': (1240, 332, 1370)}.items():
+        B[k] = [(a, top + dy[4], b, 432 + dy[4])]
     return B
 
 def upper(f, side):
