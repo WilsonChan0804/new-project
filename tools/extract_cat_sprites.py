@@ -1,10 +1,13 @@
 # Cuts the two cats out of the AI sprite sheet into clean 128x104-cell sheets.
 # Frames of one animation are lined up on the head/upper body (not on their outline),
-# so only the legs and tail move between frames.
+# so only the legs and tail move between frames. Looping animations get generated
+# in-between frames for smoother motion. Also writes a .json map of the frames.
 # Usage: python3 tools/extract_cat_sprites.py <sheet.webp> <out_dir>
-import sys, numpy as np
+import sys, os, json, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
+sys.path.insert(0, os.path.dirname(__file__))
+from inbetween import expand_cycle
 src = np.array(Image.open(sys.argv[1]).convert('RGB')).astype(float)
 BG = np.array([40, 30, 40.])
 
@@ -67,8 +70,9 @@ def register(ref, f, side, rng=24):
 
 CATS = {'cat1': (0, 0, 0, 0, 0), 'cat2': (493, 487, 482, 487, 491)}
 CW, CH, COLS = 128, 104, 8
+CYCLES = ('idle', 'walk', 'run', 'down', 'left', 'right', 'up')
 for name, dy in CATS.items():
-    frames = []
+    frames, anims = [], {}
     for k, bl in boxes(dy).items():
         raw = [cut(b) for b in bl]
         # pad all frames of this animation to one size so offsets are comparable
@@ -78,13 +82,19 @@ for name, dy in CATS.items():
         al = raw[0][..., 3] > 20
         ys, xs = np.where(al)
         ox, oy = (CW - (xs.min() + xs.max())) // 2, CH - 2 - ys.max()
+        cells = []
         for r in raw:
             ddx, ddy = (0, 0) if r is raw[0] else register(raw[0], r, {"left": -1, "down": 0, "up": 0}.get(k, 1))
-            frames.append((r, ox + ddx, oy + ddy))
+            x, y = ox + ddx, oy + ddy
+            cell = Image.new('RGBA', (CW, CH), (0, 0, 0, 0))
+            cell.alpha_composite(Image.fromarray(r).crop((max(0, -x), max(0, -y), r.shape[1], r.shape[0])), (max(0, x), max(0, y)))
+            cells.append(np.array(cell))
+        if k in CYCLES: cells = expand_cycle(cells)   # generated in-between frames: 4 -> 8, 3 -> 6
+        anims[k] = list(range(len(frames), len(frames) + len(cells)))
+        frames += cells
     sheet = Image.new('RGBA', (COLS * CW, ((len(frames) + COLS - 1) // COLS) * CH), (0, 0, 0, 0))
-    for i, (f, x, y) in enumerate(frames):
-        cell = Image.new('RGBA', (CW, CH), (0, 0, 0, 0))
-        cell.alpha_composite(Image.fromarray(f).crop((max(0, -x), max(0, -y), f.shape[1], f.shape[0])), (max(0, x), max(0, y)))
-        sheet.paste(cell, ((i % COLS) * CW, (i // COLS) * CH))
-    sheet.save(f'{sys.argv[2]}/{name}.png')
-    print(name, len(frames), 'frames')
+    for i, f in enumerate(frames):
+        sheet.paste(Image.fromarray(f), ((i % COLS) * CW, (i // COLS) * CH))
+    sheet.save(f'{sys.argv[2]}/{name}.png', optimize=True)
+    json.dump(anims, open(f'{sys.argv[2]}/{name}.json', 'w'))
+    print(name, json.dumps(anims))

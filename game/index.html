@@ -28,7 +28,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;outline:none;curso
 .dlg canvas{width:clamp(56px,11vw,96px);height:auto;aspect-ratio:1;flex:none;background:#3d2d45;border-radius:10px}
 .dtx{flex:1}.dtx b{font:700 clamp(15px,2.2vw,19px) "Pixelify Sans",sans-serif;color:var(--gold)}
 .dtx p{margin:2px 0 0;font-size:clamp(14px,2vw,18px);line-height:1.35;min-height:2.7em}
-.dlg .b{flex:none;min-height:44px}
+.dlg .b{flex:none;min-height:44px;padding:0 12px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
 button.b{font:700 16px "Pixelify Sans",sans-serif;min-height:48px;padding:0 18px;border-radius:14px;border:2px solid #5a4262;background:var(--panel);color:var(--ink);cursor:pointer;touch-action:manipulation}
 button.b:active,button.b[aria-pressed=true]{background:var(--gold);color:#2a1f2a;border-color:var(--gold)}
@@ -42,7 +42,7 @@ button.b:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px soli
 .help p{margin:0;color:var(--soft);font-size:15px}
 kbd{font:700 13px Nunito,system-ui,sans-serif;background:#1d1522;border:1px solid #5a4262;border-bottom-width:3px;border-radius:6px;padding:1px 6px;color:var(--ink)}
 button.b,.names label{white-space:nowrap}
-@media(max-width:600px){.dlg{position:static;border-width:2px 0 0;border-radius:0}.names{margin-left:0;width:100%}.names label{flex:1 1 40%}.names input{width:100%}button.b{flex:1;padding:0 10px}}
+@media(max-width:600px){.dlg{position:static;border-width:2px 0 0;border-radius:0;flex-wrap:wrap}.dtx{flex:1 1 60%}.dlg .b{flex:1 1 40%}.ol{display:none}.names{margin-left:0;width:100%}.names label{flex:1 1 40%}.names input{width:100%}button.b{flex:1;padding:0 10px}}
 </style>
 </head>
 <body>
@@ -51,11 +51,12 @@ button.b,.names label{white-space:nowrap}
   <p class="sub">Test room: two cats and two dolls. Play as any of them, and talk to the dolls.</p>
   <div class="console">
     <div class="screen">
-      <canvas id="c" width="1920" height="1080" tabindex="0" aria-label="Game: living room with two cats"></canvas>
+      <canvas id="c" width="1920" height="1080" tabindex="0" aria-label="Game: living room with two cats and two dolls"></canvas>
       <button class="tap" id="tap"><span>Tap or press any key to play</span></button>
       <div class="dlg" id="dlg" hidden>
         <canvas id="face" width="176" height="176" aria-hidden="true"></canvas>
         <div class="dtx"><b id="dName"></b><p id="dText" aria-live="polite"></p></div>
+        <button class="b" id="dLeave">Leave</button>
         <button class="b" id="dNext">Next</button>
       </div>
     </div>
@@ -63,6 +64,7 @@ button.b,.names label{white-space:nowrap}
       <button class="b" id="bSwitch">Switch</button>
       <button class="b" id="bAct">Meow</button>
       <button class="b" id="bRun" aria-pressed="false">Run</button>
+      <button class="b" id="bOutfit">Outfit<span class="ol" id="oName">: everyday</span></button>
       <div class="names">
         <label>Cat 1 <input id="n0" maxlength="14" value="White cat"></label>
         <label>Cat 2 <input id="n1" maxlength="14" value="Orange cat"></label>
@@ -74,7 +76,7 @@ button.b,.names label{white-space:nowrap}
   <div class="help">
     <div><h2>Move</h2><p>Arrow keys or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. On a phone, drag anywhere on the screen; drag further to run.</p></div>
     <div><h2>Run and act</h2><p>Hold <kbd>Shift</kbd> to run. <kbd>Space</kbd> meows as a cat or cheers as a doll. Next to someone, it talks to them instead.</p></div>
-    <div><h2>Switch and explore</h2><p><kbd>C</kbd> switches between all four. Cats love the food bowl and the cat bed. The dolls wander and nap on their own. Their lines are samples for now; your real memories go here.</p></div>
+    <div><h2>Switch and explore</h2><p><kbd>C</kbd> switches between all four. <kbd>O</kbd> changes the dolls' outfit (they show it when standing still). Cats love the food bowl and the cat bed. The dolls wander and nap on their own. Their lines are samples for now; your real memories go here.</p></div>
   </div>
 </div>
 <script>
@@ -114,11 +116,11 @@ const room=document.createElement('canvas');room.width=240;room.height=135;
 // ---------- characters ----------
 // Each kind says how its sprite sheet is laid out and how it moves.
 const CAT={cw:128,ch:104,cols:8,s:.9,foot:2,vh:60,sh:[30,8],sp:[150,300],stride:{walk:72,left:60,v:60,run:116},liftMul:1,
- rest:[[4,'idle'],[10,'sit'],[18,'lie'],[1e9,'sleep']],sleepAt:18,walkR:'walk',
- A:{idle:[0,1,2,3],walk:[4,5,6,7],run:[8,9,10,11],down:[12,13,14],left:[15,16,17],right:[18,19,20],up:[21,22,23],sit:[24],lie:[25],happy:[26],meow:[27],sleep:[28]}};
+ rest:[[4,'idle'],[10,'sit'],[18,'lie'],[1e9,'sleep']],sleepAt:18,walkR:'walk',diag:'right',
+ A:{idle:[0,1,2,3,4,5,6,7],walk:[8,9,10,11,12,13,14,15],run:[16,17,18,19,20,21,22,23],down:[24,25,26,27,28,29],left:[30,31,32,33,34,35],right:[36,37,38,39,40,41],up:[42,43,44,45,46,47],sit:[48],lie:[49],happy:[50],meow:[51],sleep:[52]}};
 const DOLL={cw:176,ch:176,cols:8,s:.7,foot:4,vh:74,sh:[25,8],sp:[110,230],stride:{walk:60,left:60,v:54,run:100},liftMul:.8,
- rest:[[5,'idle'],[14,'sit'],[1e9,'sleep']],sleepAt:14,walkR:'right',
- A:{idle:[0,1,2,3],walk:[4,5,6,7],run:[8,9,10,11],down:[12,13,14,15],left:[16,17,18,19],right:[20,21,22,23],up:[24,25,26,27],sit:[28],happy:[29],talk:[30],cheer:[31],sleep:[32],standard:[33],party:[34],scarf:[35],normal:[36],e_happy:[37],surprised:[38],wink:[39],sad:[40],love:[41],sleepy:[42]}};
+ rest:[[5,'idle'],[14,'sit'],[1e9,'sleep']],sleepAt:14,walkR:'right',diag:'walk',
+ A:{idle:[0,1,2,3,4,5,6,7],walk:[8,9,10,11,12,13,14,15],run:[16,17,18,19,20,21,22,23],down:[24,25,26,27,28,29,30,31],left:[32,33,34,35,36,37,38,39],right:[40,41,42,43,44,45,46,47],up:[48,49,50,51,52,53,54,55],sit:[56],happy:[57],talk:[58],cheer:[59],sleep:[60],standard:[61],party:[62],scarf:[63],normal:[64],e_happy:[65],surprised:[66],wink:[67],sad:[68],love:[69],sleepy:[70]}};
 // Sample lines: [face, text]. {name} becomes the doll's name. Real memories replace these later.
 const LINES=[null,null,
  [['surprised','Oh! You found me!'],['e_happy',"Hi, I'm {name}. This is my test line."],['love','One day a real memory about me will go here.']],
@@ -165,16 +167,28 @@ function act(){
  me.k===CAT?meow(me):cheer(me);
 }
 function talk(me,o){
+ const asleep=o.still>=o.k.sleepAt,lines=LINES[o.id].slice();if(asleep)lines.unshift(['sleepy','Mmm... five more minutes...']);
  o.still=0;o.ai.tx=null;me.still=0;o.hx=me.x>o.x?1:-1;me.hx=-o.hx;me.dir=me.hx<0?'left':'right';o.dir=o.hx<0?'left':'right';
- dlg={o,i:0,shown:0,text:''};dEl.hidden=false;show();
+ dlg={o,i:0,shown:0,text:'',lines};dEl.hidden=false;show();
 }
-function show(){const[f,t]=LINES[dlg.o.id][dlg.i];dlg.text=t.replace('{name}',nameOf(dlg.o));dlg.shown=0;dlg.face=f;dName.textContent=nameOf(dlg.o);dText.textContent='';
+function show(){const[f,t]=dlg.lines[dlg.i];dlg.text=t.replace('{name}',nameOf(dlg.o));dlg.shown=0;dlg.face=f;dName.textContent=nameOf(dlg.o);dText.textContent='';
  const k=dlg.o.k,i=k.A[f][0];face.clearRect(0,0,176,176);if(dlg.o.img.complete)face.drawImage(dlg.o.img,(i%k.cols)*k.cw,Math.floor(i/k.cols)*k.ch,k.cw,k.ch,0,0,176,176);
  dlg.o.act='talk';dlg.o.actT=99}
 function next(){if(!dlg)return;if(dlg.shown<dlg.text.length){dlg.shown=dlg.text.length;dText.textContent=dlg.text;return}
- dlg.i++;if(dlg.i<LINES[dlg.o.id].length)return show();
- const o=dlg.o;dlg=null;dEl.hidden=true;say(o,'Bye!','happy',1.6);hearts(o,5);chime();cv.focus()}
+ dlg.i++;if(dlg.i<dlg.lines.length)return show();
+ const o=dlg.o,sad=dlg.leaving;dlg=null;dEl.hidden=true;o.act=null;
+ if(sad)say(o,'Bye...');else{say(o,'Bye!','happy',1.6);hearts(o,5);chime()}cv.focus()}
+function leave(){if(!dlg||dlg.leaving)return;dlg.leaving=true;dlg.lines=[['sad','Aww, leaving already? Come back soon.']];dlg.i=0;show()}
 document.getElementById('dNext').addEventListener('click',e=>{e.stopPropagation();next()});
+document.getElementById('dLeave').addEventListener('click',e=>{e.stopPropagation();leave()});
+// outfits: the costume poses, shown while a doll stands still
+const OUTFITS=[['everyday',null,'Back to normal!'],['party','party','Party time!'],['new look','scarf','New look!']];let outfit=0;
+const bOutfit=document.getElementById('bOutfit');
+function dress(){if(dlg)return;outfit=(outfit+1)%OUTFITS.length;document.getElementById('oName').textContent=': '+OUTFITS[outfit][0];
+ for(const d of chars)if(d.k===DOLL){d.ai.tx=null;d.ai.wait=4;say(d,OUTFITS[outfit][2]);sparkles(d)}
+ if(outfit===1)for(let i=0;i<60;i++)parts.push({x:Math.random()*W,y:-10-Math.random()*120,vx:(Math.random()-.5)*40,vy:40+Math.random()*60,life:4,k:'c',col:['#ff6f91','#ffd65a','#7ad3f0','#9be37a','#c89bff'][i%5],r:Math.random()*6});
+ chime()}
+bOutfit.addEventListener('click',()=>{start();dress()});
 
 // ---------- input ----------
 const keys=new Set();
@@ -183,7 +197,7 @@ function start(){if(started)return;started=true;tap.hidden=true;cv.focus();try{A
 function swap(){if(dlg)return;ctrl=(ctrl+1)%chars.length;const c=chars[ctrl];c.ai.tx=null;say(c,"I'm "+nameOf(c)+'!')}
 addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const k=e.key.toLowerCase();
  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();start();
- if(e.repeat)return;if(k===' '||k==='enter')act();else if(k==='c')swap();else if(k==='escape'&&dlg){dlg.i=99;dlg.shown=1e9;next()}keys.add(k)});
+ if(e.repeat)return;if(k===' '||k==='enter')act();else if(k==='c')swap();else if(k==='escape')leave();else if(k==='o')dress();keys.add(k)});
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 addEventListener('blur',()=>keys.clear());
 const toCanvas=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
@@ -201,7 +215,7 @@ function steer(c,ix,iy,run,dt){
  const len=Math.hypot(ix,iy);c.moving=len>0.01;c.run=run&&c.moving;
  if(c.moving){if(c.act!=='happy')c.act=null;const sp=c.k.sp[run?1:0];c.vx=ix/len*sp;c.vy=iy/len*sp*.8;
   const ox=c.x,oy=c.y;c.x=Math.max(FLOOR.x0,Math.min(FLOOR.x1,c.x+c.vx*dt));c.y=Math.max(FLOOR.y0,Math.min(FLOOR.y1,c.y+c.vy*dt));c.dist+=Math.hypot(c.x-ox,c.y-oy);
-  if(Math.abs(iy)>Math.abs(ix)*1.2)c.dir=iy<0?'up':'down';else{c.dir=ix<0?'left':'right';c.hx=ix<0?-1:1}
+  c.diag=Math.abs(ix)>.35*len&&Math.abs(iy)>.35*len;if(Math.abs(iy)>Math.abs(ix)*1.2)c.dir=iy<0?'up':'down';else{c.dir=ix<0?'left':'right';c.hx=ix<0?-1:1}
   c.still=0}else c.still+=dt}
 function wander(c,dt){
  const a=c.ai;
@@ -240,7 +254,7 @@ function update(dt){
   }
   if(c.still>=c.k.sleepAt&&Math.random()<dt*.9)parts.push({x:c.x+c.hx*22,y:c.y-40,vy:-18,vx:c.hx*8,life:2,k:'z'});
  }
- for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.life<=0)parts.splice(i,1)}
+ for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=dt;if(p.k==='c'){p.vy+=30*dt;p.r+=dt*6}p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.life<=0)parts.splice(i,1)}
  if(dlg&&dlg.shown<dlg.text.length){const before=Math.floor(dlg.shown);dlg.shown+=dt*38;const now=Math.floor(dlg.shown);if(now!==before){dText.textContent=dlg.text.slice(0,now);if(now%3===0)blip(dlg.o.pitch)}}
  const o=dlg?null:nearest(me),label=dlg?'Next':o?'Talk':me.k===CAT?'Meow':'Cheer';
  if(bAct.textContent!==label)bAct.textContent=label;
@@ -248,22 +262,32 @@ function update(dt){
 
 // ---------- draw ----------
 // Moving animations advance with distance walked (not time), so feet don't slide on the floor.
-// Running: frames 2-3 of the sheet are the stretched leap, so the body lifts and tilts there.
-const RUN_LIFT=[0,6,5,1],RUN_TILT=[.05,-.06,-.03,.04],WALK_LIFT=[0,1.5,0,1.5];
+// Each loop has the sheet's frames plus generated in-betweens. Body lift and tilt follow the
+// sheet's 4 key poses (run: frames 2-3 are the stretched leap) and are blended smoothly.
+const RUN_LIFT=[0,6,5,1],RUN_TILT=[.05,-.06,-.03,.04],WALK_LIFT=[0,1.5,0,1.5],VRUN_LIFT=[0,4,1,3];
+const blend=(arr,p)=>{const i=Math.floor(p),f=p-i,a=arr[i%arr.length],b=arr[(i+1)%arr.length];return a+(b-a)*f};
 function frameOf(c){
- const K=c.k,A=K.A,st=K.stride;let set,flip=c.hx<0,lift=0,tilt=0,k=0;
- const byDist=(len,n)=>Math.floor(c.dist/len*n)%n;
+ const K=c.k,A=K.A,st=K.stride;let set,flip=c.hx<0,lift=0,tilt=0,k=0,breathe=false;
+ const cyc=(len,n)=>{const p=(c.dist/len)%1;k=Math.floor(p*n)%n;return p*4};
  if(c.act&&A[c.act])set=A[c.act];
  else if(c.moving){
-  if(c.dir==='up'||c.dir==='down'){set=A[c.dir];flip=false;k=byDist(c.run?st.v*1.4:st.v,set.length);lift=c.run?[0,4,1,3][k]:0}
-  else if(c.run){set=A.run;k=byDist(st.run,4);lift=RUN_LIFT[k]*K.liftMul;tilt=RUN_TILT[k]*K.liftMul}
-  else if(c.dir==='left'){set=A.left;flip=false;k=byDist(st.left,set.length);lift=k%2?1.5:0}
-  else{set=A[K.walkR];flip=false;k=byDist(st.walk,set.length);lift=WALK_LIFT[k]}
-  if(c.run&&k===1&&c.lastK!==1&&(c.dir==='left'||c.dir==='right'))for(let j=0;j<3;j++)parts.push({x:c.x-c.hx*(K.sh[0]+4+j*6),y:c.y-4-j*3,vx:-c.hx*(30+j*20),vy:-14-j*8,life:.45,k:'d'});
-  c.lastK=k;return{i:set[k],flip,lift,tilt}}
+  let ph;
+  if(c.dir==='up'||c.dir==='down'){set=A[c.dir];flip=false;ph=cyc(c.run?st.v*1.4:st.v,set.length);lift=c.run?blend(VRUN_LIFT,ph):0}
+  else if(c.run){set=A.run;ph=cyc(st.run,set.length);lift=blend(RUN_LIFT,ph)*K.liftMul;tilt=blend(RUN_TILT,ph)*K.liftMul}
+  else{if(c.diag)set=A[K.diag];else if(c.dir==='left'){set=A.left;flip=false}else{set=A[K.walkR];flip=false}
+   ph=cyc(set===A.left?st.left:st.walk,set.length);lift=blend(WALK_LIFT,ph)}
+  const step=Math.floor(ph);
+  if(c.run&&step===1&&c.lastK!==1&&(c.dir==='left'||c.dir==='right'))for(let j=0;j<3;j++)parts.push({x:c.x-c.hx*(K.sh[0]+4+j*6),y:c.y-4-j*3,vx:-c.hx*(30+j*20),vy:-14-j*8,life:.45,k:'d'});
+  c.lastK=step;return{i:set[k],flip,lift,tilt,breathe}}
  else{const r=K.rest.find(([t])=>c.still<t)[1];
-  if(r==='idle'){if(c.dir==='up'||c.dir==='down'){set=[A[c.dir][0]];flip=false}else{set=A.idle;k=Math.floor(c.t*4)%4}}else set=A[r]}
- c.lastK=-1;return{i:set[k%set.length],flip,lift,tilt};
+  if(r==='idle'){
+   const wear=K===DOLL&&OUTFITS[outfit][1];
+   if(wear&&c.dir!=='up'){set=A[wear];flip=false;breathe=true}
+   else if(c.dir==='down'){set=K===DOLL?A.standard:[A.down[0]];flip=false;breathe=K===DOLL}
+   else if(c.dir==='up'){set=[A.up[0]];flip=false}
+   else{set=A.idle;k=Math.floor(c.t*8)%set.length}}
+  else set=A[r]}
+ c.lastK=-1;return{i:set[k%set.length],flip,lift,tilt,breathe};
 }
 const low=c=>!c.moving&&!c.act&&c.still>=c.k.rest[1][0];
 const topOf=c=>c.y-c.k.vh*(low(c)?.62:1);
@@ -278,8 +302,8 @@ function draw(){
  for(const c of [...chars].sort((a,b)=>a.y-b.y)){
   const K=c.k;ctx.fillStyle='#4a2a1a55';ctx.beginPath();ctx.ellipse(c.x,c.y-2,K.sh[0],K.sh[1],0,0,7);ctx.fill();
   if(!c.img.complete||!c.img.naturalWidth)continue;
-  const{i,flip,lift,tilt}=frameOf(c),sx=(i%K.cols)*K.cw,sy=Math.floor(i/K.cols)*K.ch,py=K.vh*.5;
-  ctx.save();ctx.translate(c.x,c.y-lift-py);if(flip)ctx.scale(-1,1);ctx.rotate(tilt);ctx.drawImage(c.img,sx,sy,K.cw,K.ch,-K.cw*K.s/2,py-K.ch*K.s+K.s*K.foot,K.cw*K.s,K.ch*K.s);ctx.restore();
+  const{i,flip,lift,tilt,breathe}=frameOf(c),sx=(i%K.cols)*K.cw,sy=Math.floor(i/K.cols)*K.ch,py=K.vh*.5;
+  ctx.save();if(breathe){ctx.translate(c.x,c.y);ctx.scale(1-Math.sin(c.t*3)*.008,1+Math.sin(c.t*3)*.018);ctx.translate(-c.x,-c.y)}ctx.translate(c.x,c.y-lift-py);if(flip)ctx.scale(-1,1);ctx.rotate(tilt);ctx.drawImage(c.img,sx,sy,K.cw,K.ch,-K.cw*K.s/2,py-K.ch*K.s+K.s*K.foot,K.cw*K.s,K.ch*K.s);ctx.restore();
  }
  const me=chars[ctrl];
  if(!me.bubble||me.bubT<=0)tag(me.x,topOf(me)-8,nameOf(me),'#2a1f2acc','#e8b860');
@@ -287,6 +311,7 @@ function draw(){
  for(const p of parts){const a=Math.min(1,p.life);
   if(p.k==='h')heart(p.x,p.y,3,a);
   else if(p.k==='s')star(p.x,p.y,7+(.9-p.life)*6,a);
+  else if(p.k==='c'){ctx.save();ctx.globalAlpha=a;ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.col;ctx.fillRect(-4,-2,8,4);ctx.restore()}
   else if(p.k==='d'){ctx.globalAlpha=p.life*1.4;ctx.fillStyle='#f3dcc4';ctx.beginPath();ctx.arc(p.x,p.y,4+(.45-p.life)*14,0,7);ctx.fill();ctx.globalAlpha=1}
   else{ctx.globalAlpha=a;ctx.fillStyle='#fffaf3';ctx.font='700 '+(14+(2-p.life)*6)+'px "Pixelify Sans",sans-serif';ctx.fillText('z',p.x,p.y);ctx.globalAlpha=1}}
  for(const c of chars)if(c.bubble&&c.bubT>0)bubble(c);
