@@ -760,3 +760,7 @@ body.st-mix #st-tools, body.st-mix .st-find, body.st-mix #st-hits, body.st-mix #
 /* the presentation view: no editing marks */
 #st-uplan svg.un-pres .un-drag, #st-uplan svg.un-pres .un-pv, #st-uplan svg.un-pres .un-pm, #st-uplan svg.un-pres .un-fh,
 #st-uplan svg.un-pres .un-td, #st-uplan svg.un-pres .un-zh, #st-uplan svg.un-pres [data-wend] { display: none; }
+
+/* 3 · Units: reference lines, the distances to type, Move / Rotate */
+#st-uplan .un-gd { cursor: move; }
+#st-uplan .un-tdp { cursor: text; }

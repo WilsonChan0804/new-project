@@ -396,5 +396,15 @@ ok(U.figures(narrow).warn.some((w) => /Bedroom 1: .* under 1\.9/.test(w)), "a be
   const big = Object.assign({}, u, { rooms: [R("a", "LD", 0, 0, 10, 10)] });
   ok(!U.figures(big).warn.some((x) => /Balcony .* is over/.test(x)), "a large flat (2.5% of its UFA over 1 m²): a 2.04 m² balcony is within");
 }
+// turned about a point (Rotate, as Revit's): a quarter turn anticlockwise on the plan (y down), the area kept
+{
+  const e = { kind: "acp", x: 2, y: 0, w: 1, h: 0.8 }, r = U.rotateExtra(e, [0, 0], 1);
+  ok(near(r.w, 0.8, 1e-9) && near(r.h, 1, 1e-9) && near(r.x, 0, 1e-9) && near(r.y, -3, 1e-9) && near(r.w * r.h, 0.8, 1e-9), "an A/C platform turned 90° about (0, 0): from right of it to above it, 0.8 m² kept");
+  const r2 = U.rotRect(e, [2.5, 0.4], 2);
+  ok(near(r2.x, 2, 1e-9) && near(r2.y, 0, 1e-9) && near(r2.w, 1, 1e-9), "180° about its own centre: where it was");
+  const fx = U.rotateFixtureAbout({ kind: "counter", x: 0, y: 0, w: 2, h: 0.6, rot: 0 }, [1, 0.3], 1);
+  ok(near(fx.w, 0.6, 1e-9) && near(fx.h, 2, 1e-9) && fx.rot === 270 && near(fx.x + fx.w / 2, 1, 1e-9), "a counter turned 90° anticlockwise about its centre: its symbol to 270°");
+  ok(U.rotRect(e, [0, 0], 4).x === 2, "four quarter turns: as it was");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

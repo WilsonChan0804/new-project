@@ -798,6 +798,19 @@ export function genFixtures(u) {
   return out;
 }
 /* rotate a fitting 90° about its centre */
+/* a rectangle {x, y, w, h} turned about a point by 90° steps (k quarter turns, anticlockwise on the plan, whose y runs down):
+   its corners turned, its box again - its area kept */
+export function rotRect(r, c, k) {
+  const q = ((Math.round(n(k)) % 4) + 4) % 4; if (!q) return Object.assign({}, r);
+  const t = (p) => { let x = p[0] - c[0], y = p[1] - c[1]; for (let i = 0; i < q; i++) [x, y] = [y, -x]; return [c[0] + x, c[1] + y]; };
+  const P = [[n(r.x), n(r.y)], [n(r.x) + n(r.w), n(r.y)], [n(r.x) + n(r.w), n(r.y) + n(r.h)], [n(r.x), n(r.y) + n(r.h)]].map(t);
+  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys);
+  return Object.assign({}, r, { x: +x0.toFixed(4), y: +y0.toFixed(4), w: +(Math.max(...xs) - x0).toFixed(4), h: +(Math.max(...ys) - y0).toFixed(4) });
+}
+/* a balcony / UP / A/C platform turned about a point (k quarter turns) */
+export function rotateExtra(e, c, k) { const r = rotRect(e, c, k); if (r.splay && ((Math.round(n(k)) % 2) + 2) % 2) delete r.splay; return r; }
+/* a fitting turned about a point (k quarter turns anticlockwise): its box turned, its symbol with it */
+export function rotateFixtureAbout(f, c, k) { const q = ((Math.round(n(k)) % 4) + 4) % 4, r = rotRect(f, c, q); return Object.assign(r, { rot: ((n(f.rot) - 90 * q) % 360 + 360) % 360 }); }
 export function rotateFixture(f) {
   const cx = n(f.x) + n(f.w) / 2, cy = n(f.y) + n(f.h) / 2;
   return Object.assign({}, f, { w: n(f.h), h: n(f.w), x: +(cx - n(f.h) / 2).toFixed(3), y: +(cy - n(f.w) / 2).toFixed(3), rot: ((n(f.rot) + 90) % 360) });

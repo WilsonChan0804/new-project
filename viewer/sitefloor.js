@@ -24,6 +24,7 @@ import * as UN from "./siteunits.js";
 import * as ME from "./measure.js";
 import * as DM from "./dims.js";
 import * as TD from "./tempdims.js";
+import * as GD from "./guides.js";
 import * as PS from "./planstyle.js";
 import { headers } from "./nav.js";
 
@@ -71,6 +72,25 @@ const setPref = (k, v) => { try { localStorage.setItem("lwk-viewer:" + k, v); } 
 let VIEW = pref("fl-view", "plan");
 const GRID = () => pref("fl-grid", "on") === "on";
 const DIMS = () => pref("fl-dims", "on") === "on";
+const GUIDES = () => pref("fl-guides", "on") === "on";
+let FGD = null;   // a reference line being drawn: {a, hover}
+let FMOUSE = null;
+/* a figure typed over the plan where the pointer is (mm); apply(value) */
+function askF(ev, mm, apply, title) {
+  const host = $("#st-fplan"), hb = host.getBoundingClientRect();
+  const old = host.querySelector(".un-dimin"); if (old) old.remove();
+  const inp = document.createElement("input"); inp.type = "number"; inp.step = "10"; inp.className = "un-dimin"; inp.value = Math.round(mm); inp.title = title || "mm";
+  inp.style.left = (ev.clientX - hb.left - 36) + "px"; inp.style.top = (ev.clientY - hb.top - 12) + "px";
+  host.appendChild(inp); setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  let done = false; const close = () => { if (done) return; done = true; inp.remove(); };
+  inp.addEventListener("keydown", (e2) => { e2.stopPropagation(); if (e2.key === "Escape") { e2.preventDefault(); close(); } else if (e2.key === "Enter") { e2.preventDefault(); const v = Number(inp.value); close(); if (isFinite(v) && v >= 0) apply(v); } });
+  inp.addEventListener("blur", () => setTimeout(close, 0)); inp.addEventListener("pointerdown", (e2) => e2.stopPropagation());
+}
+let FOFF = 600;   // the last offset typed (mm)
+/* the typical floor's reference lines, in the plate's frame */
+function guidesF() { const x = cur(); if (!x) return []; x.g.floor = x.g.floor || {}; x.g.floor.guides = Array.isArray(x.g.floor.guides) ? x.g.floor.guides : []; return x.g.floor.guides; }
+const plateBox = (m = 6) => (LAST && LAST.F ? GD.bboxOf(LAST.F.poly, m) : [-10, -10, 60, 40]);
+function guidesSaved() { SNAPG = null; C.save(); drawPlan(); }
 const FURN = () => pref("fl-furn", "on") === "on";
 // the wall tool's settings
 const WT = () => ({ t: Number(pref("fl-wt", "")) || null, m: pref("fl-wm", "rc"), just: pref("fl-wj", "c") });
@@ -634,6 +654,7 @@ function toolbarHtml() {
     G.push([T("unit", "unit", "Unit: choose it in the bar, then click where it goes", "U"), T("add:stair", "stair", "Staircase: click where it goes", "S"), T("add:lift", "lift", "Lift"), T("add:refuse", "refuse", "Refuse room"), T("add:riser", "riser", "E&M riser"), T("add:lobby", "lobby", "Protected lobby")]);
     G.push([{ id: "lib", icon: "library", title: "Doors, windows and openings: drag one onto a wall", key: "D", on: PT.libraryOpen() }]);
   }
+  if (can) G.push([{ id: "guide", icon: "line", title: "Ref line: a reference line through two points (Shift: 0° / 45° / 90°) - the units, pieces and corners snap to it", on: TOOL === "guide" }, { id: "offset", icon: "align", title: "Offset: a reference line parallel to an edge (the plate, a unit's wall, a core piece, the corridor) at the distance you type (mm)", on: TOOL === "offset" }, { id: "guides", icon: "ortho", title: "Show the reference lines (and snap to them)", on: GUIDES() }]);
   G.push([{ id: "measure", icon: "measure", title: "Measure: click two points (they snap to corners and faces; two parallel faces give the clear width); Esc clears", key: "M", on: TOOL === "measure" }, { id: "grid", icon: "grid", title: "Grid: 1 m background and the structural grid", key: "G", on: GRID() }, { id: "snap", icon: "snap", title: "Snap to edges and the grid (hold Alt: free)", on: SNAP() },
     { id: "dims", icon: "dimension", title: "Dimensions: the plate overall, the units' widths along the corridor, the corridor's clear width", on: DIMS() }, { id: "furn", icon: "fixture", title: "Fittings and furniture in the units (set in 3 · Units)", on: FURN() },
     { id: "export", icon: "export", title: "Export: the floor as DXF (AutoCAD / Revit), the unit and area schedules as Excel" },
@@ -750,6 +771,8 @@ function onTool(id) {
   }
   if (id === "lib") { PT.toggleLibrary(); return drawPlan(); }
   if (id === "measure") { setTool(TOOL === "measure" ? "select" : "measure"); return drawPlan(); }
+  if (id === "guide" || id === "offset") { setTool(TOOL === id ? "select" : id); FGD = null; return drawPlan(); }
+  if (id === "guides") { setPref("fl-guides", GUIDES() ? "off" : "on"); SNAPG = null; mountBars(); return drawPlan(); }
   if (id === "m:clear") { ME.clear(MEAS); return drawPlan(); }
   if (id === "grid") { setPref("fl-grid", GRID() ? "off" : "on"); return drawPlan(); }
   if (id === "dims") { setPref("fl-dims", DIMS() ? "off" : "on"); mountBars(); return drawPlan(); }
@@ -1145,6 +1168,8 @@ function drawPlan0() {
   const F = r.figures, cursor = TOOL === "select" ? "" : TOOL === "split" ? "crosshair" : TOOL === "join" ? "pointer" : "crosshair";
   host.style.cursor = cursor;
   g += ME.svg(MEAS, sx, sy);
+  if (GUIDES() && VIEW === "plan") guidesF().forEach((gd, i) => { const c = GD.clip(gd, plateBox(8)); if (!c) return; g += `<line x1="${sx(c[0][0])}" y1="${sy(c[0][1])}" x2="${sx(c[1][0])}" y2="${sy(c[1][1])}" stroke="#0f9d8a" stroke-width="1.1" stroke-dasharray="12 4 2 4" pointer-events="none" />${C.can() && TOOL === "select" ? `<line class="fl-gd" data-fg="${i}" x1="${sx(c[0][0])}" y1="${sy(c[0][1])}" x2="${sx(c[1][0])}" y2="${sy(c[1][1])}" stroke="transparent" stroke-width="9"><title>Reference line${gd.src ? ` · ${Math.round(Math.abs(GD.distTo(gd)) * 1000)} mm from its edge` : ""}: click to change its distance or delete it</title></line>` : ""}`; });
+  if (FGD && TOOL === "guide") { const a = FGD.a, b = FGD.hover || a; g += `<circle cx="${sx(a[0])}" cy="${sy(a[1])}" r="4" fill="#0f9d8a" pointer-events="none" /><line x1="${sx(a[0])}" y1="${sy(a[1])}" x2="${sx(b[0])}" y2="${sy(b[1])}" stroke="#0f9d8a" stroke-width="1.4" stroke-dasharray="6 3" pointer-events="none" />`; }
   host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${bw}" height="${bh}" font-family="'Noto Sans HK', 'PingFang HK', sans-serif"><defs>${PS.defs(FST(), "fl")}<pattern id="fl-em" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(-45)"><rect width="8" height="8" fill="#f6e7c4"/><line x1="0" y1="0" x2="0" y2="8" stroke="#d9b56a" stroke-width="0.8"/></pattern><pattern id="fl-lx" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-45)"><rect width="7" height="7" fill="#e3edf9"/><line x1="0" y1="0" x2="0" y2="7" stroke="#7fa6d6" stroke-width="0.7"/></pattern><pattern id="fl-ex" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="#e3f1e3"/><line x1="0" y1="0" x2="0" y2="7" stroke="#8cc28c" stroke-width="0.7"/></pattern>${bgGrid}</defs>${bgGrid ? `<rect width="${bw}" height="${bh}" fill="url(#fl-g5)" pointer-events="none" />` : ""}${g}
     ${SWAP ? `<text x="12" y="${bh - 56}" font-size="12" fill="#5b6b7b">Click the other one to swap with</text>` : ""}</svg>${PZ.bar(document.body.classList.contains("st-planfull"))}`;
   mountBars();
@@ -1479,6 +1504,8 @@ function edgesFor(l, skipUnit, skipCore, skipVert) {
     for (let v = Math.floor(Math.min(0, ...r.F.poly.map((p) => p[1]))); v <= Math.max(r.D, ...r.F.poly.map((p) => p[1])) + 1; v++) ey.push(v);
   }
   if (skipVert != null) LAST.F.poly.forEach((p, i) => { if (i !== skipVert) { ex.push(p[0]); ey.push(p[1]); } });
+  // the reference lines along the leg or square to it
+  if (GUIDES()) for (const gd of guidesF()) { const a = toLeg(l, gd.a), b = toLeg(l, gd.b); if (Math.abs(a[0] - b[0]) < 1e-6) ex.push(a[0]); else if (Math.abs(a[1] - b[1]) < 1e-6) ey.push(a[1]); }
   return { ex, ey };
 }
 /* the structural grid: lines every gridX along the corridor (1, 2, 3 ...) and gridY across it (A, B, C ...), from the plate frame's origin plus an offset */
@@ -1626,6 +1653,7 @@ function snapGeo() {
     const [oa, ob] = WC.offsets(w.t, w.just);
     for (const o of [oa, ob]) { const q = WC.offsetPath(w.path, o); pts.push(q[0], q[q.length - 1]); for (let k = 0; k < q.length - 1; k++) segs.push([q[k], q[k + 1]]); }
   }
+  if (GUIDES() && guidesF().length) { const t = GD.toSnap(guidesF(), plateBox(10), segs); pts.push(...t.pts); segs.push(...t.lines); }
   return (SNAPG = { r: LAST, pts, segs });
 }
 /* a plan point snapped: to a corner near it; else where the line from the last point (in 15° steps) meets a face near it;
@@ -1838,6 +1866,27 @@ function wirePlan() {
     // the middle button (or Space held): pan, whatever is under it
     if (ev.button === 1 || SPACE) { if (SPACE) SPACEPAN = true; ev.preventDefault(); DRAG = null; pan = { x: ev.clientX, y: ev.clientY, px: ZM.px, py: ZM.py, moved: false }; cap(host, ev); return; }
     if (TOOL === "measure" && LAST && ev.button === 0) { ev.preventDefault(); ME.click(MEAS, ME.snap(toPlan(ev), snapGeo(), 12 / SC)); drawPlan(); return; }
+    // reference lines: through two points, or offset from an edge; one clicked: its distance or delete it
+    if (TOOL === "guide" && LAST && ev.button === 0 && C.can()) {
+      ev.preventDefault();
+      let q = ev.altKey ? toPlan(ev) : ME.snap(toPlan(ev), snapGeo(), 12 / SC).p; if (FGD && ev.shiftKey) q = GD.ortho(FGD.a, q, 45);
+      if (!FGD) { FGD = { a: q, hover: q }; return drawPlan(); }
+      if (Math.hypot(q[0] - FGD.a[0], q[1] - FGD.a[1]) < 0.02) return;
+      guidesF().push(GD.through(FGD.a, q)); FGD = null; return guidesSaved();
+    }
+    if (TOOL === "offset" && LAST && ev.button === 0 && C.can()) {
+      ev.preventDefault();
+      const P0 = toPlan(ev), e = GD.nearestEdge([], [...snapGeo().segs, ...guidesF().map((gd) => GD.clip(gd, plateBox(10))).filter(Boolean)], P0, 12 / SC);
+      if (!e) { toast("Click on an edge: the plate, a unit's wall, a core piece or the corridor", true); return; }
+      askF(ev, FOFF, (v) => { FOFF = v; const side = FMOUSE && Math.abs(GD.side(e.seg[0], e.seg[1], FMOUSE)) > 1e-6 ? FMOUSE : null; guidesF().push(GD.offsetLine(e.seg, v / 1000, side)); guidesSaved(); }, "the offset (mm): Enter puts it on the side the pointer is");
+      return;
+    }
+    { const fg = ev.target.closest && ev.target.closest("[data-fg]");
+      if (fg && ev.button === 0 && C.can()) {
+        ev.preventDefault(); const i = +fg.dataset.fg, gd = guidesF()[i];
+        PT.ctx(ev, [{ label: "Its distance …", disabled: !gd.src, action: () => askF(ev, Math.round(Math.abs(GD.distTo(gd)) * 1000), (v) => { guidesF()[i] = GD.setDist(gd, v / 1000); guidesSaved(); }, "its distance to the edge (mm)") }, { label: "Delete the reference line", danger: true, action: () => { guidesF().splice(i, 1); guidesSaved(); } }]);
+        return;
+      } }
     const can = C.can(), t = ev.target;
     // drawing a polyline: each click a point; a second click on the last point (or double-click, Enter) ends it
     if (WALLDRAW && LAST && can && ev.button === 0) {
@@ -1883,6 +1932,8 @@ function wirePlan() {
     cap(host, ev); ev.preventDefault();
   });
   host.addEventListener("pointermove", (ev) => {
+    FMOUSE = toPlan(ev);
+    if (TOOL === "guide" && FGD && LAST && !pan) { let q = ev.altKey ? FMOUSE : ME.snap(FMOUSE, snapGeo(), 12 / SC).p; if (ev.shiftKey) q = GD.ortho(FGD.a, q, 45); FGD.hover = q; if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (TOOL === "measure" && LAST && !pan) { MEAS.hover = ME.snap(toPlan(ev), snapGeo(), 12 / SC); if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (WALLDRAW && LAST && WALLDRAW.pts.length) { WALLDRAW.hover = drawPt(ev); if (!drawPlan.raf) drawPlan.raf = requestAnimationFrame(() => { drawPlan.raf = 0; drawPlan(); }); return; }
     if (PZ.move(ZM, ev, host.getBoundingClientRect())) return drawPlan();

@@ -6,6 +6,14 @@
 
 export const ENTRIES = [
   {
+    version: "2027-05-01", date: "4 Dec 2026",
+    items: [
+      "**3 · Units: Move and Rotate** as Revit's: a base point and where it goes (or a typed distance), a centre and 90 / 180 / 270; Shift + click or a box selects several, arrows nudge 10 mm.",
+      "**Balconies, UPs and A/C platforms meet edge to edge**: they snap to each other, exactly; a selected one shows its distances to type.",
+      "**Reference lines on 3 · Units and 4 · Floors** (Ref line, Offset): the units, core pieces and fittings snap to them.",
+    ],
+  },
+  {
     version: "2027-04-30", date: "4 Dec 2026",
     items: [
       "**Snapping on 2 · Massing**, in metres: corners, middles, crossings, square, onto lines - the site, footprints, neighbours, roads and reference lines - with a label saying what it caught.",
