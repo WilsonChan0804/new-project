@@ -1,61 +1,89 @@
 # Cuts the two cats out of the AI sprite sheet into clean 128x104-cell sheets.
+# Frames of one animation are lined up on the head/upper body (not on their outline),
+# so only the legs and tail move between frames.
 # Usage: python3 tools/extract_cat_sprites.py <sheet.webp> <out_dir>
-import sys, numpy as np, json
+import sys, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
-src=np.array(Image.open(sys.argv[1]).convert('RGB')).astype(float)
-BG=np.array([40,30,40.])
-def cut(box):
-    x0,y0,x1,y1=box
-    c=src[y0:y1,x0:x1]
-    mx=c.max(2)
-    m=mx>80
-    d=nd.binary_dilation(m,iterations=2)
-    lab,n=nd.label(d)
-    if n==0: raise SystemExit(f'empty {box}')
-    sizes=nd.sum(m,lab,range(1,n+1))
-    k=int(np.argmax(sizes))+1
-    region=nd.binary_fill_holes(lab==k)
-    core=nd.binary_fill_holes(m & region)
-    a=np.clip((mx-50)/50,0,1)
-    a=np.where(core,np.maximum(a,nd.binary_erosion(core,iterations=1)*1.0),a)
-    a=np.where(region,a,0)
-    rgb=np.where(a[...,None]>0.01,(c-(1-a[...,None])*BG)/np.maximum(a[...,None],0.01),0)
-    rgb=np.clip(rgb,0,255)
-    out=np.dstack([rgb,a*255]).astype(np.uint8)
-    ys,xs=np.where(a>0.05)
-    return out[ys.min():ys.max()+1, xs.min():xs.max()+1]
+src = np.array(Image.open(sys.argv[1]).convert('RGB')).astype(float)
+BG = np.array([40, 30, 40.])
+
+def cut(box, keep_dust=False):
+    x0, y0, x1, y1 = box
+    c = src[y0:y1, x0:x1]
+    mx = c.max(2)
+    m = mx > 80
+    lab, n = nd.label(nd.binary_dilation(m, iterations=1))
+    sizes = nd.sum(m, lab, range(1, n + 1))
+    keep = np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s > 0.4 * sizes.max()])
+    region = nd.binary_fill_holes(keep)
+    core = nd.binary_fill_holes(m & region)
+    a = np.clip((mx - 50) / 50, 0, 1)
+    a = np.where(core, np.maximum(a, nd.binary_erosion(core, iterations=1) * 1.0), a)
+    a = np.where(region, a, 0)
+    rgb = np.clip(np.where(a[..., None] > .01, (c - (1 - a[..., None]) * BG) / np.maximum(a[..., None], .01), 0), 0, 255)
+    return np.dstack([rgb, a * 255]).astype(np.uint8)   # full box, not trimmed
+
 def boxes(dy):
-    B={}
-    cols={'idle':[(415,515),(538,638),(658,758),(776,872)],
-          'walk':[(418,526),(538,642),(658,758),(774,878)],
-          'run':[(410,530),(530,650),(650,768),(768,888)]}
-    rows={'idle':(42,132),'walk':(138,216),'run':(222,298)}
-    for k in cols:
-        dk={'idle':dy[0],'walk':dy[1],'run':dy[2]}[k]
-        B[k]=[(a,rows[k][0]+dk,b,rows[k][1]+dk) for a,b in cols[k]]
-    dr=[(88,170),(170,245),(245,322)]
-    for k,(a,b) in {'down':(945,1020),'left':(1065,1185),'right':(1220,1340),'up':(1385,1455)}.items():
-        B[k]=[(a,r0+dy[3],b,r1+dy[3]) for r0,r1 in dr]
-    for k,(a,b) in {'sit':(325,445),'lie':(515,670),'happy':(755,905),'meow':(985,1115),'sleep':(1240,1370)}.items():
-        B[k]=[(a,332+dy[4],b,432+dy[4])]
+    B = {}
+    cols = {'idle': [(415, 515), (538, 638), (658, 758), (776, 872)],
+            'walk': [(418, 526), (538, 642), (658, 758), (774, 878)],
+            'run': [(410, 530), (530, 650), (650, 768), (768, 888)]}
+    rows = {'idle': (42, 132), 'walk': (138, 216), 'run': (222, 298)}
+    for i, k in enumerate(cols):
+        B[k] = [(a, rows[k][0] + dy[i], b, rows[k][1] + dy[i]) for a, b in cols[k]]
+    dr = [(88, 170), (170, 245), (245, 322)]
+    for k, (a, b) in {'down': (945, 1020), 'left': (1065, 1185), 'right': (1220, 1340), 'up': (1385, 1455)}.items():
+        B[k] = [(a, r0 + dy[3], b, r1 + dy[3]) for r0, r1 in dr]
+    for k, (a, b) in {'sit': (325, 445), 'lie': (515, 670), 'happy': (755, 905), 'meow': (985, 1115), 'sleep': (1240, 1370)}.items():
+        B[k] = [(a, 332 + dy[4], b, 432 + dy[4])]
     return B
-CATS={'cat1':(0,0,0,0,0),'cat2':(493,487,482,487,491)}
-CW,CH=128,104
-meta={}
-for name,dy in CATS.items():
-    B=boxes(dy)
-    frames=[];idx={}
-    for k,bl in B.items():
-        idx[k]=[]
-        for b in bl:
-            idx[k].append(len(frames)); frames.append(cut(b))
-    cols=8; rows=(len(frames)+cols-1)//cols
-    sheet=Image.new('RGBA',(cols*CW,rows*CH),(0,0,0,0))
-    for i,f in enumerate(frames):
-        h,w=f.shape[:2]
-        assert w<=CW and h<=CH,(name,i,w,h)
-        sheet.paste(Image.fromarray(f),((i%cols)*CW+(CW-w)//2,(i//cols)*CH+CH-h))
+
+def upper(f, side):
+    """Head only: top 45% of the cat, on the side it faces (tail and legs excluded)."""
+    al = f[..., 3] > 128
+    ys = np.where(al.any(1))[0]; xs = np.where(al.any(0))[0]
+    u = al.copy(); u[ys.min() + int((ys.max() - ys.min()) * 0.45):] = False
+    mid = (xs.min() + xs.max()) // 2
+    if side > 0: u[:, :mid] = False
+    elif side < 0: u[:, mid:] = False
+    return u
+
+def register(ref, f, side, rng=24):
+    """Shift (dx,dy) that best lays f's upper body over ref's."""
+    R, F = upper(ref, side).astype(float), upper(f, side).astype(float)
+    H, W = R.shape
+    best = (-1, 0, 0)
+    for dy in range(-10, 11):
+        for dx in range(-rng, rng + 1):
+            Fs = np.zeros_like(R)
+            ys, yd = (slice(0, H - dy), slice(dy, H)) if dy >= 0 else (slice(-dy, H), slice(0, H + dy))
+            xs, xd = (slice(0, W - dx), slice(dx, W)) if dx >= 0 else (slice(-dx, W), slice(0, W + dx))
+            Fs[yd, xd] = F[ys, xs]
+            s = (R * Fs).sum() / np.sqrt(R.sum() * Fs.sum() + 1e-9)
+            if s > best[0]: best = (s, dx, dy)
+    return best[1], best[2]
+
+CATS = {'cat1': (0, 0, 0, 0, 0), 'cat2': (493, 487, 482, 487, 491)}
+CW, CH, COLS = 128, 104, 8
+for name, dy in CATS.items():
+    frames = []
+    for k, bl in boxes(dy).items():
+        raw = [cut(b) for b in bl]
+        # pad all frames of this animation to one size so offsets are comparable
+        h = max(r.shape[0] for r in raw); w = max(r.shape[1] for r in raw)
+        raw = [np.pad(r, ((h - r.shape[0], 0), (0, w - r.shape[1]), (0, 0))) for r in raw]
+        # reference: first frame, placed bottom-centre on its outline
+        al = raw[0][..., 3] > 20
+        ys, xs = np.where(al)
+        ox, oy = (CW - (xs.min() + xs.max())) // 2, CH - 2 - ys.max()
+        for r in raw:
+            ddx, ddy = (0, 0) if r is raw[0] else register(raw[0], r, {"left": -1, "down": 0, "up": 0}.get(k, 1))
+            frames.append((r, ox + ddx, oy + ddy))
+    sheet = Image.new('RGBA', (COLS * CW, ((len(frames) + COLS - 1) // COLS) * CH), (0, 0, 0, 0))
+    for i, (f, x, y) in enumerate(frames):
+        cell = Image.new('RGBA', (CW, CH), (0, 0, 0, 0))
+        cell.alpha_composite(Image.fromarray(f).crop((max(0, -x), max(0, -y), f.shape[1], f.shape[0])), (max(0, x), max(0, y)))
+        sheet.paste(cell, ((i % COLS) * CW, (i // COLS) * CH))
     sheet.save(f'{sys.argv[2]}/{name}.png')
-    meta[name]=idx
-    print(name,len(frames),[f.shape[:2] for f in frames])
+    print(name, len(frames), 'frames')

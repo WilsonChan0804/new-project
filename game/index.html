@@ -104,7 +104,7 @@ const room=document.createElement('canvas');room.width=240;room.height=135;
 const sheet=src=>{const i=new Image();i.src=src;return i};
 const names=[document.getElementById('n0'),document.getElementById('n1')];
 try{names.forEach((n,i)=>{const v=localStorage.getItem('catname'+i);if(v)n.value=v;n.addEventListener('input',()=>{try{localStorage.setItem('catname'+i,n.value)}catch(e){}})})}catch(e){}
-const mk=(img,x,y,pitch)=>({img,x,y,vx:0,vy:0,dir:'right',hx:1,moving:false,run:false,still:0,t:0,act:null,actT:0,ate:false,pitch,bubble:null,bubT:0});
+const mk=(img,x,y,pitch)=>({img,x,y,vx:0,vy:0,dir:'right',hx:1,moving:false,run:false,still:0,t:0,act:null,actT:0,ate:false,dist:0,lastK:-1,pitch,bubble:null,bubT:0});
 const cats=[mk(sheet('cat1.png'),420,380,1.12),mk(sheet('cat2.png'),540,420,0.92)];
 let ctrl=0,runToggle=false,started=false;
 const parts=[];
@@ -147,7 +147,7 @@ const bRun=document.getElementById('bRun');bRun.addEventListener('click',()=>{st
 function steer(c,ix,iy,run,dt){
  const len=Math.hypot(ix,iy);c.moving=len>0.01;c.run=run&&c.moving;
  if(c.moving){if(c.act!=='happy'){c.act=null}const sp=run?300:150;c.vx=ix/len*sp;c.vy=iy/len*sp*.8;
-  c.x=Math.max(FLOOR.x0,Math.min(FLOOR.x1,c.x+c.vx*dt));c.y=Math.max(FLOOR.y0,Math.min(FLOOR.y1,c.y+c.vy*dt));
+  const ox=c.x,oy=c.y;c.x=Math.max(FLOOR.x0,Math.min(FLOOR.x1,c.x+c.vx*dt));c.y=Math.max(FLOOR.y0,Math.min(FLOOR.y1,c.y+c.vy*dt));c.dist+=Math.hypot(c.x-ox,c.y-oy);
   if(Math.abs(iy)>Math.abs(ix)*1.2)c.dir=iy<0?'up':'down';else{c.dir=ix<0?'left':'right';c.hx=ix<0?-1:1}
   c.still=0}else c.still+=dt}
 function update(dt){
@@ -176,13 +176,23 @@ function update(dt){
 const _meow=meow;meow=c=>{_meow(c);const o=cats[1-cats.indexOf(c)];if(c===cats[ctrl]&&o.pendingMeow==null)o.pendingMeow=.6};
 
 // ---------- draw ----------
+// Moving animations advance with distance walked (not time), so paws don't slide on the floor.
+// Running: frames 2-3 of the sheet are the stretched leap, so the body lifts and tilts there.
+const RUN_LIFT=[0,6,5,1],RUN_TILT=[.05,-.06,-.03,.04],WALK_LIFT=[0,1.5,0,1.5];
 function frameOf(c){
- let set,fps=6,flip=c.hx<0;
+ let set,flip=c.hx<0,lift=0,tilt=0,k=0;
+ const byDist=(len,n)=>Math.floor(c.dist/len*n)%n;
  if(c.act==='happy'||c.act==='meow')set=A[c.act];
- else if(c.moving){if(c.dir==='up'){set=A.up;flip=false}else if(c.dir==='down'){set=A.down;flip=false}else set=c.run?A.run:A.walk;fps=c.run?13:9}
- else if(c.still<4){if(c.dir==='up'||c.dir==='down'){set=[A[c.dir][0]];flip=false}else{set=A.idle;fps=4}}
+ else if(c.moving){
+  if(c.dir==='up'||c.dir==='down'){set=A[c.dir];flip=false;k=byDist(c.run?84:60,3);lift=c.run?[0,4,1][k]:0}
+  else if(c.run){set=A.run;k=byDist(116,4);lift=RUN_LIFT[k];tilt=RUN_TILT[k]}
+  else if(c.dir==='left'){set=A.left;flip=false;k=byDist(60,3);lift=[0,1.5,0][k]}
+  else{set=A.walk;k=byDist(72,4);lift=WALK_LIFT[k]}
+  if(c.run&&k===1&&c.lastK!==1&&(c.dir==='left'||c.dir==='right'))for(let j=0;j<3;j++)parts.push({x:c.x-c.hx*(34+j*6),y:c.y-4-j*3,vx:-c.hx*(30+j*20),vy:-14-j*8,life:.45,k:'d'});
+  c.lastK=k;return{i:set[k],flip,lift,tilt}}
+ else if(c.still<4){if(c.dir==='up'||c.dir==='down'){set=[A[c.dir][0]];flip=false}else{set=A.idle;k=Math.floor(c.t*4)%4}}
  else if(c.still<10)set=A.sit;else if(c.still<18)set=A.lie;else set=A.sleep;
- return{i:set[Math.floor(c.t*fps)%set.length],flip};
+ c.lastK=-1;return{i:set[k%set.length],flip,lift,tilt};
 }
 function heart(x,y,s,a){ctx.globalAlpha=a;ctx.fillStyle='#ff6f91';[[1,0,2],[4,0,2],[0,1,7],[0,2,7],[1,3,5],[2,4,3],[3,5,1]].forEach(([dx,dy,w])=>ctx.fillRect(x+dx*s,y+dy*s,w*s,s));ctx.globalAlpha=1}
 function bubble(c){const txt=c.bubble;ctx.font='700 18px "Pixelify Sans",sans-serif';const w=ctx.measureText(txt).width+22,x=Math.max(8,Math.min(W-w-8,c.x-w/2)),y=c.y-CH*S-34;
@@ -194,13 +204,13 @@ function draw(){
  for(const c of order){
   ctx.fillStyle='#4a2a1a55';ctx.beginPath();ctx.ellipse(c.x,c.y-2,30,8,0,0,7);ctx.fill();
   if(!c.img.complete||!c.img.naturalWidth)continue;
-  const{i,flip}=frameOf(c),sx=(i%COLS)*CW,sy=Math.floor(i/COLS)*CH,bob=c.moving?0:0;
-  ctx.save();ctx.translate(c.x,c.y+bob);if(flip)ctx.scale(-1,1);ctx.drawImage(c.img,sx,sy,CW,CH,-CW*S/2,-CH*S,CW*S,CH*S);ctx.restore();
+  const{i,flip,lift,tilt}=frameOf(c),sx=(i%COLS)*CW,sy=Math.floor(i/COLS)*CH,py=CH*S*.4;
+  ctx.save();ctx.translate(c.x,c.y-lift-py);if(flip)ctx.scale(-1,1);ctx.rotate(tilt);ctx.drawImage(c.img,sx,sy,CW,CH,-CW*S/2,py-CH*S,CW*S,CH*S);ctx.restore();
  }
  const me=cats[ctrl],nm=names[ctrl].value.trim()||'Cat '+(ctrl+1);
  ctx.font='700 15px "Pixelify Sans",sans-serif';const tw=ctx.measureText(nm).width+16,ty=me.y-CH*S+(me.still>=10?30:0)-6;
  if(!me.bubble||me.bubT<=0){ctx.fillStyle='#2a1f2acc';ctx.beginPath();ctx.roundRect(me.x-tw/2,ty-24,tw,22,8);ctx.fill();ctx.fillStyle='#e8b860';ctx.fillText(nm,me.x-tw/2+8,ty-8);ctx.beginPath();ctx.moveTo(me.x-5,ty-2);ctx.lineTo(me.x+5,ty-2);ctx.lineTo(me.x,ty+4);ctx.fill()}
- for(const p of parts){const a=Math.min(1,p.life);if(p.k==='h')heart(p.x,p.y,3,a);else{ctx.globalAlpha=a;ctx.fillStyle='#fffaf3';ctx.font='700 '+(14+(2-p.life)*6)+'px "Pixelify Sans",sans-serif';ctx.fillText('z',p.x,p.y);ctx.globalAlpha=1}}
+ for(const p of parts){const a=Math.min(1,p.life);if(p.k==='h')heart(p.x,p.y,3,a);else if(p.k==='d'){ctx.globalAlpha=p.life*1.4;ctx.fillStyle='#f3dcc4';ctx.beginPath();ctx.arc(p.x,p.y,4+(.45-p.life)*14,0,7);ctx.fill();ctx.globalAlpha=1}else{ctx.globalAlpha=a;ctx.fillStyle='#fffaf3';ctx.font='700 '+(14+(2-p.life)*6)+'px "Pixelify Sans",sans-serif';ctx.fillText('z',p.x,p.y);ctx.globalAlpha=1}}
  for(const c of cats)if(c.bubble&&c.bubT>0)bubble(c);
  if(stick.on){ctx.globalAlpha=.35;ctx.fillStyle='#fffaf3';ctx.beginPath();ctx.arc(stick.ox,stick.oy,44,0,7);ctx.fill();ctx.globalAlpha=.7;const L=Math.hypot(stick.dx,stick.dy)||1,m=Math.min(L,44);ctx.beginPath();ctx.arc(stick.ox+stick.dx/L*m,stick.oy+stick.dy/L*m,20,0,7);ctx.fill();ctx.globalAlpha=1}
 }
