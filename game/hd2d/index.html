@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>My Home Adventure: HD-2D preview</title>
+<title>My Home Adventure</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
 <style>
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; background: #14100c; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; color: #3b2a1a; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .panel { position: fixed; background: #f7ebcfee; border: 2px solid #8a6a3a; border-radius: 12px; box-shadow: 0 3px 0 #0004; }
@@ -20,22 +21,39 @@
   #bar button { font: 600 14px Fredoka, sans-serif; color: #3b2a1a; background: #f7ebcfee; border: 2px solid #8a6a3a; border-radius: 10px; padding: 7px 12px; box-shadow: 0 3px 0 #0004; cursor: pointer; }
   #bar button.on { background: #e9c46a; }
   #hint { position: fixed; left: 14px; bottom: 14px; font-size: 12px; color: #f7ebcf; text-shadow: 0 1px 2px #000; line-height: 1.5; }
+  #quest { left: 14px; top: 84px; padding: 8px 12px; max-width: 260px; font-size: 13px; }
+  #quest b { font-size: 15px; } #quest .n { color: #b5532f; }
+  #tag { position: fixed; transform: translate(-50%, -100%); background: #fff7e2; border: 2px solid #8a6a3a; border-radius: 9px; padding: 2px 9px; font-weight: 600; font-size: 14px; pointer-events: none; box-shadow: 0 2px 0 #0003; }
+  #dlg { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); width: min(720px, 92vw); padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
+  #dlg div { flex: 1; } #dName { font-weight: 600; color: #8a4a20; margin-bottom: 2px; } #dText { font-size: 17px; line-height: 1.35; }
+  #dlg button, #end button { font: 600 15px Fredoka, sans-serif; color: #3b2a1a; background: #e9c46a; border: 2px solid #8a6a3a; border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+  #end { position: fixed; inset: 0; display: none; place-items: center; background: #0006; }
+  #end.on { display: grid; }
+  #end .card { background: #fff6e0; border: 3px solid #8a6a3a; border-radius: 18px; padding: 22px 28px; text-align: center; max-width: 86vw; box-shadow: 0 6px 0 #0004; animation: pop .6s ease; }
+  #end h2 { margin: 0 0 6px; font-size: 32px; color: #b5532f; } #end p { margin: 0 0 14px; font-size: 18px; }
+  #jumpB { background: #f2b6a0 !important; } #talkB { background: #bfe0b0 !important; }
   @media (pointer: coarse) { #hint { display: none; } }
   @media (max-width: 700px) { #hint { display: none; } #title b { font-size: 16px; } #bar { bottom: 10px; } }
 </style>
 </head>
-<body data-sprites="../">
+<body data-sprites="../paper/">
 <canvas id="c"></canvas>
-<div id="title" class="panel"><b>My Home Adventure</b><span>HD-2D preview of our home</span></div>
+<div id="title" class="panel"><b>My Home Adventure</b><span>Find our little friends!</span></div>
+<div id="quest" class="panel"><b>Friends found <span class="n" id="count">0 / 2</span></b><div id="qText"></div></div>
+<div id="tag" hidden>Talk</div>
+<div id="dlg" class="panel" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext">Next</button></div>
+<div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again">Keep playing</button></div></div>
 <div id="room" class="panel">Hall</div>
 <div id="bar">
-  <button data-mode="hd2d" class="on">HD-2D view</button>
+  <button data-mode="paper" class="on">Paper view</button>
   <button data-mode="cat">Cat's eye view</button>
   <button id="turnL" aria-label="Turn camera left">⟲</button>
   <button id="turnR" aria-label="Turn camera right">⟳</button>
   <button id="runB">Run</button>
+  <button id="jumpB">Jump</button>
+  <button id="talkB">Talk</button>
 </div>
-<div id="hint">WASD / arrows: walk · Shift: run<br>C: switch view · Q / E: turn camera<br>Phone: drag to walk</div>
+<div id="hint">WASD / arrows: walk · Shift: run · Space: jump<br>E: talk / meow · C: switch view · Z / X: turn camera</div>
 <script type="module" src="hd2d.js"></script>
 </body>
 </html>

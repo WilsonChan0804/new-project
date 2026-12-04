@@ -197,7 +197,7 @@ function makeMaterials() {
 }
 
 // ---------------------------------------------------------------- helpers
-export const world = { group: new THREE.Group(), blocks: [], occluders: [], walls: [], lights: [], motes: [], beams: [], floorRects: [] };
+export const world = { group: new THREE.Group(), solids: [], occluders: [], walls: [], lights: [], motes: [], beams: [], floorRects: [] };
 const add = (m, parent = world.group) => { parent.add(m); return m; };
 function shadowy(o, cast = true, recv = true) { o.traverse(c => { if (c.isMesh) { c.castShadow = cast; c.receiveShadow = recv; } }); return o; }
 
@@ -220,7 +220,10 @@ function cyl(px, py, rTop, rBot, y0, y1, mat, seg = 16, parent) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, y1 - y0, seg), mat);
   m.position.set(X(px), (y0 + y1) / 2, Z(py)); return shadowy(add(m, parent));
 }
-const block = r => world.blocks.push(r);
+// solids: a footprint (plan px) and a height range (m). top: the cats can stand on it.
+// The cats walk under anything that starts above them, and crawl under things that start low.
+const solid = (r, y0, y1, top = true) => world.solids.push({ r, y0, y1, top });
+const block = r => solid(r, 0, 4, false);
 
 // floor plane with UVs in metres
 function floorRect(r, tex, scale = [2, 1], y = 0) {
@@ -288,10 +291,13 @@ function doorLeaf(r, h, mat, knobs = false) {
   shadowy(g); add(g); world.walls.push({ g, r, h: 1 }); block(r);
 }
 // tall furniture fades out when it stands between the camera and the cat
-function occluder(r, ...meshes) {
-  for (const m of meshes) m.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; } });
-  world.occluders.push({ r, meshes, o: 1 });
+function occluder(r, ...meshes) { fade(r, 2.2, meshes); }
+function fade(r, top, meshes) {
+  for (const m of meshes) m.traverse(c => { if (c.isMesh) { c.material = c.material.clone(); c.material.transparent = true; c.userData.glow = c.material.emissiveIntensity; } });
+  world.occluders.push({ r, meshes, o: 1, top });
 }
+// everything a builder function adds fades out when a cat is hidden under or behind it
+function fades(r, top, build) { const n = world.group.children.length; const out = build(); fade(r, top, world.group.children.slice(n)); return out; }
 
 // ---------------------------------------------------------------- props
 function plant(px, py, size = 1, { pot = M.terracotta, y0 = 0, leaves = 22 } = {}) {
@@ -307,7 +313,7 @@ function plant(px, py, size = 1, { pot = M.terracotta, y0 = 0, leaves = 22 } = {
     const leaf = new THREE.Mesh(leafGeo, M.leaf[Math.floor(rnd() * M.leaf.length)]);
     leaf.scale.set(len * .7, len, 1); leaf.rotation.x = -up; leaf.position.y = rnd() * .35 * size; stem.add(leaf);
   }
-  shadowy(g); block([px - pr / S, py - pr / S, px + pr / S, py + pr / S]);
+  shadowy(g); solid([px - pr / S, py - pr / S, px + pr / S, py + pr / S], y0, y0 + ph + .3 * size, false);
   return g;
 }
 function flowers(px, py, y0, n = 9, cols = [0, 1, 2]) {
@@ -342,9 +348,13 @@ function chair(px, py, face, mat = M.woodMid) { // face: direction the sitter lo
   const back = new THREE.Mesh(new RoundedBoxGeometry(.4, .4, .04, 2, .02), mat); back.position.set(0, .68, -.18); g.add(back);
   for (const [dx, dz] of [[-.17, -.17], [.17, -.17], [.17, .17], [-.17, .17]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(.035, .44, .035), M.woodDark); l.position.set(dx, .22, dz); g.add(l); }
   shadowy(g);
+  solid([px - 13, py - 13, px + 13, py + 13], .42, .47);
+  const bx = px - .18 * Math.sin(face) / S, by = py - .18 * Math.cos(face) / S, side = Math.abs(Math.sin(face)) > .5;
+  solid(side ? [bx - 2, py - 13, bx + 2, py + 13] : [px - 13, by - 2, px + 13, by + 2], .47, .88, false);
 }
 function table(r, h, top = M.woodLight, legs = M.woodDark, round = false) {
   const w = L(r[2] - r[0]), d = L(r[3] - r[1]), cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2;
+  solid(r, h - .045, h);
   if (round) { const t = cyl(cx, cy, w / 2, w / 2, h - .04, h, top, 28); t.scale.z = d / w; cyl(cx, cy, .03, .05, 0, h - .04, legs, 10); cyl(cx, cy, .18, .2, 0, .03, legs, 20); }
   else {
     box(r, h - .045, h, top, { round: .015 });
@@ -361,21 +371,25 @@ function books(x0, x1, py, y0, depth, alongZ = false) { // a row of books on a s
   }
 }
 function bed(r, headSide, duvet, { pillow = M.white } = {}) { // headSide: 'e' | 's'
-  box(r, 0, .3, M.woodMid, { round: .03 });
+  box(r, .17, .3, M.woodMid, { round: .03 });
+  for (const [x, y] of [[r[0] + 4, r[1] + 4], [r[2] - 4, r[1] + 4], [r[2] - 4, r[3] - 4], [r[0] + 4, r[3] - 4]]) boxAt(x, y, .05, .05, 0, .17, M.woodDark);
   const inset = [r[0] + 2, r[1] + 2, r[2] - 2, r[3] - 2];
   box(inset, .3, .5, M.white, { round: .05 });
   // duvet covering the foot two thirds
   const dv = headSide === 'e' ? [r[0] - 1, r[1] - 1, r[2] - (r[2] - r[0]) * .3, r[3] + 1] : [r[0] - 1, r[1] - 1, r[2] + 1, r[3] - (r[3] - r[1]) * .3];
   const duv = box(dv, .44, .58, std({ map: duvet, roughness: 1 }), { round: .05 });
   // pillows
-  if (headSide === 'e') { for (const f of [.27, .73]) boxAt(r[2] - 14, r[1] + (r[3] - r[1]) * f, .32, .5, .5, .64, pillow, .06); box([r[2] - 4, r[1], r[2] + 2, r[3]], 0, 1.0, M.woodDark, { round: .02 }); }
-  else { for (const f of [.27, .73]) boxAt(r[0] + (r[2] - r[0]) * f, r[3] - 14, .55, .32, .5, .64, pillow, .06); box([r[0], r[3] - 4, r[2], r[3] + 2], 0, 1.0, M.woodDark, { round: .02 }); }
-  block(r); return duv;
+  const hb = headSide === 'e' ? [r[2] - 4, r[1], r[2] + 2, r[3]] : [r[0], r[3] - 4, r[2], r[3] + 2];
+  if (headSide === 'e') for (const f of [.27, .73]) boxAt(r[2] - 14, r[1] + (r[3] - r[1]) * f, .32, .5, .5, .64, pillow, .06);
+  else for (const f of [.27, .73]) boxAt(r[0] + (r[2] - r[0]) * f, r[3] - 14, .55, .32, .5, .64, pillow, .06);
+  box(hb, 0, 1.0, M.woodDark, { round: .02 });
+  solid(r, .17, .58); solid(hb, 0, 1.0); return duv;
 }
 function sofa(r, face, mat = M.blue, cushions = [M.mustard, M.orange]) { // face: 'w' | 'n'
-  box(r, .05, .42, mat, { round: .06 });
-  if (face === 'w') { box([r[2] - 12, r[1], r[2], r[3]], .05, .85, mat, { round: .06 }); box([r[0], r[1], r[2], r[1] + 10], .05, .62, mat, { round: .06 }); box([r[0], r[3] - 10, r[2], r[3]], .05, .62, mat, { round: .06 }); }
-  else { box([r[0], r[3] - 12, r[2], r[3]], .05, .85, mat, { round: .06 }); box([r[0], r[1], r[0] + 10, r[3]], .05, .62, mat, { round: .06 }); box([r[2] - 10, r[1], r[2], r[3]], .05, .62, mat, { round: .06 }); }
+  const back = face === 'w' ? [r[2] - 12, r[1], r[2], r[3]] : [r[0], r[3] - 12, r[2], r[3]];
+  const arms = face === 'w' ? [[r[0], r[1], r[2], r[1] + 10], [r[0], r[3] - 10, r[2], r[3]]] : [[r[0], r[1], r[0] + 10, r[3]], [r[2] - 10, r[1], r[2], r[3]]];
+  box(r, .17, .42, mat, { round: .06 }); box(back, .17, .85, mat, { round: .06 }); for (const a of arms) box(a, .17, .62, mat, { round: .06 });
+  solid(r, .17, .5); solid(back, .17, .85); for (const a of arms) solid(a, .17, .62);
   // seat cushions and throw pillows
   const n = face === 'w' ? 3 : 2;
   for (let i = 0; i < n; i++) {
@@ -385,12 +399,11 @@ function sofa(r, face, mat = M.blue, cushions = [M.mustard, M.orange]) { // face
   const pil = (px, py, rot, mat2) => { const m = boxAt(px, py, .36, .1, .5, .82, mat2, .05); m.rotation.y = rot; m.rotation.x = face === 'n' ? -.25 : 0; m.rotation.z = face === 'w' ? .25 : 0; };
   if (face === 'w') { pil(r[2] - 17, r[1] + 22, Math.PI / 2, cushions[0]); pil(r[2] - 17, r[1] + 46, Math.PI / 2 + .2, cushions[1]); pil(r[2] - 17, r[3] - 24, Math.PI / 2 - .2, cushions[0]); }
   else { pil(r[0] + 24, r[3] - 17, .15, cushions[1]); pil(r[2] - 26, r[3] - 17, -.1, cushions[0]); }
-  for (const [x, y] of [[r[0] + 4, r[1] + 4], [r[2] - 4, r[1] + 4], [r[2] - 4, r[3] - 4], [r[0] + 4, r[3] - 4]]) boxAt(x, y, .04, .04, 0, .05, M.woodDark);
-  block(r);
+  for (const [x, y] of [[r[0] + 4, r[1] + 4], [r[2] - 4, r[1] + 4], [r[2] - 4, r[3] - 4], [r[0] + 4, r[3] - 4]]) boxAt(x, y, .05, .05, 0, .17, M.woodDark);
 }
 function cabinet(r, h, mat = M.woodMid, { top = M.woodLight } = {}) {
   const a = box(r, 0, h, mat, { round: .01 }), b = box([r[0] - .5, r[1] - .5, r[2] + .5, r[3] + .5], h, h + .03, top);
-  block(r); if (h > 1.4) occluder(r, a, b);
+  solid(r, 0, h + .03); if (h > 1.4) occluder(r, a, b);
 }
 
 // the outline of the flat: the space south-east of the hall is a neighbour's, so it stays outside
@@ -441,28 +454,28 @@ export function buildWorld() {
   // ---------------- living room
   rug([150, 368, 288, 505], TEX.rugLiving);
   cabinet([89, 372, 120, 462], .5, M.woodMid);
-  boxAt(97, 417, .05, 1.25, .55, 1.25, M.black, .01); const scr = boxAt(99, 417, .01, 1.18, .58, 1.22, M.screen); scr.castShadow = false;
+  boxAt(97, 417, .05, 1.25, .55, 1.25, M.black, .01); solid([94, 378, 100, 456], .53, 1.25, false); const scr = boxAt(99, 417, .01, 1.18, .58, 1.22, M.screen); scr.castShadow = false;
   lantern(105, 452, .53, 1.4);
   plant(104, 384, .45, { y0: .53, pot: M.potCream });
-  table([212, 382, 252, 448], .42, M.marble, M.woodDark, true);
+  fades([212, 382, 252, 448], .42, () => table([212, 382, 252, 448], .42, M.marble, M.woodDark, true));
   flowers(232, 405, .42, 11, [2, 0, 1]);
   boxAt(236, 432, .16, .22, .42, .46, M.book[1]);
-  sofa([298, 360, 353, 486], 'w');
-  sofa([180, 486, 266, 544], 'n');
-  lamp(287, 352, 0, { r: .17, h: .22, stand: 1.25, light: 2.0, dist: 4.5 });
+  fades([298, 360, 353, 486], .85, () => sofa([298, 360, 353, 486], 'w'));
+  fades([180, 486, 266, 544], .85, () => sofa([180, 486, 266, 544], 'n'));
+  lamp(287, 352, 0, { r: .17, h: .22, stand: 1.25, light: 2.0, dist: 4.5 }); solid([282, 347, 292, 357], 0, 1.6, false);
   plant(105, 357, 1.3); plant(340, 502, 1.1, { pot: M.potCream }); plant(102, 600, 1.0, { pot: M.potCream }); plant(343, 700, .8);
   // dining
-  table([167, 600, 247, 652], .76);
+  fades([167, 600, 247, 652], .76, () => table([167, 600, 247, 652], .76));
   flowers(207, 626, .76, 9, [0, 3, 2]);
   chair(188, 590, 0); chair(224, 590, 0); chair(188, 662, Math.PI); chair(224, 662, Math.PI); chair(156, 626, -Math.PI / 2); chair(258, 626, Math.PI / 2);
   const cord = cyl(207, 626, .005, .005, 1.55, 2.4, M.black, 4), pend = cyl(207, 626, .08, .2, 1.4, 1.58, M.shade, 18); pend.castShadow = false; occluder([195, 614, 219, 638], cord, pend);
-  { const l = new THREE.PointLight('#ffbf70', 2.2, 4.2, 1.5); l.position.set(X(207), 1.38, Z(626)); add(l); world.lights.push(l); }
+  { const l = new THREE.PointLight('#ffbf70', 2.2, 4.2, 1.5); l.position.set(X(207), 1.38, Z(626)); add(l); world.lights.push(l); world.pendant = { meshes: [cord, pend], light: l }; }
   // kitchen along the south wall
-  box([129, 695, 335, 735], 0, .86, M.cream, { round: .01 }); box([129, 692, 335, 735], .86, .9, M.marble); block([87, 692, 335, 735]);
-  occluder([87, 690, 131, 735], box([87, 690, 131, 735], 0, 1.85, std({ color: '#e9e4da', roughness: .4 }), { round: .02 }), boxAt(126, 703, .02, .02, .9, 1.5, M.metal)); // fridge
+  box([129, 695, 335, 735], 0, .86, M.cream, { round: .01 }); box([129, 692, 335, 735], .86, .9, M.marble); solid([129, 692, 335, 735], 0, .9);
+  occluder([87, 690, 131, 735], box([87, 690, 131, 735], 0, 1.85, std({ color: '#e9e4da', roughness: .4 }), { round: .02 }), boxAt(126, 703, .02, .02, .9, 1.5, M.metal)); solid([87, 690, 131, 735], 0, 1.85); // fridge
   boxAt(192, 712, .5, .45, .9, .91, M.black); for (const [dx, dy] of [[-8, -6], [8, -6], [-8, 7], [8, 7]]) cyl(192 + dx, 712 + dy, .07, .07, .91, .915, M.metal, 16);
   boxAt(282, 712, .5, .36, .89, .9, M.metal); cyl(282, 728, .012, .012, .9, 1.18, M.metal, 8);
-  occluder([131, 722, 335, 735], box([131, 722, 335, 735], 1.45, 2.15, M.cream, { round: .01 }), ...[0, 1, 2, 3, 4, 5].map(i => boxAt(148 + i * 34, 720, .03, .02, 1.5, 1.55, M.metal))); // wall cupboards
+  occluder([131, 722, 335, 735], box([131, 722, 335, 735], 1.45, 2.15, M.cream, { round: .01 }), ...[0, 1, 2, 3, 4, 5].map(i => boxAt(148 + i * 34, 720, .03, .02, 1.5, 1.55, M.metal))); solid([131, 722, 335, 735], 1.45, 2.15); // wall cupboards
   { const l = new THREE.PointLight('#ffd29a', 1.1, 2.4, 1.6); l.position.set(X(232), 1.35, Z(712)); add(l); world.lights.push(l); }
   plant(318, 713, .5, { pot: M.potCream, y0: .9 }); flowers(150, 712, .9, 5, [4, 2]);
 
@@ -480,12 +493,12 @@ export function buildWorld() {
   cabinet([441, 612, 456, 702], .85, M.woodMid);
   lamp(449, 628, .88, { r: .08, h: .12, stand: .2, light: 1.6, dist: 3.5 });
   plant(372, 726, .9); plant(449, 690, .55, { y0: .88, pot: M.potCream });
-  cyl(447, 724, .07, .07, 0, .45, M.terracotta, 12); for (const a of [0, 1.4, 3]) { const u = cyl(447 + Math.cos(a) * 2, 724 + Math.sin(a) * 2, .012, .012, .3, .95, M.book[(a * 2 | 0) % 7], 6); u.rotation.z = .08 * Math.cos(a); }
+  cyl(447, 724, .07, .07, 0, .45, M.terracotta, 12); solid([440, 717, 454, 731], 0, .95, false); for (const a of [0, 1.4, 3]) { const u = cyl(447 + Math.cos(a) * 2, 724 + Math.sin(a) * 2, .012, .012, .3, .95, M.book[(a * 2 | 0) % 7], 6); u.rotation.z = .08 * Math.cos(a); }
   { const l = new THREE.PointLight('#ffcf90', 1.21, 3.5, 1.6); l.position.set(X(590), 2.2, Z(420)); add(l); world.lights.push(l); }
   plant(612, 525, .8, { pot: M.potCream });
 
   // ---------------- bedroom 2
-  bed([407, 279, 540, 380], 'e', TEX.daisy);
+  fades([407, 279, 540, 380], .62, () => bed([407, 279, 540, 380], 'e', TEX.daisy));
   cabinet([518, 247, 543, 274], .5); cabinet([518, 384, 543, 410], .5);
   lamp(530, 260, .53, { r: .09, h: .13, stand: .15 }); plant(530, 398, .45, { y0: .53, pot: M.potCream });
   rug([395, 400, 475, 462], TEX.roundRug, .012, true);
@@ -495,32 +508,37 @@ export function buildWorld() {
 
   // ---------------- master bedroom
   rug([392, 62, 528, 214], TEX.rugLiving);
-  bed([410, 87, 512, 222], 's', TEX.navyFlower);
+  fades([410, 87, 512, 222], .62, () => bed([410, 87, 512, 222], 's', TEX.navyFlower));
   cabinet([378, 198, 405, 224], .5); cabinet([515, 198, 542, 224], .5);
   lamp(391, 210, .53, { r: .09, h: .13, stand: .15 }); lamp(528, 210, .53, { r: .09, h: .13, stand: .15 });
   cabinet([708, 166, 755, 292], 2.1, M.woodMid, { top: M.woodMid });
   world.occluders.at(-1).meshes.push(...[172, 202, 232, 262].map(y => boxAt(707, y + 15, .02, .02, 1.0, 1.15, M.metal.clone())));
-  cabinet([545, 48, 598, 72], .8, M.woodLight); boxAt(571, 52, .5, .03, .85, 1.45, std({ color: '#d7e7ef', metalness: .7, roughness: .1 }));
+  cabinet([545, 48, 598, 72], .8, M.woodLight); boxAt(571, 52, .5, .03, .85, 1.45, std({ color: '#d7e7ef', metalness: .7, roughness: .1 })); solid([546, 49, 596, 54], .83, 1.45, false);
+  cabinet([688, 200, 707, 242], 1.12, M.woodLight, { top: M.woodMid });
+  for (const y of [.3, .65, .95]) boxAt(687, 221, .02, .12, y, y + .03, M.metal);
+  cyl(673, 221, .13, .13, .4, .45, M.mustard, 18); cyl(673, 221, .1, .1, 0, .4, M.woodDark, 10); solid([665, 213, 681, 229], 0, .45);
   plant(374, 60, 1.1); plant(585, 140, .9, { pot: M.potCream });
   { const g = new THREE.Mesh(new THREE.TorusGeometry(.2, .08, 10, 24), std({ color: '#e8b8a0' })); g.rotation.x = -Math.PI / 2; g.position.set(X(660), .08, Z(255)); shadowy(add(g)); const c = cyl(660, 255, .2, .2, 0, .06, std({ color: '#f3d9c8' }), 20); }
 
   // ---------------- ensuite
-  { const t = cyl(637, 84, .17, .14, 0, .4, M.porcelain, 18); t.scale.z = 1.3; boxAt(637, 62, .38, .15, .4, .75, M.porcelain, .03); block([622, 50, 652, 108]); }
+  { const t = cyl(637, 84, .17, .14, 0, .4, M.porcelain, 18); t.scale.z = 1.3; boxAt(637, 62, .38, .15, .4, .75, M.porcelain, .03); solid([626, 70, 648, 106], 0, .4); solid([626, 55, 648, 68], 0, .75); }
   cabinet([658, 47, 698, 70], .82, M.white, { top: M.marble }); cyl(678, 58, .13, .1, .85, .9, M.porcelain, 18);
-  box([710, 75, 755, 152], 0, .06, M.porcelain); { const gw = box([708, 75, 711, 152], .06, 2.0, M.glass); gw.castShadow = false; } block([708, 75, 757, 152]);
+  box([710, 75, 755, 152], 0, .06, M.porcelain); { const gw = box([708, 75, 711, 152], .06, 2.0, M.glass); gw.castShadow = false; } solid([708, 75, 711, 152], 0, 2, false); solid([711, 75, 757, 152], 0, .06);
   cyl(740, 82, .06, .06, 1.9, 1.93, M.metal, 12);
 
   // ---------------- bathroom
-  box([631, 305, 738, 345], 0, .55, M.porcelain, { round: .04 }); box([637, 310, 732, 340], .4, .56, std({ color: '#cfe6ee', roughness: .1 })); block([631, 303, 740, 347]);
+  for (const r of [[631, 303, 738, 311], [631, 339, 738, 347], [631, 303, 638, 347], [731, 303, 738, 347]]) { const m = box(r, 0, .55, M.porcelain, { round: .015 }); solid(r, 0, .55); if (r[1] === 339) fade([631, 300, 738, 347], .55, [m]); }
+  box([638, 311, 731, 339], 0, .12, std({ color: '#dceff4', roughness: .2 })); solid([638, 311, 731, 339], 0, .12);
+  for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.03 + (i % 3) * .015, 10, 8), new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: .55, roughness: .1 })); b.position.set(X(650 + i * 9), .15 + (i % 2) * .03, Z(318 + (i * 7) % 18)); add(b); }
   cabinet([733, 360, 756, 398], .82, M.white, { top: M.marble }); cyl(744, 379, .1, .08, .85, .9, M.porcelain, 16);
-  { const t = cyl(720, 425, .16, .13, 0, .4, M.porcelain, 18); t.scale.x = 1.3; boxAt(744, 425, .15, .38, .4, .75, M.porcelain, .03); block([705, 405, 757, 445]); }
+  { const t = cyl(720, 425, .16, .13, 0, .4, M.porcelain, 18); t.scale.x = 1.3; boxAt(744, 425, .15, .38, .4, .75, M.porcelain, .03); solid([705, 410, 738, 440], 0, .4); solid([738, 410, 755, 440], 0, .75); }
   rug([655, 360, 705, 395], TEX.runner);
   plant(645, 432, .6, { pot: M.potCream });
   { const l = new THREE.PointLight('#fff0d8', 1.38, 3.2, 1.6); l.position.set(X(690), 2.2, Z(380)); add(l); world.lights.push(l); }
 
   // ---------------- cupboard
   boxAt(698, 509, .58, .58, 0, .86, M.porcelain, .03); { const d = cyl(698, 520, .17, .17, .3, .62, M.black, 20); d.rotation.x = Math.PI / 2; d.position.y = .45; d.position.z = Z(527); }
-  cyl(698, 470, .22, .22, 0, 1.7, std({ color: '#d8d2c6' }), 20); block([678, 455, 720, 538]);
+  occluder([676, 448, 720, 492], cyl(698, 470, .22, .22, 0, 1.7, std({ color: '#d8d2c6' }), 20)); solid([679, 490, 717, 528], 0, .86); solid([680, 456, 716, 488], 0, 1.7);
 
   // paintings: [x, y, facing, art, width m, height m]  facing: n e s w = the way the picture looks
   const pics = [[354, 420, 'w', 0, .55, .4], [354, 455, 'w', 2, .35, .28], [363, 660, 'e', 1, .45, .34], [363, 595, 'e', 3, .32, .26],
@@ -563,5 +581,22 @@ export function buildWorld() {
 // ---------------------------------------------------------------- walking
 const inR = (r, x, y) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
 export function roomAt(px, py) { const f = world.floorRects.find(f => inR(f.r, px, py)); return f ? f.id : null; }
-const openAt = (px, py) => (world.floorRects.some(f => inR(f.r, px, py)) || DOORS.some(d => inR(d, px, py))) && !world.blocks.some(b => inR(b, px, py));
-export function free(px, py, rad = 9) { return openAt(px, py) && openAt(px - rad, py) && openAt(px + rad, py) && openAt(px, py - rad * .6) && openAt(px, py + rad * .6); }
+const onFloor = (px, py) => world.floorRects.some(f => inR(f.r, px, py)) || DOORS.some(d => inR(d, px, py));
+const pts = (px, py, rad) => [[px, py], [px - rad, py], [px + rad, py], [px, py - rad * .6], [px, py + rad * .6]];
+// the highest surface under a point that a cat at height y can stand on (it steps up small bumps)
+// (the cat stands on something when any part of its footprint is on it, so it never ends up inside furniture)
+export function groundAt(px, py, y, step = .06, rad = 9) {
+  if (!onFloor(px, py)) return -1;
+  let g = 0;
+  for (const s of world.solids) if (s.top && s.y1 <= y + step && s.y1 > g && pts(px, py, rad).some(([x, z]) => inR(s.r, x, z))) g = s.y1;
+  return g;
+}
+// is a body from height y to y + h (metres) in the way of anything at this spot?
+export function blocked(px, py, y, h, rad = 9) {
+  for (const [x, z] of pts(px, py, rad)) {
+    if (!onFloor(x, z)) return true;
+    for (const s of world.solids) if (s.y0 < y + h && s.y1 > y + .02 && inR(s.r, x, z)) return true;
+  }
+  return false;
+}
+export const free = (px, py, y = 0) => !blocked(px, py, y, .28);
