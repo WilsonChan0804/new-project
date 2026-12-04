@@ -1,0 +1,12 @@
+{
+  "name": "my-home-adventure",
+  "private": true,
+  "description": "Builds the HD-2D preview of the home (game/hd2d).",
+  "scripts": {
+    "build": "esbuild game/hd2d/src/main.js --bundle --minify --format=esm --outfile=game/hd2d/hd2d.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "three": "0.187.0"
+  }
+}
