@@ -31,15 +31,25 @@
   #end.on { display: grid; }
   #end .card { background: #fff6e0; border: 3px solid #8a6a3a; border-radius: 18px; padding: 22px 28px; text-align: center; max-width: 86vw; box-shadow: 0 6px 0 #0004; animation: pop .6s ease; }
   #end h2 { margin: 0 0 6px; font-size: 32px; color: #b5532f; } #end p { margin: 0 0 14px; font-size: 18px; }
+  #energy { right: 14px; top: 58px; padding: 7px 10px; font-size: 13px; min-width: 190px; }
+  #energy .row { display: flex; align-items: center; gap: 7px; padding: 2px 4px; border-radius: 7px; opacity: .75; }
+  #energy .row.on { background: #fff3cf; opacity: 1; font-weight: 600; }
+  #energy .nm { width: 76px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #energy .bar { flex: 1; height: 9px; background: #0002; border-radius: 6px; overflow: hidden; min-width: 60px; } #energy .bar i { display: block; height: 100%; width: 100%; transition: background .3s; }
+  #energy .st { width: 48px; text-align: right; font-size: 11px; color: #7a5a35; }
+  #qChores { margin-top: 4px; color: #6a4a25; font-size: 12px; }
+  #toast { left: 50%; top: 12px; transform: translateX(-50%); padding: 6px 14px; font-size: 14px; font-weight: 600; max-width: 70vw; text-align: center; }
   #jumpB { background: #f2b6a0 !important; } #talkB { background: #bfe0b0 !important; }
   @media (pointer: coarse) { #hint { display: none; } }
-  @media (max-width: 700px) { #hint { display: none; } #title b { font-size: 16px; } #bar { bottom: 10px; } }
+  @media (max-width: 700px) { #hint { display: none; } #energy { top: 50px; min-width: 150px; font-size: 11px; } #energy .nm { width: 58px; } #title b { font-size: 16px; } #bar { bottom: 10px; } }
 </style>
 </head>
 <body data-sprites="../paper/">
 <canvas id="c"></canvas>
 <div id="title" class="panel"><b>My Home Adventure</b><span>Find our little friends!</span></div>
-<div id="quest" class="panel"><b>Friends found <span class="n" id="count">0 / 2</span></b><div id="qText"></div></div>
+<div id="quest" class="panel"><b>Friends found <span class="n" id="count">0 / 2</span></b><div id="qText"></div><div id="qChores"></div></div>
+<div id="energy" class="panel"><div class="row" id="e0"><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div><div class="row" id="e1"><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div></div>
+<div id="toast" class="panel" hidden></div>
 <div id="tag" hidden>Talk</div>
 <div id="dlg" class="panel" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext">Next</button></div>
 <div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again">Keep playing</button></div></div>
@@ -51,9 +61,11 @@
   <button id="turnR" aria-label="Turn camera right">⟳</button>
   <button id="runB">Run</button>
   <button id="jumpB">Jump</button>
-  <button id="talkB">Talk</button>
+  <button id="talkB">Action</button>
+  <button id="swapB">Switch cat</button>
+  <button id="stayB">Stay / Follow</button>
 </div>
-<div id="hint">WASD / arrows: walk · Shift: run · Space: jump<br>E: talk / meow · C: switch view · Z / X: turn camera</div>
+<div id="hint">WASD / arrows: walk · Shift: run · Space: jump<br>E: talk / swipe / eat / nap · Q: switch cat · R: stay / follow<br>C: switch view · Z / X: turn camera</div>
 <script type="module" src="hd2d.js"></script>
 </body>
 </html>

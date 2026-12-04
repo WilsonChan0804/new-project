@@ -2,6 +2,7 @@
 // All positions are given in pixels of that plan; 66 plan pixels = 1 metre.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { buildLiving } from './living.js';
 
 export const S = 1 / 66, CX = 410, CY = 400;
 export const X = px => (px - CX) * S, Z = py => (py - CY) * S, L = px => px * S;
@@ -65,20 +66,19 @@ function noise(g, w, h, cols, n) { for (let i = 0; i < n; i++) { g.fillStyle = c
 
 export const TEX = {};
 function makeTextures() {
-  // honey wood planks running east-west; one texture tile = 2 m x 1 m
-  TEX.wood = canvasTex(96, 48, (g, w, h) => {
-    const base = ['#c98d52', '#bf8248', '#d29a5c', '#c4884d', '#b97c44', '#cf9457'];
-    for (let row = 0; row < 6; row++) {
-      let x = -Math.floor(rnd() * 40);
-      while (x < w) {
-        const len = 30 + Math.floor(rnd() * 34), col = base[Math.floor(rnd() * base.length)];
-        g.fillStyle = col; g.fillRect(x, row * 8, len, 8);
-        g.fillStyle = shade(col, .05); g.fillRect(x, row * 8, len, 1);
-        for (let k = 0; k < 5; k++) { g.fillStyle = shade(col, -.05); g.fillRect(x + Math.floor(rnd() * len), row * 8 + 2 + Math.floor(rnd() * 5), 3 + Math.floor(rnd() * 6), 1); }
-        g.fillStyle = '#8a5a30'; g.fillRect(x + len - 1, row * 8, 1, 8);
-        x += len;
+  // pale oak planks running north-south, as in the living room; one texture tile = 1 m x 2.4 m
+  TEX.wood = canvasTex(40, 96, (g, w, h) => {
+    const base = ['#e2bf90', '#d9b282', '#e8c89c', '#d6ab78', '#dfb98a', '#e5c495'];
+    for (let col = 0; col < 5; col++) {
+      let y = -Math.floor(rnd() * 50);
+      while (y < h) {
+        const len = 36 + Math.floor(rnd() * 40), c = base[Math.floor(rnd() * base.length)];
+        g.fillStyle = c; g.fillRect(col * 8, y, 8, len);
+        for (let k = 0; k < 6; k++) { g.fillStyle = shade(c, rnd() < .5 ? -.035 : .03); g.fillRect(col * 8 + 1 + Math.floor(rnd() * 6), y + Math.floor(rnd() * len), 1, 4 + Math.floor(rnd() * 10)); }
+        g.fillStyle = '#b8936a'; g.fillRect(col * 8, y + len - 1, 8, 1);
+        y += len;
       }
-      g.fillStyle = '#9a6536'; g.fillRect(0, row * 8 + 7, w, 1);
+      g.fillStyle = '#c29d72'; g.fillRect(col * 8 + 7, 0, 1, h);
     }
   });
   TEX.carpet = canvasTex(32, 32, (g, w, h) => { g.fillStyle = '#d9c8b0'; g.fillRect(0, 0, w, h); noise(g, w, h, ['#cfbda4', '#e2d3bd', '#d3c1a8', '#c9b79e'], 500); });
@@ -95,13 +95,10 @@ function makeTextures() {
     for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { const col = ['#cbbfac', '#c3b7a3', '#d2c7b5'][Math.floor(rnd() * 3)]; g.fillStyle = col; g.fillRect(x * 16 + 1, y * 16 + 1, 15, 15); }
     noise(g, w, h, ['#b3a794', '#d8cebe'], 120);
   });
-  // wall: 1 m wide x 2.4 m tall: skirting, sage panelling to 0.9 m, a rail, warm plaster above
+  // wall: 1 m wide x 2.4 m tall: warm white paint over a white skirting board
   TEX.wall = canvasTex(32, 77, (g, w, h) => {
-    g.fillStyle = '#f1e3c8'; g.fillRect(0, 0, w, h); noise(g, w, 48, ['#ead9bb', '#f6ead4', '#eedfc3'], 260);
-    g.fillStyle = '#b9c7a5'; g.fillRect(0, 48, w, 26);
-    for (let x = 0; x < w; x += 8) { g.fillStyle = '#a7b793'; g.fillRect(x, 50, 1, 22); g.fillStyle = '#c8d4b5'; g.fillRect(x + 1, 50, 1, 22); }
-    g.fillStyle = '#8c6a46'; g.fillRect(0, 46, w, 2); g.fillStyle = '#a98258'; g.fillRect(0, 46, w, 1);
-    g.fillStyle = '#7a5636'; g.fillRect(0, 73, w, 4); g.fillStyle = '#946a44'; g.fillRect(0, 73, w, 1);
+    g.fillStyle = '#f1ede6'; g.fillRect(0, 0, w, h); noise(g, w, 73, ['#ece7df', '#f5f2ec', '#efebe3'], 240);
+    g.fillStyle = '#d9d4cb'; g.fillRect(0, 72, w, 1); g.fillStyle = '#fbfaf7'; g.fillRect(0, 73, w, 4); g.fillStyle = '#e6e2da'; g.fillRect(0, 76, w, 1);
   });
   TEX.bathWall = canvasTex(32, 77, (g, w, h) => {
     g.fillStyle = '#f4efe4'; g.fillRect(0, 0, w, h); noise(g, w, 40, ['#ece5d8', '#faf6ee'], 160);
@@ -437,9 +434,9 @@ export function buildWorld() {
   makeTextures(); makeMaterials();
   forest();
   // floors
-  const floorTex = { wood: [TEX.wood, [2, 1]], carpet: [TEX.carpet, [1, 1]], tile: [TEX.tile, [1, 1]], stone: [TEX.stone, [1, 1]] };
+  const floorTex = { wood: [TEX.wood, [1, 2.4]], carpet: [TEX.carpet, [1, 1]], tile: [TEX.tile, [1, 1]], stone: [TEX.stone, [1, 1]] };
   for (const [id, room] of Object.entries(ROOMS)) for (const f of room.floor) { floorRect(f, ...floorTex[room.mat]); world.floorRects.push({ id, r: f }); }
-  for (const d of DOORS) floorRect(d, TEX.wood, [2, 1], .001);
+  for (const d of DOORS) floorRect(d, TEX.wood, [1, 2.4], .001);
   for (const r of FLAT) box(r, -.02, -.005, M.wallTop); // under the walls
   // walls (bathrooms get tiles)
   const wallMat = std({ map: TEX.wall, roughness: .9 }), bathMat = std({ map: TEX.bathWall, roughness: .6 });
@@ -451,33 +448,8 @@ export function buildWorld() {
   doorLeaf([540, 415, 544, 470], 2.05, M.cream);    // bedroom 2 door, open
   doorLeaf([609, 240, 613, 297], 2.05, M.cream);    // master door, open
 
-  // ---------------- living room
-  rug([150, 368, 288, 505], TEX.rugLiving);
-  cabinet([89, 372, 120, 462], .5, M.woodMid);
-  boxAt(97, 417, .05, 1.25, .55, 1.25, M.black, .01); solid([94, 378, 100, 456], .53, 1.25, false); const scr = boxAt(99, 417, .01, 1.18, .58, 1.22, M.screen); scr.castShadow = false;
-  lantern(105, 452, .53, 1.4);
-  plant(104, 384, .45, { y0: .53, pot: M.potCream });
-  fades([212, 382, 252, 448], .42, () => table([212, 382, 252, 448], .42, M.marble, M.woodDark, true));
-  flowers(232, 405, .42, 11, [2, 0, 1]);
-  boxAt(236, 432, .16, .22, .42, .46, M.book[1]);
-  fades([298, 360, 353, 486], .85, () => sofa([298, 360, 353, 486], 'w'));
-  fades([180, 486, 266, 544], .85, () => sofa([180, 486, 266, 544], 'n'));
-  lamp(287, 352, 0, { r: .17, h: .22, stand: 1.25, light: 2.0, dist: 4.5 }); solid([282, 347, 292, 357], 0, 1.6, false);
-  plant(105, 357, 1.3); plant(340, 502, 1.1, { pot: M.potCream }); plant(102, 600, 1.0, { pot: M.potCream }); plant(343, 700, .8);
-  // dining
-  fades([167, 600, 247, 652], .76, () => table([167, 600, 247, 652], .76));
-  flowers(207, 626, .76, 9, [0, 3, 2]);
-  chair(188, 590, 0); chair(224, 590, 0); chair(188, 662, Math.PI); chair(224, 662, Math.PI); chair(156, 626, -Math.PI / 2); chair(258, 626, Math.PI / 2);
-  const cord = cyl(207, 626, .005, .005, 1.55, 2.4, M.black, 4), pend = cyl(207, 626, .08, .2, 1.4, 1.58, M.shade, 18); pend.castShadow = false; occluder([195, 614, 219, 638], cord, pend);
-  { const l = new THREE.PointLight('#ffbf70', 2.2, 4.2, 1.5); l.position.set(X(207), 1.38, Z(626)); add(l); world.lights.push(l); world.pendant = { meshes: [cord, pend], light: l }; }
-  // kitchen along the south wall
-  box([129, 695, 335, 735], 0, .86, M.cream, { round: .01 }); box([129, 692, 335, 735], .86, .9, M.marble); solid([129, 692, 335, 735], 0, .9);
-  occluder([87, 690, 131, 735], box([87, 690, 131, 735], 0, 1.85, std({ color: '#e9e4da', roughness: .4 }), { round: .02 }), boxAt(126, 703, .02, .02, .9, 1.5, M.metal)); solid([87, 690, 131, 735], 0, 1.85); // fridge
-  boxAt(192, 712, .5, .45, .9, .91, M.black); for (const [dx, dy] of [[-8, -6], [8, -6], [-8, 7], [8, 7]]) cyl(192 + dx, 712 + dy, .07, .07, .91, .915, M.metal, 16);
-  boxAt(282, 712, .5, .36, .89, .9, M.metal); cyl(282, 728, .012, .012, .9, 1.18, M.metal, 8);
-  occluder([131, 722, 335, 735], box([131, 722, 335, 735], 1.45, 2.15, M.cream, { round: .01 }), ...[0, 1, 2, 3, 4, 5].map(i => boxAt(148 + i * 34, 720, .03, .02, 1.5, 1.55, M.metal))); solid([131, 722, 335, 735], 1.45, 2.15); // wall cupboards
-  { const l = new THREE.PointLight('#ffd29a', 1.1, 2.4, 1.6); l.position.set(X(232), 1.35, Z(712)); add(l); world.lights.push(l); }
-  plant(318, 713, .5, { pot: M.potCream, y0: .9 }); flowers(150, 712, .9, 5, [4, 2]);
+  // ---------------- living room, dining area and kitchen (living.js, from the photos)
+  buildLiving({ X, Z, L, S, add, box, boxAt, cyl, solid, block, fade, fades, occluder, rug, M, std, rnd, canvasTex, noise, shadowy, world });
 
   // ---------------- balcony
   { const rail = std({ color: '#3b3440', metalness: .4, roughness: .5 });
@@ -541,19 +513,14 @@ export function buildWorld() {
   occluder([676, 448, 720, 492], cyl(698, 470, .22, .22, 0, 1.7, std({ color: '#d8d2c6' }), 20)); solid([679, 490, 717, 528], 0, .86); solid([680, 456, 716, 488], 0, 1.7);
 
   // paintings: [x, y, facing, art, width m, height m]  facing: n e s w = the way the picture looks
-  const pics = [[354, 420, 'w', 0, .55, .4], [354, 455, 'w', 2, .35, .28], [363, 660, 'e', 1, .45, .34], [363, 595, 'e', 3, .32, .26],
-                [470, 233, 's', 4, .6, .42], [430, 46, 's', 2, .5, .36], [500, 46, 's', 0, .35, .28], [601, 100, 'w', 1, .3, .24], [88, 560, 'e', 3, .5, .36]];
+  const pics = [[363, 660, 'e', 1, .45, .34], [363, 595, 'e', 3, .32, .26],
+                [470, 233, 's', 4, .6, .42], [430, 46, 's', 2, .5, .36], [500, 46, 's', 0, .35, .28], [601, 100, 'w', 1, .3, .24]];
   for (const [px, py, f, k, w, h] of pics) {
     const g = new THREE.Group(); g.position.set(X(px), 1.45, Z(py)); g.rotation.y = { s: 0, w: -Math.PI / 2, n: Math.PI, e: Math.PI / 2 }[f]; add(g);
     const fr = new THREE.Mesh(new THREE.BoxGeometry(w + .06, h + .06, .03), M.woodDark); g.add(fr);
     const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), std({ map: TEX.art[k], roughness: .9 })); pic.position.z = .016; g.add(pic);
     g.position.x += { e: .03, w: -.03 }[f] || 0; g.position.z += { s: .03, n: -.03 }[f] || 0;
   }
-  { const g = new THREE.Group(); g.position.set(X(354), 1.9, Z(395)); g.rotation.y = -Math.PI / 2; add(g);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(.17, .17, .04, 24), M.woodDark); rim.rotation.x = Math.PI / 2; g.add(rim);
-    const face = new THREE.Mesh(new THREE.CircleGeometry(.145, 24), M.cream); face.position.z = .022; g.add(face);
-    for (const [a, len] of [[.6, .08], [2.2, .11]]) { const hand = new THREE.Mesh(new THREE.BoxGeometry(.012, len, .005), M.black); hand.position.set(Math.sin(a) * len / 2, Math.cos(a) * len / 2, .026); hand.rotation.z = -a; g.add(hand); } }
-
   // sunbeams through the balcony glass into the living room
   const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const x of [150, 205, 262]) {
@@ -600,3 +567,9 @@ export function blocked(px, py, y, h, rad = 9) {
   return false;
 }
 export const free = (px, py, y = 0) => !blocked(px, py, y, .28);
+// is a point (metres) inside something solid, or outside the home? (keeps the low camera out of furniture)
+export function camHit(x, z, y) {
+  const px = x / S + CX, py = z / S + CY;
+  if (!onFloor(px, py)) return true;
+  return world.solids.some(s => s.y0 < y + .06 && s.y1 > y - .06 && inR(s.r, px, py));
+}

@@ -10,10 +10,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HorizontalTiltShiftShader } from 'three/addons/shaders/HorizontalTiltShiftShader.js';
 import { VerticalTiltShiftShader } from 'three/addons/shaders/VerticalTiltShiftShader.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
-import { buildWorld, world, TEX, X, Z, S, ROOMS, roomAt, groundAt, blocked, free } from './world.js';
+import { buildWorld, world, TEX, X, Z, S, ROOMS, roomAt, groundAt, blocked, free, camHit } from './world.js';
+import { makeChores } from './chores.js';
 
 // ---------------------------------------------------------------- the birthday (to fill in later)
 const BIRTHDAY = { name: '', message: '' };
+const CAT_NAMES = ['White kitty', 'Ginger kitty'];   // the real names go here
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -65,10 +67,12 @@ function placePaper(p, px, py, y, ground, dt, { sx = 1, sy = 1, hop = 0 } = {}) 
 const A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], walk: [8, 9, 10, 11, 12, 13, 14, 15], run: [16, 17, 18, 19, 20, 21, 22, 23], down: [24, 25, 26, 27, 28, 29], up: [42, 43, 44, 45, 46, 47], sit: [48], lie: [49], happy: [50], meow: [51], sleep: [52] };
 const CAT_M = .0047, STRIDE = { walk: .4, v: .34, run: .64 }, SPEED = [.85, 1.8];
 const GRAV = 15, JUMP = 5.7, BODY = .28, CROUCH = .15;
-function makeCat(src, px, py) {
-  return { p: paper(src, { cw: 128, ch: 104, m: CAT_M, shadow: .45 }), px, py, y: 0, vy: 0, air: false, crouch: 0, crouchT: 0, dir: 'right', hx: 1, moving: false, run: false, dist: 0, still: 0, t: 0, squash: 0, act: null, actT: 0 };
+function makeCat(src, px, py, name, pitch) {
+  return { name, pitch, energy: 100, rest: false, nap: false, lunge: 0, p: paper(src, { cw: 128, ch: 104, m: CAT_M, shadow: .45 }), px, py, y: 0, vy: 0, air: false, crouch: 0, crouchT: 0, dir: 'right', hx: 1, moving: false, run: false, dist: 0, still: 0, t: 0, squash: 0, act: null, actT: 0 };
 }
-const cat = makeCat(SPR + 'cat1.png', 415, 712), pal = makeCat(SPR + 'cat2.png', 395, 732);
+let cat = makeCat(SPR + 'cat1.png', 415, 712, CAT_NAMES[0], 1.1), pal = makeCat(SPR + 'cat2.png', 395, 732, CAT_NAMES[1], .9);
+const CATS = [cat, pal];   // fixed order for the energy bars; `cat` is the one you control
+let chores = null;
 const trail = [];
 function catFrame(c) {
   const cyc = (len, set) => set[Math.floor(((c.dist / len) % 1) * set.length) % set.length];
@@ -81,7 +85,7 @@ function catFrame(c) {
     if (c.dir === 'up' || c.dir === 'down') return cyc(c.run ? STRIDE.v * 1.4 : STRIDE.v, A[c.dir]);
     return c.run && c.crouch < .5 ? cyc(STRIDE.run, A.run) : cyc(STRIDE.walk, A.walk);
   }
-  if (c.still > 18) return A.sleep[0];
+  if (c.nap || c.still > 18) return A.sleep[0];
   if (c.still > 11) return A.lie[0];
   if (c.still > 6) return A.sit[0];
   if (c.dir === 'up' || c.dir === 'down') return A[c.dir][0];
@@ -91,17 +95,17 @@ function drawCat(c, dt) {
   c.p.frame(catFrame(c));
   c.p.face = c.hx < 0 ? Math.PI : 0;
   c.squash = Math.max(0, c.squash - dt * 5);
-  const cr = c.crouch, sq = c.squash;
-  placePaper(c.p, c.px, c.py, c.y, groundAt(c.px, c.py, c.y + .01), dt, { sx: 1 + cr * .12 + sq * .18, sy: 1 - cr * .42 - sq * .22 + (c.air ? .06 : 0) });
+  const cr = c.crouch, sq = c.squash; c.lunge = Math.max(0, c.lunge - dt * 4);
+  placePaper(c.p, c.px, c.py, c.y, groundAt(c.px, c.py, c.y + .01), dt, { sx: 1 + cr * .12 + sq * .18 + c.lunge * .3, sy: 1 - cr * .42 - sq * .22 + (c.air ? .06 : 0) });
 }
 
 // ---------------------------------------------------------------- the little friends
 // where they hide (plan px, height m) and where they wait for the party
 const FRIENDS = [
-  { id: 'kappa', name: 'Kappa Doll', src: 'kappa-doll.png', px: 684, py: 326, y: .12, seat: [322, 402, .5], hint: 'Kappa loves water...',
-    lines: ['Splash! Oh, you found me!', 'I was keeping cool in the bathtub. Is it party time already?', "I'll go and wait in the living room!"] },
-  { id: 'brown', name: 'Brown Doll', src: 'brown-doll.png', px: 731, py: 226, y: 2.13, seat: [322, 448, .5], hint: 'Brown loves high places...',
-    lines: ['Wow, you climbed all the way up here!', 'I was looking for the birthday decorations up high.', 'See you at the party!'] },
+  { id: 'kappa', name: 'Kappa Doll', src: 'kappa-doll.png', px: 684, py: 326, y: .12, seat: [212, 445, .5], hint: 'Kappa loves water...',
+    lines: ['Splash! Oh, you found me!', 'I was keeping cool in the bathtub. Is it party time already?', "Hmm... the tables and the sofa are so messy. Claws out! Stand next to things that don't belong and press E to swipe them away.", "I'll wait on the sofa. Come and ask me if you need a hand!"] },
+  { id: 'brown', name: 'Brown Doll', src: 'brown-doll.png', px: 731, py: 226, y: 2.13, seat: [212, 500, .5], hint: 'Brown loves high places...',
+    lines: ['Wow, you climbed all the way up here!', 'I was looking for the birthday decorations up high.', 'Did you notice? Some things have moved. Walk into them to push them back into their dotted outlines.', 'If you get tired, eat at your bowls or take a nap. See you on the sofa!'] },
 ];
 const DOLL_A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], sit: [56], happy: [57], cheer: [59] };
 for (const f of FRIENDS) {
@@ -111,14 +115,14 @@ for (const f of FRIENDS) {
     new THREE.PointsMaterial({ map: TEX.glow, size: .09, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff1a8' }));
   f.sparkle.frustumCulled = false; scene.add(f.sparkle);
 }
-const state = { found: 0, party: false, partyPending: false, cut: false };
+const state = { found: 0, party: false, partyPending: false, cut: false, checkParty: false };
 
 // ---------------------------------------------------------------- camera
 const camera = new THREE.PerspectiveCamera(30, 16 / 9, .05, 80);
 const PRESETS = {
   paper: { fov: 30, back: 3.5, up: 2.15, look: .3, ahead: -.2 },     // paper view: a little above, from the front
   cat:   { fov: 58, back: 1.05, up: .3, look: .26, ahead: 1.4 },      // the cat's own eye level
-  party: { fov: 40, back: 4.4, up: 2.6, look: .75, ahead: .3, at: [235, 440] },
+  party: { fov: 40, back: 4.4, up: 2.6, look: .75, ahead: .3, at: [200, 470] },
   over:  { fov: 34, back: 8.5, up: 11.5, look: 0, ahead: 0, at: [410, 400] },
 };
 const cam = { mode: 'paper', yaw: 0, yawT: 0, pitch: .5, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: true, fy: 0 };
@@ -129,7 +133,11 @@ function updateCamera(dt) {
   // follow the height of what the cat stands on, not every little hop
   const gy = p.at ? 0 : groundAt(cat.px, cat.py, cat.y + .01);
   cam.fy += ((cat.air ? Math.max(gy, cam.fy) : gy) - cam.fy) * (cam.snap ? 1 : Math.min(1, dt * 3));
-  const pos = new THREE.Vector3(tx + fx * p.back, p.up + cam.fy, tz + fz * p.back);
+  // the low camera comes closer instead of ending up inside furniture or a wall
+  let back = p.back;
+  if (cam.mode === 'cat') for (let b = .25; b <= p.back; b += .05) if (camHit(tx + fx * b, tz + fz * b, p.up + cam.fy)) { back = Math.max(.25, b - .08); break; }
+  cam.back = cam.snap || cam.back === undefined ? back : cam.back + (back - cam.back) * Math.min(1, dt * (back < cam.back ? 12 : 3));
+  const pos = new THREE.Vector3(tx + fx * cam.back, p.up + cam.fy, tz + fz * cam.back);
   const look = new THREE.Vector3(tx - fx * p.ahead, p.look + cam.fy, tz - fz * p.ahead);
   const a = cam.snap ? 1 : Math.min(1, dt * 4.5);
   cam.pos.lerp(pos, a); cam.look.lerp(look, a); cam.fov += (p.fov - cam.fov) * a; cam.snap = false;
@@ -166,7 +174,7 @@ function updateWalls(dt) {
   }
   for (const o of world.occluders) {
     const r = o.r, mn = { x: X(r[0]), y: 0, z: Z(r[1]) }, mx = { x: X(r[2]), y: o.top, z: Z(r[3]) };
-    const goal = !over && cats.some(q => segHitsBox(c, q, mn, mx)) ? .22 : 1;
+    const goal = !over && (cats.some(q => segHitsBox(c, q, mn, mx)) || (o.top > 1.2 && samples.some(q => segHitsBox(c, q, mn, mx)))) ? .22 : 1;
     if (Math.abs(goal - o.o) < .002) continue;
     o.o += (goal - o.o) * Math.min(1, dt * 7);
     for (const m of o.meshes) m.traverse(k => { if (k.isMesh) { k.material.opacity = o.o; k.material.depthWrite = o.o > .9; if (k.userData.glow !== undefined) k.material.emissiveIntensity = k.userData.glow * o.o; } });
@@ -200,6 +208,9 @@ const sfx = {
   found: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, i * .09, .35, 'triangle', .09)),
   poof: () => [1200, 1500, 1800].forEach((f, i) => tone(f, i * .04, .2, 'sine', .05)),
   blip: () => tone(600 + Math.random() * 100, 0, .05, 'square', .02),
+  swipe: () => { tone(900, 0, .08, 'sawtooth', .04, .3); tone(1500, .04, .07, 'sawtooth', .03, .4); },
+  munch: () => [0, .13, .26].forEach(t => tone(170 + Math.random() * 60, t, .07, 'square', .045, .7)),
+  tired: () => tone(300, 0, .4, 'sine', .06, .5),
 };
 function meow(pitch = 1) { try { AC(); const t = ac.currentTime, o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; f.type = 'bandpass'; f.Q.value = 5;
   o.frequency.setValueAtTime(480 * pitch, t); o.frequency.linearRampToValueAtTime(820 * pitch, t + .13); o.frequency.linearRampToValueAtTime(430 * pitch, t + .5);
@@ -227,8 +238,11 @@ $('dNext').addEventListener('click', e => { e.stopPropagation(); nextLine(); });
 function quest() {
   $('count').textContent = `${state.found} / ${FRIENDS.length}`;
   const left = FRIENDS.filter(f => !f.found);
-  $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => f.hint).join(' ') : 'Everyone is found! Go to the living room.';
+  $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => f.hint).join(' ') : state.partyPending ? 'Everyone is found! Go to the living room.' : 'Everyone is found!';
+  if (chores) { const c = chores.ch; $('qChores').textContent = state.party ? '' : `Swipe away clutter: ${c.tidied} / ${c.clutter.length} · Put things back: ${c.pushed} / ${c.push.length}`; }
 }
+let toastT = 0;
+function toast(msg, sec = 2.6) { const el = $('toast'); el.textContent = msg; el.hidden = false; toastT = sec; }
 
 // ---------------------------------------------------------------- input
 const keys = new Set(), stick = { on: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
@@ -241,17 +255,40 @@ function action() { // talk / look around
   if ($('end').classList.contains('on') || state.cut) return;
   const f = nearFriend();
   if (f) return findFriend(f);
-  meow(1.1); cat.act = 'meow'; cat.actT = .7; cat.still = 0;
+  const it = chores.nearClutter(cat); if (it) return chores.swipe(cat, it);
+  const food = chores.nearFood(cat); if (food) return chores.eat(cat, food);
+  const sf = nearSeated(); if (sf) return chores.offerHelp(sf);
+  if (cat.energy < 85 && !cat.air && !state.party) { cat.nap = true; cat.still = 19; toast('Zzz... a little nap. Move to wake up.'); return; }
+  meow(cat.pitch); cat.act = 'meow'; cat.actT = .7; cat.still = 0;
+}
+// play as the other cat; the one left behind has a nap where it is
+function switchCat() {
+  if (state.party || dlg.on || state.cut) return;
+  [cat, pal] = [pal, cat]; trail.length = 0;
+  Object.assign(pal, { rest: true, nap: true, moving: false }); Object.assign(cat, { rest: false, nap: false, still: 0 });
+  cam.fy = groundAt(cat.px, cat.py, cat.y + .01); meow(cat.pitch); toast(`Now playing as ${cat.name}. ${pal.name} has a nap.`);
+}
+// tell the other cat to stay (and rest) or to come along
+function callPartner() {
+  if (state.party || dlg.on || state.cut) return;
+  if (!pal.rest) { Object.assign(pal, { rest: true, nap: true, moving: false }); toast(`${pal.name} stays here for a nap.`); return; }
+  poof(pal.px, pal.py, pal.y, 16);
+  const spots = [[-26 * cat.hx, 0], [26 * cat.hx, 0], [0, 24], [0, -24], [0, 0]].map(([dx, dy]) => [cat.px + dx, cat.py + dy]);
+  const [px, py] = spots.find(([x, y]) => free(x, y, cat.y) && Math.abs(groundAt(x, y, cat.y + .05) - cat.y) < .05) || [cat.px, cat.py];
+  Object.assign(pal, { px, py, y: cat.y, rest: false, nap: false, still: 0, air: false }); trail.length = 0; poof(px, py, cat.y, 16);
+  meow(pal.pitch); toast(`${pal.name} is coming along!`);
 }
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
-  if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
+  if (k === ' ' || k === 'tab' || k.startsWith('arrow')) e.preventDefault();
   keys.add(k);
   if (e.repeat) return;
   if (k === ' ') { if (dlg.on) nextLine(); else jumpQueued = true; }
   if (k === 'e' || k === 'enter') action();
   if (k === 'c' && !state.party) setMode(cam.mode === 'paper' ? 'cat' : 'paper');
   if (k === 'z') turn(-1); if (k === 'x') turn(1);
+  if (k === 'q' || k === 'tab') { e.preventDefault(); switchCat(); }
+  if (k === 'r') callPartner();
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -264,6 +301,7 @@ $('turnL').onclick = () => turn(-1); $('turnR').onclick = () => turn(1);
 $('runB').onclick = e => { runToggle = !runToggle; e.currentTarget.classList.toggle('on', runToggle); };
 $('jumpB').addEventListener('pointerdown', e => { e.preventDefault(); AC(); if (dlg.on) nextLine(); else jumpQueued = true; });
 $('talkB').addEventListener('pointerdown', e => { e.preventDefault(); action(); });
+$('swapB').onclick = () => switchCat(); $('stayB').onclick = () => callPartner();
 $('again').onclick = () => $('end').classList.remove('on');
 
 // ---------------------------------------------------------------- moving, jumping and crawling
@@ -271,7 +309,8 @@ function physics(c, dt, wx, wz, speed) {
   // across the floor: crouch to fit under low things when that is what it takes
   let moved = 0;
   if (wx || wz) {
-    const sp = speed * dt / S;
+    let sp = speed * dt / S;
+    if (c === cat && chores) { const k = .65, pr = chores.push(c, c.px + wx * sp * k, c.py + wz * sp * k, wx * sp * k, wz * sp * k); if (pr) sp *= k; }
     const stuck = blocked(c.px, c.py, c.y, CROUCH);   // safety: never trap a cat inside furniture
     const fits = (nx, ny) => {
       if (!blocked(nx, ny, c.y, BODY)) return true;
@@ -301,7 +340,8 @@ function physics(c, dt, wx, wz, speed) {
 }
 function jump(c) {
   if (c.air || c.crouch > .5) return false;
-  c.air = true; c.vy = JUMP; c.still = 0; c.squash = .6; return true;
+  if (c.energy <= 0) { if (c === cat) { sfx.tired(); toast(`${c.name} is too sleepy to jump. Eat or have a nap!`); } return false; }
+  c.air = true; c.vy = JUMP * (c.energy < 15 ? .86 : 1); c.still = 0; c.nap = false; c.squash = .6; c.energy = Math.max(0, c.energy - 2.5); return true;
 }
 function move(dt) {
   let ix = 0, iy = 0;
@@ -312,7 +352,8 @@ function move(dt) {
     if (stick.on && Math.hypot(stick.dx, stick.dy) > 12) { ix = stick.dx; iy = stick.dy; }
   }
   const m = Math.hypot(ix, iy);
-  cat.run = (keys.has('shift') || runToggle || (stick.on && Math.hypot(stick.dx, stick.dy) > 90)) && cat.crouch < .5;
+  cat.run = (keys.has('shift') || runToggle || (stick.on && Math.hypot(stick.dx, stick.dy) > 90)) && cat.crouch < .5 && cat.energy >= 15;
+  const tired = cat.energy <= 0 ? .55 : cat.energy < 15 ? .8 : 1;
   cat.t += dt; pal.t += dt;
   for (const c of [cat, pal]) if (c.actT > 0) { c.actT -= dt; if (c.actT <= 0) c.act = null; }
   let wx = 0, wz = 0;
@@ -324,7 +365,8 @@ function move(dt) {
     if (!state.party) cat.act = null;
   }
   if (jumpQueued) { jumpQueued = false; if (!locked && jump(cat)) sfx.jump(); }
-  const moved = physics(cat, dt, wx, wz, SPEED[cat.run ? 1 : 0] * (cat.crouch > .5 ? .55 : 1));
+  const moved = physics(cat, dt, wx, wz, SPEED[cat.run ? 1 : 0] * (cat.crouch > .5 ? .55 : 1) * tired);
+  if (moved > 0) cat.nap = false;
   cat.moving = moved > 0; cat.dist += moved * S;
   if (cat.moving || cat.air) cat.still = 0; else cat.still += dt;
   if (cat.moving || cat.air) { trail.push([cat.px, cat.py, cat.y]); if (trail.length > 600) trail.shift(); }
@@ -332,6 +374,7 @@ function move(dt) {
 }
 // the orange cat follows the white cat's path, jumps and all
 function followTrail(dt) {
+  if (pal.rest) { pal.moving = false; pal.still += dt; pal.air = false; return; }
   let target = null, acc = 0;
   for (let i = trail.length - 1; i > 0; i--) {
     acc += Math.hypot(trail[i][0] - trail[i - 1][0], trail[i][1] - trail[i - 1][1]) * S + Math.abs(trail[i][2] - trail[i - 1][2]);
@@ -356,8 +399,19 @@ function nearFriend() {
   return FRIENDS.find(f => !f.found && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .55 && Math.abs(f.y - cat.y) < .45);
 }
 const confetti = [];
+chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), FRIENDS,
+  onDone: () => { state.checkParty = true; if (state.found < FRIENDS.length) toast('The home is spotless! Now find the rest of the friends.', 3.5); } });
 function poof(px, py, y, n = 30) {
   for (let i = 0; i < n; i++) confetti.push({ x: X(px), y: y + .2, z: Z(py), vx: (Math.random() - .5) * 1.6, vy: Math.random() * 1.8, vz: (Math.random() - .5) * 1.6, life: .9, col: new THREE.Color('#fff4b0') });
+}
+function nearSeated() {
+  if (state.party) return null;
+  return FRIENDS.find(f => f.found && !f.help && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .6 && Math.abs(f.y - cat.y) < .6);
+}
+function checkParty() {
+  if (state.party || state.partyPending || state.found < FRIENDS.length) return;
+  if (chores.done()) say('', ['Everyone is found and the home is spotless!', "Let's all go to the living room... it's party time!"], () => { state.partyPending = true; quest(); });
+  else say('', ['Everyone is found!', `But the home is still a little messy: ${chores.left()} more to tidy.`, 'The friends on the sofa can help if you ask them.']);
 }
 function findFriend(f) {
   sfx.found(); cat.act = 'happy'; cat.actT = 2; f.cheer = 1.5;
@@ -365,7 +419,7 @@ function findFriend(f) {
     f.found = true; state.found++; sfx.poof(); poof(f.px, f.py, f.y);
     [f.px, f.py, f.y] = f.seat; f.cheer = 0; poof(f.px, f.py, f.y);
     quest();
-    if (state.found === FRIENDS.length) say('', ['Everyone is found!', "Let's all go to the living room... it's party time!"], () => { state.partyPending = true; });
+    state.checkParty = true;
   });
 }
 
@@ -381,7 +435,7 @@ function buildParty() {
   const g = party.group; g.visible = false; scene.add(g);
   const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .5 });
   // a cake on the coffee table
-  const cx = X(232), cz = Z(415), top = .42;
+  const cx = X(168), cz = Z(452), top = .45;
   const layer = (r, h, y, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 28), mat(c)); m.position.set(cx, y + h / 2, cz); m.castShadow = true; g.add(m); };
   layer(.17, .1, top, '#f6e3c8'); layer(.175, .02, top + .1, '#ffffff'); layer(.12, .08, top + .12, '#f6c6cf'); layer(.125, .015, top + .2, '#ffffff');
   for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, b = new THREE.Mesh(new THREE.SphereGeometry(.018, 8, 6), mat('#e0413a')); b.position.set(cx + Math.cos(a) * .15, top + .115, cz + Math.sin(a) * .15); g.add(b); }
@@ -406,14 +460,14 @@ function buildParty() {
   k.font = 'bold 64px Fredoka, sans-serif'; k.textAlign = 'center'; k.lineWidth = 10; k.strokeStyle = '#5a3a20'; k.strokeText(word, 512, 136); k.fillStyle = '#fff3d6'; k.fillText(word, 512, 136);
   const bt = new THREE.CanvasTexture(c); bt.colorSpace = THREE.SRGBColorSpace;
   const banner = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .41), new THREE.MeshBasicMaterial({ map: bt, transparent: true, side: THREE.DoubleSide }));
-  banner.position.set(X(208), 1.85, Z(352)); g.add(banner);
+  banner.position.set(X(208), 1.9, Z(347)); g.add(banner);
 }
 buildParty();
 function startParty() {
   state.party = true; state.partyPending = false; state.cut = true; party.t = 0; party.group.visible = true;
   setMode('party'); quest(); $('tag').hidden = true;
-  Object.assign(cat, { px: 194, py: 430, y: 0, air: false, vy: 0, dir: 'right', hx: 1 });
-  Object.assign(pal, { px: 272, py: 432, y: 0, air: false, vy: 0, dir: 'left', hx: -1 }); trail.length = 0;
+  Object.assign(cat, { px: 168, py: 402, y: 0, air: false, vy: 0, dir: 'right', hx: 1 });
+  Object.assign(pal, { px: 168, py: 506, y: 0, air: false, vy: 0, dir: 'left', hx: -1, rest: false, nap: false }); cat.nap = false; trail.length = 0;
   world.pendant.meshes.forEach(m => m.visible = false); world.pendant.light.visible = false;   // candlelight only
   birthdaySong();
   setTimeout(() => {
@@ -452,7 +506,7 @@ function updateFriends(dt) {
   FRIENDS.forEach((f, n) => {
     f.t += dt;
     const partying = state.party, seated = f.found && !partying;
-    f.p.frame(partying ? DOLL_A.cheer[0] : f.cheer > 0 ? DOLL_A.happy[0] : seated ? DOLL_A.sit[0] : DOLL_A.idle[Math.floor(f.t * 6) % 8]);
+    f.p.frame(partying ? DOLL_A.cheer[0] : f.cheer > 0 || f.help ? DOLL_A.happy[0] : seated ? DOLL_A.sit[0] : DOLL_A.idle[Math.floor(f.t * 6) % 8]);
     if (f.cheer > 0) f.cheer -= dt;
     const hop = partying ? Math.abs(Math.sin(f.t * 5 + n * 1.7)) * .08 : f.cheer > 0 ? Math.abs(Math.sin(f.t * 9)) * .05 : 0;
     placePaper(f.p, f.px, f.py, f.y, f.y, dt, { hop });
@@ -463,14 +517,31 @@ function updateFriends(dt) {
       ps.needsUpdate = true; f.sparkle.material.opacity = .5 + Math.sin(f.t * 3) * .3;
     }
   });
-  const near = dlg.on ? null : nearFriend();
+  let near = dlg.on || state.cut ? null : nearFriend();
+  if (near) near = { x: near.px, y: near.py, h: near.y + .42, text: 'Talk' };
+  else if (!dlg.on && !state.party && !state.cut) { const sf = nearSeated(); near = chores.hint(cat) || (sf && { x: sf.px, y: sf.py, h: sf.y + .42, text: sf.cool > 0 ? 'Resting...' : 'Ask for help' }); }
   if (near) {
-    const v = new THREE.Vector3(X(near.px), near.y + .42, Z(near.py)).project(camera);
+    tagEl.textContent = near.text;
+    const v = new THREE.Vector3(X(near.x), near.h, Z(near.y)).project(camera);
     tagEl.style.left = ((v.x + 1) / 2 * canvas.clientWidth) + 'px'; tagEl.style.top = ((1 - v.y) / 2 * canvas.clientHeight) + 'px';
     tagEl.hidden = false;
   } else tagEl.hidden = true;
 }
 
+const eRows = CATS.map((c, i) => { const row = $('e' + i); row.querySelector('.nm').textContent = c.name; return { c, row, bar: row.querySelector('i'), st: row.querySelector('.st') }; });
+let hudKey = '';
+function updateHud(dt) {
+  for (const r of eRows) {
+    r.bar.style.width = r.c.energy.toFixed(1) + '%';
+    r.bar.style.background = r.c.energy < 15 ? '#e06a4a' : r.c.energy < 40 ? '#e9b44a' : '#7cc46a';
+    r.row.classList.toggle('on', r.c === cat);
+    r.st.textContent = r.c === cat ? 'you' : r.c.rest ? 'zzz' : 'with you';
+  }
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').hidden = true; }
+  const k = chores.ch.tidied + ':' + chores.ch.pushed + ':' + state.found + ':' + state.partyPending + ':' + state.party;
+  if (k !== hudKey) { hudKey = k; quest(); }
+  if (state.checkParty && !dlg.on) { state.checkParty = false; checkParty(); }
+}
 let roomShown = null;
 function updateRoom() {
   const id = roomAt(cat.px, cat.py);
@@ -482,7 +553,7 @@ function updateRoom() {
 let last = performance.now(), T = 0;
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
-  move(dt); updateRoom(); updateCamera(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
+  move(dt); chores.update(dt); updateRoom(); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
   drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt);
   world.motes[0].position.y = Math.sin(T * .4) * .05;
   world.motes[1].material.opacity = .6 + Math.sin(T * 2.3) * .3;
@@ -499,16 +570,17 @@ say('Today is a special day', [
   'But all our little friends are hiding somewhere around the home...',
   "Let's find every one of them, then throw the best party ever!",
   'Tip: press Space (or Jump) to leap onto furniture. You can crawl under beds and sofas too.',
+  'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft (E), or press Q to switch cats.',
 ]);
 
 // for tests and screenshots
 window.game = {
-  cat, pal, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
+  get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
   jump: () => { jumpQueued = true; },
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
   sim(sec, hold = [], { jump: j = false } = {}) {
     const saved = [...keys]; keys.clear(); hold.forEach(k => keys.add(k)); if (j) jumpQueued = true;
-    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); updateRoom(); }
+    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(); }
     keys.clear(); saved.forEach(k => keys.add(k));
     return { x: Math.round(cat.px), y: Math.round(cat.py), h: +cat.y.toFixed(2), air: cat.air, crouch: +cat.crouch.toFixed(2), room: roomAt(cat.px, cat.py) };
   },
