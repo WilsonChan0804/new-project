@@ -17,6 +17,8 @@ import * as PZ from "./planzoom.js";
 import * as AP from "./arcpath.js";
 import * as SN from "./snapper.js";
 import * as TD from "./tempdims.js";
+import * as GD from "./guides.js";
+import * as PT from "./plantools.js";
 import { toast } from "./tasks-util.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -27,6 +29,9 @@ const f2 = (x) => (x == null || isNaN(x) ? "–" : Number(x).toLocaleString("en-
 const R3 = (v) => Math.round(v * 1000) / 1000;
 const RP = (p) => [R3(p[0]), R3(p[1])];
 let C = null, ON = false, TOOL = "select", DRAG = null, DRAW = null, HIST = [], HI = -1, SNAPON = true;
+let OFFS = null;           // the Offset tool: the edge picked {seg, at}, waiting for its distance
+let OFFV = 5000;           // the last offset typed (mm)
+let MOUSE = null;          // where the pointer is on the plan (metres)
 let SEL = [];              // [{t, i}] - t: stall | aisle | core | col | gcol | obst | ramp | ext | entry | grid
 let LAST = null;           // the last drawn level's derived figures: {l, d, rows, cols, obs, ...}
 const ZM = PZ.create();
@@ -41,7 +46,7 @@ export function init(ctx) {
     if (!ON || ev.target.closest("input,select,textarea")) return;
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); return undo(ev.shiftKey ? 1 : -1); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "y") { ev.preventDefault(); return undo(1); }
-    if (ev.key === "Escape") { if (DRAW) { DRAW = null; return draw(); } TOOL = "select"; SEL = []; DRAG = null; return render(); }
+    if (ev.key === "Escape") { if (DRAW && DRAW.pts.length) { DRAW.pts = []; DRAW.hover = null; return draw(); } DRAW = null; OFFS = null; TOOL = "select"; SEL = []; DRAG = null; return render(); }
     if (ev.key === "Enter" && DRAW) { ev.preventDefault(); return finishDraw(); }
     if ((ev.key === "Delete" || ev.key === "Backspace") && SEL.length && C.can()) { ev.preventDefault(); return delSel(); }
     const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[ev.key];
@@ -63,6 +68,8 @@ function store() {
   p.levels = p.levels && typeof p.levels === "object" ? p.levels : {};
   p.prov = Object.assign({ gps: 5.5, rail: false, mcPct: 5, retailPer: 200, officePer: 175 }, p.prov || {});
   if (p.slab == null) p.slab = 0.6;
+  p.guides = Array.isArray(p.guides) ? p.guides : [];   // the reference lines: the site's metres, all levels
+  if (p.guidesOn == null) p.guidesOn = true;
   return p;
 }
 function lvData(key) {
@@ -116,7 +123,9 @@ let CORES = null;
 function towerCores() { if (CORES) return CORES; try { CORES = FL.coresXY(); } catch (e) { CORES = []; } setTimeout(() => { CORES = null; }, 0); return CORES; }
 function derive(l, md, L) {
   const d = lvData(l.key);
-  const ext = d.extents.map((e) => (e.src === "plate" && l.fp && l.fp.length >= 3 ? P.extentFromPlate(l.fp, e.off == null ? 0.5 : e.off) : e.pts)).filter((q) => q && q.length >= 3);
+  // each area as it is now (one from the plate follows it), kept at its index in d.extents (extAt), those with a shape in ext
+  const extAt = d.extents.map((e) => (e.src === "plate" && l.fp && l.fp.length >= 3 ? P.extentFromPlate(l.fp, e.off == null ? 0.5 : e.off) : e.pts)).map((q) => (q && q.length >= 3 ? q : null));
+  const ext = extAt.filter(Boolean);
   // the tower's cores, as they now are on its floor
   const TC = towerCores();
   for (const c of d.cores) if (c.from) { const [gk, k] = c.from.split(":"), t = TC.find((q) => q.group === gk); if (t && t.pieces[+k]) c.pts = t.pieces[+k].pts; }
@@ -133,7 +142,7 @@ function derive(l, md, L) {
   if (l.ground) for (const r of md.roads) if (r.kind === "veh" || r.kind === "eva") { const q = RC.outlineOf(r); if (q.length >= 3) entries.push(q); }
   const reach = P.reach({ bays: rows.stalls, aisles: rows.bands.map((b) => ({ pts: b })), entries });
   const area = ext.length ? ext.reduce((s, q) => s + P.area(q), 0) : l.fp && l.fp.length >= 3 && !l.site ? P.area(l.fp) : 0;
-  return { l, d, ext, cols, ramps, obs, rows, entries, reach, area };
+  return { l, d, ext, extAt, cols, ramps, obs, rows, entries, reach, area };
 }
 /* an entry's gate: w wide on the edge, 2 m into the area */
 function gateOf(e) {
@@ -157,6 +166,20 @@ function provision(md) {
   return P.provision(Object.assign({}, store().prov, { flats, dpr: f.dpr || 0, blocks: Math.max(1, blocks), retail, office }));
 }
 function allLevels(md, L) { return L.map((l) => { const x = derive(l, md, L); return { key: l.key, name: nameOf(l), stalls: x.rows.stalls, area: x.area, x }; }); }
+
+/* spacings written short: 8.1x4, 7.5 */
+export function fmtSp(x) {
+  const A = P.parseSpacings(x), out = [];
+  for (let i = 0; i < A.length;) { let k = i; while (k + 1 < A.length && Math.abs(A[k + 1] - A[i]) < 1e-9) k++; out.push(k > i ? `${R3(A[i])}x${k - i + 1}` : `${R3(A[i])}`); i = k + 1; }
+  return out.join(", ");
+}
+function gridFields(g, dis) {
+  return `<label>Grid along <input type="number" step="0.5" data-pg="ang" value="${esc(R3(g.ang))}" style="width:4.6em"${dis}>° ${dis ? "" : `<button type="button" class="linkbtn" data-pa="gridedge" title="Along the plate's longest edge">to the plate</button>`}</label>
+    <label title="Spacings of the lines 1, 2, 3 ...: 8.1, 8.1, 7.5 or 8.1x6">1, 2, 3 … <input data-pg="xs" value="${esc(fmtSp(g.xs))}" style="width:9em"${dis}> m</label>
+    <label title="Spacings of the lines A, B, C ...">A, B, C … <input data-pg="ys" value="${esc(fmtSp(g.ys))}" style="width:9em"${dis}> m</label>
+    <label>Columns <input type="number" step="0.05" data-pg="cw" value="${esc(g.col[0])}" style="width:4em"${dis}> × <input type="number" step="0.05" data-pg="ch" value="${esc(g.col[1])}" style="width:4em"${dis}> m</label>
+    <label>Setting out <input type="number" step="0.1" data-pg="ox" value="${esc(R3(g.o[0]))}" style="width:5em"${dis}> , <input type="number" step="0.1" data-pg="oy" value="${esc(R3(g.o[1]))}" style="width:5em"${dis}></label>`;
+}
 
 /* ---------- the panel (left) and the results (right) */
 function render() {
@@ -182,14 +205,10 @@ function render() {
     <section class="st-card"><div class="st-head"><b>2 · Entries, cores, columns</b><span class="muted">${d.entries.length} entr${d.entries.length === 1 ? "y" : "ies"} · ${d.cores.length} core${d.cores.length === 1 ? "" : "s"} · ${X.cols.length} column${X.cols.length === 1 ? "" : "s"}</span></div>
       ${can && towers.length ? `<div class="st-row">${towers.map((t) => `<button type="button" class="ghost st-ib" data-pcore="${esc(t.group)}" title="The core of this tower's typical floor (4 · Floors), carried down here: it follows the tower's floor plan (Detach it to change it here)">Copy the core: ${esc(t.label.split(" · ")[0])}</button>`).join("")}</div>` : ""}
       <div class="fl-set">
-        <label class="st-chk"><input type="checkbox" data-pg="on"${g.on ? " checked" : ""}${dis}> Structural grid</label>
-        ${g.on ? `<label>along <input type="number" step="1" data-pg="ang" value="${esc(g.ang)}" style="width:4.2em"${dis}>° ${can ? `<button type="button" class="linkbtn" data-pa="gridedge" title="Along the plate's longest edge">to the plate</button>` : ""}</label>
-        <label title="Spacings along: 8.1, 8.1, 7.5 or 8.1x6">1, 2, 3 … <input data-pg="xs" value="${esc(g.xs)}" style="width:9em"${dis}> m</label>
-        <label title="Spacings across">A, B, C … <input data-pg="ys" value="${esc(g.ys)}" style="width:9em"${dis}> m</label>
-        <label>columns <input type="number" step="0.05" data-pg="cw" value="${esc(g.col[0])}" style="width:4em"${dis}> × <input type="number" step="0.05" data-pg="ch" value="${esc(g.col[1])}" style="width:4em"${dis}> m</label>
-        <label>setting out <input type="number" step="0.1" data-pg="ox" value="${esc(R3(g.o[0]))}" style="width:5em"${dis}> , <input type="number" step="0.1" data-pg="oy" value="${esc(R3(g.o[1]))}" style="width:5em"${dis}> <small>(or drag its ✥)</small></label>` : ""}
+        ${g.on ? gridFields(g, dis) : `<p class="muted st-note">No structural grid. ${can ? `<button type="button" class="ghost st-ib" data-pa="grid" title="A grid of 8.1 m bays over the car park's area, at the plate's angle: then drag its lines, its ✥ and its turning handle on the plan">+ Grid</button>` : ""}</p>`}
+        ${g.on && can ? `<div class="st-row"><button type="button" class="ghost st-ib" data-pa="gridsel">Select the grid</button><button type="button" class="ghost st-ib" data-pa="gridfit" title="Its setting-out point at the area's corner, bays of its first spacing to cover the area">Fit to the area</button><button type="button" class="ghost st-ib" data-pa="griddel">Delete the grid</button></div>` : ""}
       </div>
-      <p class="muted st-note"><b>Entry</b>: click an area's edge. <b>Core</b> / <b>Obstacle</b>: drag a rectangle. <b>Column</b>: click (off the grid). Click a grid column to omit it.</p>
+      <p class="muted st-note"><b>Entry</b>: click an area's edge. <b>Core</b> / <b>Obstacle</b>: drag a rectangle. <b>Column</b>: click anywhere (it snaps to the grid's crossings and lines). The grid, selected: drag a line to move it, its ✥ to move it all, its ↻ to turn it (and the aisles with it); click a figure between lines to type it; + adds a bay; right-click a bubble to delete or add a line. Click a column to give it its own size or omit it.</p>
     </section>
     <section class="st-card"><div class="st-head"><b>3 · Fill</b><span class="muted">${cn.total} stall${cn.total === 1 ? "" : "s"}${cn.total ? ` · ${f1(X.area / cn.total)} m² a stall` : ""}</span></div>
       <div class="fl-set">
@@ -252,12 +271,50 @@ const pts = (Q) => Q.map((p) => sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1))
 const cen = (Q) => [Q.reduce((s, p) => s + p[0], 0) / Q.length, Q.reduce((s, p) => s + p[1], 0) / Q.length];
 const bbox = (Q) => [Math.min(...Q.map((p) => p[0])), Math.min(...Q.map((p) => p[1])), Math.max(...Q.map((p) => p[0])), Math.max(...Q.map((p) => p[1]))];
 const isSel = (t, i) => SEL.some((s) => s.t === t && s.i === i);
+/* what the plan shows, in metres (grown by m) */
+function viewBox(m = 0) { const host = $("#st-pplan"), bw = (host && host.clientWidth) || 900, bh = (host && host.clientHeight) || 700; return [(0 - OX) / SC - m, -(bh - OY) / SC - m, (bw - OX) / SC + m, OY / SC + m]; }
+const gridOf = (d) => Object.assign({}, d.grid, { xs: P.parseSpacings(d.grid.xs), ys: P.parseSpacings(d.grid.ys) });
 /* the snap geometry of the level: the plate, the areas, the grid, the columns and cores, the aisles' ends and edges */
 function snapGeo(X, skip) {
   const polys = [X.l.fp, ...X.ext, ...X.d.cores.map((c) => c.pts), ...X.d.obst.map((q) => q.pts), ...X.rows.bands];
   const G = P.gridLines(Object.assign({}, X.d.grid, { xs: P.parseSpacings(X.d.grid.xs), ys: P.parseSpacings(X.d.grid.ys) }));
   const ptsX = [...X.cols.map((c) => c.at), ...X.d.aisles.flatMap((a) => a.path), ...X.d.ramps.flatMap((r) => r.path.map((v) => v.p))];
-  const g = SN.geoOf(polys.filter((q) => q && q.length >= 3 && q !== skip), ptsX, G.lines.map((ln) => [ln.a, ln.b]));
+  const PL = polys.filter((q) => q && q.length >= 3 && q !== skip), gl = G.lines.map((ln) => [ln.a, ln.b]);
+  const g = SN.geoOf(PL, ptsX, gl, { mid: true, midMin: 2 });
+  const p = store(); if (!p.guidesOn || !p.guides.length) return g;
+  const edges = [...gl, ...[X.l.fp, ...X.ext].filter((q) => q && q.length >= 3).flatMap((q) => q.map((a, i) => [a, q[(i + 1) % q.length]]))];
+  const t = GD.toSnap(p.guides, viewBox(200), edges);
+  return SN.merge(g, { pts: t.pts, lines: t.lines });
+}
+/* the grid: its lines (each to drag, when the grid is selected), bubbles (click: select; right-click: delete or add a line),
+   and, selected, the figures between its lines to type, + for a bay at each end, ↻ to turn it */
+function gridSvg(d, G, sel, can) {
+  if (!d.grid.on || !G.u.length) return "";
+  const a = (d.grid.ang || 0) * Math.PI / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]], px = (k) => k / SC;
+  const U0 = G.u[0], U1 = G.u[G.u.length - 1], V0 = G.v[0], V1 = G.v[G.v.length - 1];
+  let g = "";
+  for (const ln of G.lines) {
+    const idx = ln.k === "u" ? ln.i : ln.j, bp = ln.k === "u" ? ln.b : ln.a;
+    g += `<line x1="${sx(ln.a[0])}" y1="${sy(ln.a[1])}" x2="${sx(ln.b[0])}" y2="${sy(ln.b[1])}" stroke="${sel ? "#b07070" : "#c9a3a3"}" stroke-width="${sel ? 1 : 0.7}" stroke-dasharray="10 3 2 3" pointer-events="none" />`;
+    if (can) g += `<line class="pk-gl" data-gl="${ln.k}:${idx}" x1="${sx(ln.a[0])}" y1="${sy(ln.a[1])}" x2="${sx(ln.b[0])}" y2="${sy(ln.b[1])}" stroke="transparent" stroke-width="${sel ? 9 : 5}"><title>Grid line ${ln.lab}: ${sel ? "drag it to move it (the spacings either side change)" : "click to select the grid"}</title></line>`;
+    g += `<g class="pk-gb" data-gb="${ln.k}:${idx}"><circle data-gb="${ln.k}:${idx}" cx="${sx(bp[0])}" cy="${sy(bp[1])}" r="9" fill="${sel ? "#fbeaea" : "#fff"}" stroke="#b07070" stroke-width="${sel ? 1.4 : 0.8}" /><text data-gb="${ln.k}:${idx}" x="${sx(bp[0])}" y="${sy(bp[1]) + 3.5}" text-anchor="middle" font-size="9" fill="#8a4a4a">${ln.lab}</text><title>Grid line ${ln.lab}: click to select the grid; right-click to delete it or add one</title></g>`;
+  }
+  if (!sel) return g;
+  // the spacings between lines, beside the bubbles
+  const pill = (p, k, txt, ttl) => `<g class="pk-td" data-gsp="${k}"><rect data-gsp="${k}" x="${sx(p[0]) - 22}" y="${sy(p[1]) - 8}" width="44" height="15" rx="7" fill="#fff" stroke="#b07070" /><text data-gsp="${k}" x="${sx(p[0])}" y="${sy(p[1]) + 3.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#8a4a4a">${txt}</text><title>${ttl}</title></g>`;
+  const P2 = (uu, vv) => G.P(uu, vv);
+  for (let i = 0; i + 1 < G.u.length; i++) g += pill(P2((G.u[i] + G.u[i + 1]) / 2, V1 + 1.5 + px(26)), `u:${i}`, Math.round((G.u[i + 1] - G.u[i]) * 1000), "The spacing: click and type it (mm); the lines after it move");
+  for (let j = 0; j + 1 < G.v.length; j++) g += pill(P2(U0 - 1.5 - px(30), (G.v[j] + G.v[j + 1]) / 2), `v:${j}`, Math.round((G.v[j + 1] - G.v[j]) * 1000), "The spacing: click and type it (mm); the lines after it move");
+  const plus = (p, k, ttl) => `<g class="pk-gadd" data-gadd="${k}"><circle data-gadd="${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="8" fill="#b07070" /><text data-gadd="${k}" x="${sx(p[0])}" y="${sy(p[1]) + 4}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">+</text><title>${ttl}</title></g>`;
+  g += plus(P2(U1 + px(26), V1 + 1.5), "u:end", "Add a bay after the last line (its spacing)");
+  g += plus(P2(U0 - px(26), V1 + 1.5), "u:start", "Add a bay before the first line");
+  g += plus(P2(U0 - 1.5, V1 + px(26)), "v:end", "Add a bay after the last line (its spacing)");
+  g += plus(P2(U0 - 1.5, V0 - px(26)), "v:start", "Add a bay before the first line");
+  // the turning handle: beside line 1, half-way along it
+  const h = P2(U0 - px(40), (V0 + V1) / 2);
+  g += `<line x1="${sx(d.grid.o[0])}" y1="${sy(d.grid.o[1])}" x2="${sx(h[0])}" y2="${sy(h[1])}" stroke="#b07070" stroke-width="0.8" stroke-dasharray="3 3" pointer-events="none" />`;
+  g += `<g class="pk-v" data-hd="grot:0"><circle data-hd="grot:0" cx="${sx(h[0])}" cy="${sy(h[1])}" r="10" fill="#fff" stroke="#b07070" stroke-width="2" /><text x="${sx(h[0])}" y="${sy(h[1]) + 5}" text-anchor="middle" font-size="14" fill="#8a4a4a" pointer-events="none">↻</text><title>Turn the grid about its setting-out point, and the aisles with it (Shift: 15° steps; it holds to the plate's edges)</title></g>`;
+  void v;
   return g;
 }
 function draw(X0, md0, L0) {
@@ -278,10 +335,13 @@ function draw(X0, md0, L0) {
   if (l.ground) for (const r of md.roads) { const q = RC.outlineOf(r); if (q.length >= 3) g += `<polygon points="${pts(q)}" fill="${(RC.KINDS[r.kind] || RC.KINDS.veh).fill}" fill-opacity="0.45" stroke="${(RC.KINDS[r.kind] || RC.KINDS.veh).color}" stroke-width="0.8" pointer-events="none" />`; }
   for (const b of md.blocks) if (b.fp.length >= 3 && ((l.site && !b.on) || (!l.site && b.on === l.bid))) g += `<polygon points="${pts(b.fp)}" fill="${l.site ? "#d7dbe0" : "none"}" stroke="#6d7680" stroke-width="1" stroke-dasharray="${l.site ? "" : "6 4"}" pointer-events="none" />`;
   // the areas
-  X.ext.forEach((q, i) => { g += `<polygon class="pk-e" data-hit="ext:${i}" points="${pts(q)}" fill="rgba(91,127,166,.07)" stroke="#5b7fa6" stroke-width="${isSel("ext", i) ? 2.5 : 1.2}" stroke-dasharray="8 4" />`; });
+  // (picked by its outline: a band 10 px wide along it)
+  X.extAt.forEach((q, i) => { if (q) g += `<polygon points="${pts(q)}" fill="rgba(91,127,166,.07)" stroke="#5b7fa6" stroke-width="${isSel("ext", i) ? 2.5 : 1.2}" stroke-dasharray="8 4" pointer-events="none" /><polygon class="pk-e" data-hit="ext:${i}" points="${pts(q)}" fill="none" stroke="transparent" stroke-width="10"><title>The car park's area: click its outline to select it</title></polygon>`; });
   // the grid
   const G = P.gridLines(Object.assign({}, d.grid, { xs: P.parseSpacings(d.grid.xs), ys: P.parseSpacings(d.grid.ys) }));
-  for (const ln of G.lines) { g += `<line x1="${sx(ln.a[0])}" y1="${sy(ln.a[1])}" x2="${sx(ln.b[0])}" y2="${sy(ln.b[1])}" stroke="#c9a3a3" stroke-width="0.7" stroke-dasharray="10 3 2 3" pointer-events="none" />`; const bp = ln.k === "u" ? ln.b : ln.a; g += `<circle cx="${sx(bp[0])}" cy="${sy(bp[1])}" r="8" fill="#fff" stroke="#b07070" stroke-width="0.8" pointer-events="none" /><text x="${sx(bp[0])}" y="${sy(bp[1]) + 3.5}" text-anchor="middle" font-size="9" fill="#8a4a4a" pointer-events="none">${ln.lab}</text>`; }
+  g += gridSvg(d, G, can && TOOL === "select" && SEL.some((q) => q.t === "grid"), can);
+  // the reference lines
+  if (store().guidesOn) store().guides.forEach((gd, i) => { const c = GD.clip(gd, viewBox(20)); if (!c) return; const sel = isSel("guide", i); g += `<line x1="${sx(c[0][0])}" y1="${sy(c[0][1])}" x2="${sx(c[1][0])}" y2="${sy(c[1][1])}" stroke="${sel ? "#f28022" : "#0f9d8a"}" stroke-width="${sel ? 1.8 : 1.1}" stroke-dasharray="12 4 2 4" pointer-events="none" />`; });
   // aisles, then the stalls
   X.rows.bands.forEach((B, i) => {
     const a = d.aisles[i], c = cen(B), ang = Math.atan2(a.path[1][1] - a.path[0][1], a.path[1][0] - a.path[0][0]) * 180 / Math.PI;
@@ -308,11 +368,16 @@ function draw(X0, md0, L0) {
   });
   // entries: a gate with an arrow into the area
   d.entries.forEach((e, i) => { const q = gateOf(e), c = cen(q); g += `<polygon class="pk-n" data-hit="entry:${i}" points="${pts(q)}" fill="#e6f4ea" stroke="${isSel("entry", i) ? "#f28022" : "#2e7d32"}" stroke-width="2" /><text x="${sx(c[0])}" y="${sy(c[1]) + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#2e7d32" pointer-events="none">${e.kind === "out" ? "OUT" : e.kind === "in" ? "IN" : "IN / OUT"}</text>`; });
+  // the reference lines picked above the rest (a band 10 px wide)
+  if (store().guidesOn && TOOL === "select") store().guides.forEach((gd, i) => { const c = GD.clip(gd, viewBox(20)); if (c) g += `<line class="pk-gd" data-hit="guide:${i}" x1="${sx(c[0][0])}" y1="${sy(c[0][1])}" x2="${sx(c[1][0])}" y2="${sy(c[1][1])}" stroke="transparent" stroke-width="10"><title>Reference line: click to select, drag it across</title></line>`; });
   // the selected: handles (corners of an area, a ramp's points and curve handles, an aisle's ends, the grid's setting-out point)
   if (can && TOOL === "select") for (const s of SEL) {
-    if (s.t === "ext") { const E = d.extents[s.i]; if (E && E.src !== "plate") E.pts.forEach((p, k) => { g += `<circle class="pk-v" data-hd="ext:${s.i}:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#5b7fa6" stroke-width="2" />`; const q2 = E.pts[(k + 1) % E.pts.length]; g += `<circle class="pk-v" data-hd="extm:${s.i}:${k}" cx="${sx((p[0] + q2[0]) / 2)}" cy="${sy((p[1] + q2[1]) / 2)}" r="5" fill="#5b7fa6" stroke="#fff"><title>Add a corner</title></circle>`; }); }
+    if (s.t === "ext") { const Q = X.extAt[s.i]; if (Q) Q.forEach((p, k) => { g += `<circle class="pk-v" data-hd="ext:${s.i}:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#5b7fa6" stroke-width="2"><title>Drag the corner (an area from the plate becomes one of its own); right-click to remove</title></circle>`; const q2 = Q[(k + 1) % Q.length]; g += `<circle class="pk-v" data-hd="extm:${s.i}:${k}" cx="${sx((p[0] + q2[0]) / 2)}" cy="${sy((p[1] + q2[1]) / 2)}" r="5" fill="#5b7fa6" stroke="#fff"><title>Add a corner</title></circle>`; }); }
     if (s.t === "ramp") { const r = d.ramps[s.i]; if (r) { r.path.forEach((v, k) => { g += `<circle class="pk-v" data-hd="rv:${s.i}:${k}" cx="${sx(v.p[0])}" cy="${sy(v.p[1])}" r="6" fill="#fff" stroke="#2e6f9e" stroke-width="2"><title>Drag; right-click to remove</title></circle>`; if (k < r.path.length - 1) { const m = AP.midOf(v.p, r.path[k + 1].p, v.b); g += `<rect class="pk-v" data-hd="rb:${s.i}:${k}" x="${sx(m[0]) - 5}" y="${sy(m[1]) - 5}" width="10" height="10" fill="#2e6f9e" stroke="#fff"><title>Drag to curve this segment; double-click for straight</title></rect>`; } }); } }
-    if (s.t === "aisle") { const a = d.aisles[s.i]; if (a) a.path.forEach((p, k) => { g += `<circle class="pk-v" data-hd="ae:${s.i}:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#f28022" stroke-width="2"><title>Drag the aisle's end</title></circle>`; }); }
+    if (s.t === "aisle") { const a = d.aisles[s.i]; if (a) { a.path.forEach((p, k) => { g += `<circle class="pk-v" data-hd="ae:${s.i}:${k}" cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="#fff" stroke="#f28022" stroke-width="2"><title>Drag the aisle's end</title></circle>`; });
+      const m = [(a.path[0][0] + a.path[1][0]) / 2, (a.path[0][1] + a.path[1][1]) / 2], L2 = Math.hypot(a.path[1][0] - a.path[0][0], a.path[1][1] - a.path[0][1]) || 1, nn = [-(a.path[1][1] - a.path[0][1]) / L2, (a.path[1][0] - a.path[0][0]) / L2], h = [m[0] + nn[0] * (a.w / 2 + 2.5), m[1] + nn[1] * (a.w / 2 + 2.5)];
+      g += `<g class="pk-v" data-hd="arot:${s.i}"><circle cx="${sx(h[0])}" cy="${sy(h[1])}" r="10" fill="#fff" stroke="#f28022" stroke-width="2" data-hd="arot:${s.i}"><title>Turn the car park: the grid and every aisle with this one (Alt: this aisle alone; Shift: 15° steps)</title></circle><text x="${sx(h[0])}" y="${sy(h[1]) + 5}" text-anchor="middle" font-size="14" fill="#b4520a" pointer-events="none">↻</text></g>`; } }
+    if (s.t === "guide") { const gd = store().guides[s.i], c = gd && GD.clip(gd, viewBox(-60 / SC)); if (gd && gd.src && c) { const m = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2]; g += `<g class="pk-td" data-gdd="${s.i}"><rect data-gdd="${s.i}" x="${sx(m[0]) - 28}" y="${sy(m[1]) - 9}" width="56" height="16" rx="8" fill="#fff" stroke="#0f9d8a" /><text data-gdd="${s.i}" x="${sx(m[0])}" y="${sy(m[1]) + 3}" text-anchor="middle" font-size="10" font-weight="700" fill="#0f9d8a">${Math.round(Math.abs(GD.distTo(gd)) * 1000)}</text><title>Its distance to the edge it was offset from (mm): click to type</title></g>`; } }
   }
   if (can && d.grid.on && TOOL === "select") { const o = d.grid.o; g += `<g class="pk-v" data-hd="grid:0"><circle cx="${sx(o[0])}" cy="${sy(o[1])}" r="10" fill="#fff" stroke="#b07070" stroke-width="2" data-hd="grid:0"><title>The grid's setting-out point: drag it and the grid and its columns move</title></circle><text x="${sx(o[0])}" y="${sy(o[1]) + 4}" text-anchor="middle" font-size="12" fill="#8a4a4a" pointer-events="none">✥</text></g>`; }
   // the dimensions of the one selected (as Revit): click a figure to type it
@@ -326,9 +391,23 @@ function draw(X0, md0, L0) {
   const sb = SC > 8 ? 5 : SC > 3 ? 10 : 20;
   g += `<g transform="translate(16 ${bh - 22})"><rect width="${sb * SC}" height="5" fill="#333" /><text y="-4" font-size="10" fill="#333">${sb} m</text></g>`;
   const T = (id, lab, ttl) => `<button type="button" data-pt2="${id}" class="${TOOL === id ? "on" : ""}" title="${esc(ttl)}">${lab}</button>`;
-  host.innerHTML = `${can ? `<div class="un-bar pk-bar">${T("select", "↖ Select", "Click to select (Shift: more); drag to move (it snaps; Alt: free); Shift + drag on the empty plan: a box")}${T("ext", "⬠ Area", "The car park's area: click its corners (snapped to the plate), Enter to close")}${T("entry", "⇥ Entry", "Click an area's edge: an entry / exit")}${T("core", "▦ Core", "Drag a rectangle: a core (lifts, stairs) here")}${T("obst", "▧ Obstacle", "Drag a rectangle: anything the stalls keep clear of")}${T("col", "■ Column", "Click: a column off the grid")}${T("aisle", "⟷ Aisle", "Click its two ends: an aisle with a row of stalls each side")}${T("ramp", "⇗ Ramp", "Click the ramp's centre line, Enter to finish")}${T("b:car", "+ Car", "Click: a 5 × 2.5 m stall (free, not on an aisle)")}${T("b:dis", "+ ♿", "Click: an accessible stall")}${T("b:mc", "+ M/C", "Click: a motorcycle stall")}${T("b:lgv", "+ L/UL", "Click: a loading bay, 7 × 3.5 m")}<button type="button" data-pa="snap" class="${SNAPON ? "on" : ""}" title="Snap to the plate, the areas, the grid, the columns, the cores and the aisles">🧲 Snap</button><button type="button" data-pa="svg" title="The plan as SVG">SVG</button></div>` : ""}
+  host.innerHTML = `${can ? `<div class="un-bar pk-bar">${T("select", "↖ Select", "Click to select (Shift: more); drag to move (it snaps; Alt: free); Shift + drag on the empty plan: a box")}${T("ext", "⬠ Area", "The car park's area: click its corners (snapped to the plate), Enter to close")}${T("entry", "⇥ Entry", "Click an area's edge: an entry / exit")}${T("core", "▦ Core", "Drag a rectangle: a core (lifts, stairs) here")}${T("obst", "▧ Obstacle", "Drag a rectangle: anything the stalls keep clear of")}${T("col", "■ Column", "Click: a column off the grid")}${T("aisle", "⟷ Aisle", "Click its two ends: an aisle with a row of stalls each side")}${T("ramp", "⇗ Ramp", "Click the ramp's centre line, Enter to finish")}<button type="button" data-pa="grid" class="${SEL.some((q) => q.t === "grid") ? "on" : ""}" title="The structural grid: add one over the car park's area, or select it">＃ Grid</button>${T("guide", "╱ Ref line", "A reference line through two points (Shift: 0° / 45° / 90°): everything snaps to it")}${T("offset", "⇉ Offset", "A reference line parallel to an edge (the plate, an area, a core, a column, an aisle, a grid line, another reference line) at a distance you type")}${T("b:car", "+ Car", "Click: a 5 × 2.5 m stall (free, not on an aisle)")}${T("b:dis", "+ ♿", "Click: an accessible stall")}${T("b:mc", "+ M/C", "Click: a motorcycle stall")}${T("b:lgv", "+ L/UL", "Click: a loading bay, 7 × 3.5 m")}<button type="button" data-pa="guides" class="${store().guidesOn ? "on" : ""}" title="Show the reference lines (and snap to them)">┆ Guides</button><button type="button" data-pa="snap" class="${SNAPON ? "on" : ""}" title="Snap to the plate, the areas, the grid, the columns, the cores and the aisles">🧲 Snap</button><button type="button" data-pa="svg" title="The plan as SVG">SVG</button>${hintOf() ? `<div class="pk-hint">${esc(hintOf())}</div>` : ""}</div>` : ""}
     <svg width="${bw}" height="${bh}" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="pk-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#cfd4da"/><line x1="0" y1="0" x2="0" y2="6" stroke="#8a949e" stroke-width="1.2"/></pattern><pattern id="pk-ramp" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#e3eef7"/><path d="M0,8 L8,0" stroke="#9cc0dd" stroke-width="1"/></pattern></defs>${g}</svg>
     ${popup(X)}${PZ.bar(document.body.classList.contains("st-planfull"))}`;
+}
+/* what the tool in use asks for */
+function hintOf() {
+  const H = {
+    ext: "Area: click its corners (they snap to the plate, the grid and the reference lines); Enter or the first corner closes it.",
+    entry: "Entry: click an area's edge.", core: "Core: drag a rectangle.", obst: "Obstacle: drag a rectangle.",
+    col: "Column: click (it snaps to the grid's crossings and lines and the reference lines).", aisle: "Aisle: click its two ends.",
+    ramp: "Ramp: click its centre line's points; Enter to finish.",
+    guide: DRAW && DRAW.pts.length ? "Ref line: click its second point (Shift: 0° / 45° / 90°)." : "Ref line: click its first point.",
+    offset: OFFS ? `Offset: type the distance (mm), then Enter - it goes on the side the pointer is.` : "Offset: click an edge - the plate, an area, a core, a column, an aisle, a grid line or a reference line.",
+  };
+  if (H[TOOL]) return H[TOOL] + "  Esc: done.";
+  if (SEL.some((q) => q.t === "grid")) return "Grid: drag a line to move it; ✥ moves it all, ↻ turns it (the aisles with it); click a figure to type a spacing; + adds a bay; right-click a bubble to delete or add a line.";
+  return "";
 }
 /* the polygon of a selected thing (for its dimensions and moves) */
 function shapeOf(X, s) {
@@ -340,7 +419,8 @@ function shapeOf(X, s) {
   if (s.t === "aisle") return X.rows.bands[s.i];
   if (s.t === "entry") return d.entries[s.i] ? gateOf(d.entries[s.i]) : null;
   if (s.t === "ramp") return X.ramps[s.i] ? X.ramps[s.i].geom.band : null;
-  if (s.t === "ext") return X.ext[s.i];
+  if (s.t === "ext") return X.extAt[s.i];
+  if (s.t === "guide") return null;
   return null;
 }
 function dimsSvg(X) {
@@ -365,7 +445,7 @@ function dimsSvg(X) {
 function popup(X) {
   if (!SEL.length || !C.can()) return "";
   const d = X.d, s = SEL[0], Q = shapeOf(X, s) || (s.t === "gcol" ? (X.cols.find((c) => c.key === s.i) || {}).pts : null);
-  const c = Q ? cen(Q) : [0, 0], Xp = Math.min(sx(c[0]) + 16, ($("#st-pplan").clientWidth || 900) - 360), Yp = Math.max(50, sy(c[1]) - 12);
+  const c = Q ? cen(Q) : s.t === "grid" && d.grid.on ? d.grid.o : MOUSE || [0, 0], Xp = Math.min(sx(c[0]) + 16, ($("#st-pplan").clientWidth || 900) - 360), Yp = Math.max(50, sy(c[1]) - 12);
   let h = "";
   const many = SEL.length > 1;
   if (SEL.every((q) => q.t === "stall")) {
@@ -385,26 +465,46 @@ function popup(X) {
     const e = d.entries[s.i]; if (!e) return "";
     h = `<b>Entry</b><select data-pek>${[["both", "in / out"], ["in", "in"], ["out", "out"]].map(([v, t]) => `<option value="${v}"${(e.kind || "both") === v ? " selected" : ""}>${t}</option>`).join("")}</select><label>w <input type="number" step="0.1" data-pew value="${esc(e.w || 7.3)}" style="width:4em"> m</label><button type="button" data-pa="del">Delete</button>`;
   } else if (!many && s.t === "gcol") {
-    h = `<b>Grid column ${esc(s.i)}</b><button type="button" data-pa="omit">Omit it</button>`;
+    const c = X.cols.find((q) => q.key === s.i) || {}, own = !!(d.grid.colSize || {})[s.i], G = P.gridLines(gridOf(d)), [i, j] = String(s.i).split(",").map(Number), nm = (G.lines.find((q) => q.k === "u" && q.i === i) || {}).lab + "/" + (G.lines.find((q) => q.k === "v" && q.j === j) || {}).lab;
+    h = `<b>Column ${esc(nm)}</b><label><input type="number" step="0.05" min="0.2" data-pgcs="w" value="${esc(c.w)}" style="width:4em"> × <input type="number" step="0.05" min="0.2" data-pgcs="h" value="${esc(c.h)}" style="width:4em"> m</label>${own ? `<button type="button" data-pa="colgrid" title="Back to the grid's column size">Grid's size</button>` : ""}<button type="button" data-pa="omit">Omit it</button>`;
+  } else if (!many && s.t === "grid") {
+    h = `<b>Grid</b><div class="fl-set">${gridFields(d.grid, "")}</div><button type="button" data-pa="gridfit" title="Its setting-out point at the area's corner, bays of its first spacing to cover the area">Fit to the area</button><button type="button" data-pa="griddel">Delete the grid</button>`;
+  } else if (!many && s.t === "guide") {
+    const gd = store().guides[s.i]; if (!gd) return "";
+    h = `<b>Reference line</b>${gd.src ? `<label>offset <input type="number" step="10" data-pgdd value="${esc(Math.round(Math.abs(GD.distTo(gd)) * 1000))}" style="width:5.5em"> mm</label>` : ""}<button type="button" data-pa="del">Delete</button><small>drag it across; everything snaps to it</small>`;
   } else if (!many && s.t === "ext") {
     const E = d.extents[s.i]; if (!E) return "";
-    h = `<b>Car park area</b><small>${f0(P.area(X.ext[s.i] || []))} m²${E.src === "plate" ? " · from the plate" : ""}</small><button type="button" data-pa="del">Delete</button>`;
+    h = `<b>Car park area</b><small>${f0(P.area(X.extAt[s.i] || []))} m²</small>${E.src === "plate" ? `<label>from the plate, set in <input type="number" step="0.1" min="0" data-pextoff value="${esc(E.off == null ? 0.5 : E.off)}" style="width:4em"> m</label><button type="button" data-pa="detach-ext" title="An area of its own, at the corners it has now: drag them, add or take out corners (or just drag a corner)">Detach</button>` : !X.l.site ? `<button type="button" data-pa="relink" title="Follow the plate again, set in as before">Re-link to the plate</button>` : ""}<button type="button" data-pa="del">Delete</button><small>drag its corners; + adds one; right-click a corner to take it out</small>`;
   } else h = `<b>${SEL.length} selected</b><button type="button" data-pa="del">Delete</button><small>drag to move them together; arrow keys nudge</small>`;
   return `<div class="fl-pop" style="left:${Xp}px;top:${Yp}px">${h}</div>`;
 }
 
 /* ---------- edits */
+/* the car park turned by dd degrees: the grid, every aisle, the free stalls and the extra columns, about the grid's
+   setting-out point (or the area's middle) */
+function turnLevel(X, dd, gridOnly) {
+  const d = X.d, about = d.grid.on ? d.grid.o.slice() : cen(X.ext[0] || X.l.fp || [[0, 0]]);
+  const r = P.rotateLevel(d, dd, about);
+  if (d.grid.on) d.grid = Object.assign(d.grid, r.grid);
+  d.aisles = r.aisles; d.free = r.free; d.cols = r.cols; d.fill = r.fill; void gridOnly;
+}
 function onChange(ev) {
   const t = ev.target, md = model(); if (!md) return;
   const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d, p = store();
   if (t.dataset.pk === "sel") { p.sel = t.value; SEL = []; DRAW = null; C.save(); return render(); }
   if (!C.can()) return;
+  // the aisles' direction changed with aisles there: the grid and every aisle turn together (their rows with them)
+  if (t.dataset.pf === "angle" && d.aisles.length) { const dd = Number(t.value) - Number(d.fill.angle || 0); if (isFinite(dd) && Math.abs(dd) > 1e-9) { turnLevel(X, dd); toast(`The car park turned ${R3(dd)}°: the grid and the aisles with it`); } return changed(); }
   if (t.dataset.pf) { d.fill[t.dataset.pf] = t.dataset.pf === "cross" || t.dataset.pf === "stall" ? t.value : Number(t.value); return changed(); }
+  if (t.dataset.pgcs) { const s0 = SEL[0]; if (!s0 || s0.t !== "gcol") return; const c = X.cols.find((q) => q.key === s0.i) || {}, cs = d.grid.colSize = Object.assign({}, d.grid.colSize || {}), z = cs[s0.i] ? cs[s0.i].slice() : [c.w, c.h], v = Math.max(0.2, Number(t.value) || 0.6); z[t.dataset.pgcs === "w" ? 0 : 1] = v; cs[s0.i] = z; return changed(); }
+  if (t.dataset.pgdd != null) { const s0 = SEL[0], gd = s0 && store().guides[s0.i]; if (gd) store().guides[s0.i] = GD.setDist(gd, Math.max(0, Number(t.value) || 0) / 1000); return changed(); }
+  if (t.dataset.pextoff != null) { const s0 = SEL[0], E = s0 && d.extents[s0.i]; if (E) E.off = Math.max(0, Number(t.value) || 0); return changed(); }
   if (t.dataset.pp) { p.prov[t.dataset.pp] = t.type === "checkbox" ? t.checked : Number(t.value); return changed(); }
   if (t.dataset.pg) {
     const g = d.grid, k = t.dataset.pg;
     if (k === "on") { g.on = t.checked; if (g.on && (!g.o || (!g.o[0] && !g.o[1]))) { const P0 = l.fp && l.fp.length ? l.fp : md.site; const b = bbox(P0); g.o = [R3(b[0]), R3(b[1])]; g.ang = R3(longestAng(P0)); } }
-    else if (k === "xs" || k === "ys") g[k] = t.value;
+    else if (k === "xs" || k === "ys") g[k] = P.parseSpacings(t.value).map(R3);
+    else if (k === "ang") { const dd = Number(t.value) - Number(g.ang || 0); if (!isFinite(dd)) return; if (d.aisles.length) turnLevel(X, dd, true); else g.ang = R3(Number(t.value)); return changed(); }
     else if (k === "cw") g.col = [Number(t.value) || 0.6, g.col[1]];
     else if (k === "ch") g.col = [g.col[0], Number(t.value) || 0.6];
     else if (k === "ox") g.o = [Number(t.value) || 0, g.o[1]];
@@ -458,7 +558,7 @@ function onClick(ev) {
   const btn = ev.target.closest("button,[data-td]"); if (!btn) return;
   const host = $("#st-pplan");
   if (btn.dataset.pz) { PZ.barClick(ZM, btn, host.getBoundingClientRect(), () => draw()); return draw(); }
-  if (btn.dataset.pt2) { TOOL = btn.dataset.pt2; SEL = []; DRAW = ["ext", "ramp", "aisle"].includes(TOOL) ? { k: TOOL, pts: [] } : null; return draw(); }
+  if (btn.dataset.pt2) { TOOL = btn.dataset.pt2; SEL = []; OFFS = null; DRAW = ["ext", "ramp", "aisle", "guide"].includes(TOOL) ? { k: TOOL, pts: [] } : null; return draw(); }
   if (btn.dataset.td != null) return typeDim(btn, +btn.dataset.td);
   if (btn.dataset.psel) { const [t, i] = btn.dataset.psel.split(":"); SEL = [{ t, i: +i }]; return render(); }
   const md = model(); if (!md) return;
@@ -469,6 +569,25 @@ function onClick(ev) {
     toast(`${t.pieces.length} core piece${t.pieces.length > 1 ? "s" : ""} carried down (they follow the tower's floor; Detach one to change it here)`); return changed();
   }
   const a = btn.dataset.pa; if (!a) return;
+  if (a === "guides") { store().guidesOn = !store().guidesOn; C.save(); return draw(); }
+  if (C.can()) {
+    const areas = () => (X.ext.length ? X.ext : l.site ? [] : [l.fp]);
+    if (a === "grid" || a === "gridsel") {
+      if (!d.grid.on) {
+        if (!areas().length) return toast("Draw the car park's area first", true);
+        const ang = R3(longestAng(areas()[0]));
+        d.grid = Object.assign(d.grid, P.gridFit({ ang, col: d.grid.col }, areas(), 8.1));
+        if (!d.aisles.length) d.fill.angle = ang;   // the aisles to come along the grid
+        toast("A grid of 8.1 m bays over the area: drag its lines, ✥ and ↻; click a figure to type a spacing");
+      }
+      TOOL = "select"; SEL = [{ t: "grid", i: 0 }]; return d.grid.on ? changed() : render();
+    }
+    if (a === "gridfit") { const sp = P.parseSpacings(d.grid.xs)[0] || 8.1; d.grid = Object.assign(d.grid, P.gridFit(d.grid, areas(), sp)); return changed(); }
+    if (a === "griddel") { if (!confirm("Delete the structural grid and its columns?")) return; d.grid.on = false; SEL = []; return changed(); }
+    if (a === "detach-ext" && SEL[0] && SEL[0].t === "ext") { detachExt(X, SEL[0].i); return changed(); }
+    if (a === "relink" && SEL[0] && SEL[0].t === "ext") { const E = d.extents[SEL[0].i]; if (E) { E.src = "plate"; delete E.pts; if (E.off == null) E.off = 0.5; } return changed(); }
+    if (a === "colgrid" && SEL[0] && SEL[0].t === "gcol") { if (d.grid.colSize) delete d.grid.colSize[SEL[0].i]; return changed(); }
+  }
   if (a === "svg") { const svg = host.querySelector("svg"); if (!svg) return; const c = svg.cloneNode(true); c.querySelectorAll(".pk-v,.pk-td").forEach((x) => x.remove()); const bl = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + c.outerHTML], { type: "image/svg+xml" }); const el = document.createElement("a"); el.href = URL.createObjectURL(bl); el.download = `${nameOf(l).replace(/[^\w\- ]+/g, "_")}.svg`; el.click(); return; }
   if (a === "snap") { SNAPON = !SNAPON; return draw(); }
   if (!C.can()) return;
@@ -517,6 +636,7 @@ function grow(Q, m) { const c = cen(Q); return Q.map((p) => { const dx = p[0] - 
 function delSel() {
   const md = model(); if (!md || !SEL.length) return;
   const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d;
+  if (SEL.some((q) => q.t === "grid") && !confirm("Delete the structural grid and its columns?")) return;
   // stalls on rows: their items out (the rest move up); free ones out
   const st = SEL.filter((q) => q.t === "stall").map((q) => X.rows.stalls[q.i]).filter(Boolean);
   const freeGone = new Set(st.filter((b) => b.free).map((b) => X.rows.stalls.filter((z) => z.free).indexOf(b)));
@@ -524,6 +644,8 @@ function delSel() {
   d.free = d.free.filter((_, i) => !freeGone.has(i));
   const rm = (k, t) => { const idx = new Set(SEL.filter((q) => q.t === t).map((q) => q.i)); d[k] = d[k].filter((_, i) => !idx.has(i)); };
   rm("aisles", "aisle"); rm("cores", "core"); rm("obst", "obst"); rm("ramps", "ramp"); rm("entries", "entry"); rm("extents", "ext"); rm("cols", "col");
+  { const gi = new Set(SEL.filter((q) => q.t === "guide").map((q) => q.i)); if (gi.size) store().guides = store().guides.filter((_, i) => !gi.has(i)); }
+  if (SEL.some((q) => q.t === "grid")) d.grid.on = false;
   for (const q of SEL.filter((z) => z.t === "gcol")) (d.grid.colsOff = d.grid.colsOff || []).push(q.i);
   SEL = []; changed();
 }
@@ -540,11 +662,32 @@ function moveSel(dd) {
     if (s.t === "ramp" && d.ramps[s.i]) d.ramps[s.i].path = AP.moved(d.ramps[s.i].path, dd).map((v) => ({ p: RP(v.p), b: v.b }));
     if (s.t === "ext" && d.extents[s.i] && d.extents[s.i].src !== "plate") d.extents[s.i].pts = d.extents[s.i].pts.map(mv);
     if (s.t === "grid") d.grid.o = mv(d.grid.o);
+    if (s.t === "guide") { const gd = store().guides[s.i]; if (gd) { const L2 = Math.hypot(gd.b[0] - gd.a[0], gd.b[1] - gd.a[1]) || 1; store().guides[s.i] = GD.moveBy(gd, dd[0] * -(gd.b[1] - gd.a[1]) / L2 + dd[1] * (gd.b[0] - gd.a[0]) / L2); } }
     if (s.t === "stall") { const b = X.rows.stalls[s.i]; if (b && b.free) { const f = d.free[freeIdx.indexOf(b)]; if (f) f.pts = f.pts.map(mv); } }
   }
   // row stalls moved: they leave their rows (a gap where each was) and stand free where they are put
   const rowSt = SEL.filter((q) => q.t === "stall").map((q) => X.rows.stalls[q.i]).filter((b) => b && !b.free);
   if (rowSt.length) { const keep = rowSt.map((b) => ({ pts: b.pts.map(mv), type: b.type, ev: b.ev })); stallsEdit(X, toGap); d.free.push(...keep); SEL = []; }
+}
+/* an area from the plate turned into one of its own, at the corners it has now */
+function detachExt(X, i) {
+  const E = X.d.extents[i], Q = X.extAt[i]; if (!E || E.src !== "plate" || !Q) return false;
+  E.src = "draw"; E.pts = Q.map(RP); delete E.off;
+  toast("The area is its own now, detached from the plate (Re-link to the plate brings it back)");
+  return true;
+}
+/* a figure typed over the plan: at an element (or a plan point), in mm; apply(metres) */
+function askNum(at, mm, apply, title) {
+  const host = $("#st-pplan"), hb = host.getBoundingClientRect();
+  const old = host.querySelector(".un-dimin"); if (old) old.remove();
+  const inp = document.createElement("input"); inp.type = "number"; inp.step = "10"; inp.className = "un-dimin"; inp.value = Math.round(mm); inp.title = title || "mm";
+  let X0, Y0; if (Array.isArray(at)) { X0 = sx(at[0]); Y0 = sy(at[1]); } else { const b = at.getBoundingClientRect(); X0 = b.left + b.width / 2 - hb.left; Y0 = b.top + b.height / 2 - hb.top; }
+  inp.style.left = (X0 - 36) + "px"; inp.style.top = (Y0 - 12) + "px";
+  host.appendChild(inp); inp.focus(); inp.select(); setTimeout(() => { if (document.activeElement !== inp && inp.isConnected) { inp.focus(); inp.select(); } }, 0);
+  let done = false; const close = () => { if (done) return; done = true; inp.remove(); };
+  inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") { ev.preventDefault(); close(); if (TOOL === "offset") { OFFS = null; draw(); } } else if (ev.key === "Enter") { ev.preventDefault(); const v = Number(inp.value) / 1000; close(); if (isFinite(v) && v >= 0) apply(v); } });
+  inp.addEventListener("blur", close); inp.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+  return inp;
 }
 /* a dimension typed: the one selected moves along it */
 function typeDim(el, k) {
@@ -564,6 +707,7 @@ function finishDraw() {
   const md = model(); if (!md || !DRAW) return;
   const L = levels(md), l = curLevel(L), d = lvData(l.key), Q = DRAW.pts.map(RP), k = DRAW.k;
   DRAW = null;
+  if (k === "guide" && Q.length >= 2) { if (Math.hypot(Q[1][0] - Q[0][0], Q[1][1] - Q[0][1]) < 0.05) { TOOL = "select"; return draw(); } store().guides.push(GD.through(Q[0], Q[1])); SEL = [{ t: "guide", i: store().guides.length - 1 }]; DRAW = { k: "guide", pts: [] }; return changed(); }
   if (k === "ext" && Q.length >= 3) { d.extents.push({ pts: Q, src: "draw" }); SEL = [{ t: "ext", i: d.extents.length - 1 }]; }
   else if (k === "ramp" && Q.length >= 2) { const up = L[L.indexOf(l) + 1]; d.ramps.push({ path: Q.map((p) => ({ p, b: 0 })), w: 3.5, kind: "straight", to: "up", dz: up && !up.site ? R3(up.z0 - l.z0) : R3(l.h || 3.6), target: 7 }); SEL = [{ t: "ramp", i: d.ramps.length - 1 }]; }
   else if (k === "aisle" && Q.length >= 2) { const sd = () => ({ angle: d.fill.th, stall: d.fill.stall, items: [], fill: true, start: 0 }); d.aisles.push({ path: [Q[0], Q[Q.length - 1]], w: P.aisleFor(d.fill.th, d.fill.way).want, way: d.fill.way, sides: { l: sd(), r: sd() } }); SEL = [{ t: "aisle", i: d.aisles.length - 1 }]; }
@@ -578,6 +722,18 @@ function wirePlan(host) {
     if (k === "rb") { d.ramps[+i].path[+j].b = 0; changed(); }
   });
   host.addEventListener("contextmenu", (ev) => {
+    const gb = ev.target.closest("[data-gb]");
+    if (gb && C.can()) {
+      ev.preventDefault();
+      const [ax, i] = gb.dataset.gb.split(":"), md = model(), l = curLevel(levels(md)), d = lvData(l.key), n = P.parseSpacings(ax === "u" ? d.grid.xs : d.grid.ys).length;
+      SEL = [{ t: "grid", i: 0 }];
+      PT.ctx(ev, [
+        { label: "Delete this grid line", danger: true, disabled: n < 1, action: () => { d.grid = Object.assign(d.grid, P.gridDelLine(d.grid, ax, +i)); changed(); } },
+        { label: "Add a line half-way after it", disabled: +i >= n, action: () => { d.grid = Object.assign(d.grid, P.gridAddLine(d.grid, ax, +i)); changed(); } },
+        { label: "Add a line half-way before it", disabled: +i < 1, action: () => { d.grid = Object.assign(d.grid, P.gridAddLine(d.grid, ax, +i - 1)); changed(); } },
+      ]);
+      return;
+    }
     const h = ev.target.closest("[data-hd]"); if (!h || !C.can()) return; ev.preventDefault();
     const [k, i, j] = h.dataset.hd.split(":"); const md = model(), l = curLevel(levels(md)), d = lvData(l.key);
     if (k === "rv" && d.ramps[+i].path.length > 2) { d.ramps[+i].path.splice(+j, 1); changed(); }
@@ -586,10 +742,35 @@ function wirePlan(host) {
   host.addEventListener("pointerdown", (ev) => {
     if (ev.target.closest(".pz-bar,.pk-bar,.fl-pop,.un-dimin,[data-td]")) return;
     if (PZ.down(ZM, ev)) { DRAG = null; return; }
+    if (ev.button === 2) return;   // the right button: its menu
     const md = model(); if (!md) return;
+    {
+      const L0 = levels(md), l0 = curLevel(L0), X0 = LAST && LAST.l.key === l0.key ? LAST : derive(l0, md, L0), d0 = X0.d, can0 = C.can();
+      const gsp = ev.target.closest("[data-gsp]"), gadd = ev.target.closest("[data-gadd]"), gdd = ev.target.closest("[data-gdd]"), gb = ev.target.closest("[data-gb]"), gl = ev.target.closest("[data-gl]");
+      if (gsp && can0) { ev.preventDefault(); const [ax, k] = gsp.dataset.gsp.split(":"), S = P.parseSpacings(ax === "u" ? d0.grid.xs : d0.grid.ys); askNum(gsp, (S[+k] || 0) * 1000, (v) => { d0.grid = Object.assign(d0.grid, P.gridSpacing(d0.grid, ax, +k, v)); changed(); }, "the spacing (mm)"); return; }
+      if (gadd && can0) { ev.preventDefault(); const [ax, w] = gadd.dataset.gadd.split(":"); d0.grid = Object.assign(d0.grid, P.gridAddLine(d0.grid, ax, w)); return changed(); }
+      if (gdd && can0) { ev.preventDefault(); const i = +gdd.dataset.gdd, gd = store().guides[i]; askNum(gdd, Math.abs(GD.distTo(gd)) * 1000, (v) => { store().guides[i] = GD.setDist(gd, v); changed(); }, "the offset (mm)"); return; }
+      if ((gb || gl) && TOOL === "select") {
+        const was = SEL.some((q) => q.t === "grid");
+        if (!was || !gl || !can0) { SEL = [{ t: "grid", i: 0 }]; return render(); }
+        const [ax, i] = gl.dataset.gl.split(":");
+        DRAG = { k: "gline", ax, i: +i, P0: toPlan(ev), orig: JSON.parse(JSON.stringify(d0.grid)), moved: false }; host.setPointerCapture(ev.pointerId); return;
+      }
+    }
     const L = levels(md), l = curLevel(L), X = LAST && LAST.l.key === l.key ? LAST : derive(l, md, L), d = X.d, can = C.can(), P0 = toPlan(ev);
     const sn = (p) => (SNAPON && !ev.altKey ? SN.snap(p, snapGeo(X), 10 / SC, 0.05) : { p, kind: "free" });
-    if (can && DRAW) { const s = sn(P0); if (DRAW.k === "ext" && DRAW.pts.length >= 3 && Math.hypot(s.p[0] - DRAW.pts[0][0], s.p[1] - DRAW.pts[0][1]) * SC < 10) return finishDraw(); DRAW.pts.push(RP(s.p)); if (DRAW.k === "aisle" && DRAW.pts.length === 2) return finishDraw(); return draw(); }
+    if (can && DRAW) { const s = sn(P0); if (DRAW.k === "guide" && DRAW.pts.length === 1 && ev.shiftKey) s.p = GD.ortho(DRAW.pts[0], s.p);
+      if (DRAW.k === "guide") { DRAW.pts.push(RP(s.p)); if (DRAW.pts.length === 2) return finishDraw(); return draw(); } if (DRAW.k === "ext" && DRAW.pts.length >= 3 && Math.hypot(s.p[0] - DRAW.pts[0][0], s.p[1] - DRAW.pts[0][1]) * SC < 10) return finishDraw(); DRAW.pts.push(RP(s.p)); if (DRAW.k === "aisle" && DRAW.pts.length === 2) return finishDraw(); return draw(); }
+    if (can && TOOL === "offset") {
+      // the edge picked: the plate, the areas, the cores, obstacles, columns, aisles, grid lines and reference lines
+      const segs = [...P.gridLines(gridOf(d)).lines.map((ln) => [ln.a, ln.b]), ...store().guides.map((gd) => GD.clip(gd, viewBox(50))).filter(Boolean)];
+      const e = GD.nearestEdge([l.fp, ...X.ext, ...d.cores.map((c) => c.pts), ...d.obst.map((q) => q.pts), ...X.cols.map((c) => c.pts), ...X.rows.bands], segs, P0, 12 / SC);
+      ev.preventDefault();
+      if (!e) { toast("Click on an edge: the plate, an area, a core, a column, an aisle, a grid line or a reference line", true); return; }
+      OFFS = { seg: e.seg }; draw();
+      askNum(P0, OFFV, (v) => { OFFV = v * 1000; const side = MOUSE && Math.abs(GD.side(e.seg[0], e.seg[1], MOUSE)) > 1e-6 ? MOUSE : P0; store().guides.push(GD.offsetLine(e.seg, v, side)); OFFS = null; SEL = [{ t: "guide", i: store().guides.length - 1 }]; changed(); }, "the offset (mm): Enter puts it on the side the pointer is");
+      return;
+    }
     if (can && (TOOL === "core" || TOOL === "obst")) { DRAG = { k: "rect", P0: RP(sn(P0).p), P1: null }; host.setPointerCapture(ev.pointerId); return; }
     if (can && TOOL === "entry") {
       // on the nearest edge of an area (or the plate): turned with it
@@ -608,7 +789,18 @@ function wirePlan(host) {
     }
     // handles
     const hd = ev.target.closest("[data-hd]");
-    if (hd && can) { const [k, i, j] = hd.dataset.hd.split(":"); if (k === "extm") { const E = d.extents[+i], a = E.pts[+j], b = E.pts[(+j + 1) % E.pts.length]; E.pts.splice(+j + 1, 0, RP([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])); return changed(); } DRAG = { k: "hd", h: k, i: +i, j: +j || 0, P0, orig: JSON.parse(JSON.stringify(k === "grid" ? d.grid.o : k === "ae" ? d.aisles[+i].path : k.startsWith("r") ? d.ramps[+i].path : d.extents[+i].pts)), moved: false }; host.setPointerCapture(ev.pointerId); return; }
+    if (hd && can) {
+      const [k, i, j] = hd.dataset.hd.split(":");
+      if ((k === "ext" || k === "extm") && d.extents[+i] && d.extents[+i].src === "plate") detachExt(X, +i);
+      if (k === "extm") { const E = d.extents[+i], a = E.pts[+j], b = E.pts[(+j + 1) % E.pts.length]; E.pts.splice(+j + 1, 0, RP([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])); return changed(); }
+      // turning: the grid (and the aisles), or from an aisle (Alt: that aisle alone)
+      if (k === "grot" || k === "arot") {
+        const a = k === "arot" ? d.aisles[+i] : null, c = k === "grot" || (d.grid.on && !ev.altKey) ? d.grid.o.slice() : [(a.path[0][0] + a.path[1][0]) / 2, (a.path[0][1] + a.path[1][1]) / 2];
+        DRAG = { k: "turn", alone: k === "arot" && ev.altKey ? +i : null, c, a0: Math.atan2(P0[1] - c[1], P0[0] - c[0]), orig: JSON.parse(JSON.stringify({ grid: d.grid, aisles: d.aisles, free: d.free, cols: d.cols, fill: d.fill })), deg: 0, moved: false };
+        host.setPointerCapture(ev.pointerId); return;
+      }
+      DRAG = { k: "hd", h: k, i: +i, j: +j || 0, P0, orig: JSON.parse(JSON.stringify(k === "grid" ? d.grid.o : k === "ae" ? d.aisles[+i].path : k.startsWith("r") ? d.ramps[+i].path : d.extents[+i].pts)), moved: false }; host.setPointerCapture(ev.pointerId); return;
+    }
     const hit = hitOf(ev.target);
     if (hit && hit.t === "goff") { d.grid.colsOff = (d.grid.colsOff || []).filter((q) => q !== hit.i); return changed(); }
     if (hit) {
@@ -622,7 +814,37 @@ function wirePlan(host) {
     DRAG = { k: "pan", x: ev.clientX, y: ev.clientY, px: ZM.px, py: ZM.py, moved: false }; host.setPointerCapture(ev.pointerId);
   });
   host.addEventListener("pointermove", (ev) => {
+    MOUSE = toPlan(ev);
     if (PZ.move(ZM, ev, host.getBoundingClientRect())) return draw();
+    if (DRAG && (DRAG.k === "gline" || DRAG.k === "turn")) {
+      const X = LAST; if (!X) return; const d = X.d, Pn = toPlan(ev);
+      if (DRAG.k === "gline") {
+        const a = (DRAG.orig.ang || 0) * Math.PI / 180, u = DRAG.ax === "u" ? [Math.cos(a), Math.sin(a)] : [-Math.sin(a), Math.cos(a)];
+        let dd = (Pn[0] - DRAG.P0[0]) * u[0] + (Pn[1] - DRAG.P0[1]) * u[1];
+        if (!DRAG.moved && Math.abs(dd) * SC < 3) return; DRAG.moved = true;
+        // the line onto a corner, an edge or a reference line where it passes near one; else 50 mm steps (Alt: 1 mm)
+        const G0 = P.gridLines(gridOf({ grid: DRAG.orig })), ln = G0.lines.find((q) => q.k === DRAG.ax && (DRAG.ax === "u" ? q.i : q.j) === DRAG.i);
+        DRAG.hit = null;
+        if (ln && SNAPON && !ev.altKey) { const geo = snapGeo(Object.assign({}, X, { d: Object.assign({}, d, { grid: { on: false } }) })), s2 = SN.snap(Pn, geo, 10 / SC, 0); if (s2.kind !== "free") { dd = (s2.p[0] - ln.a[0]) * u[0] + (s2.p[1] - ln.a[1]) * u[1]; DRAG.hit = s2; } else dd = Math.round(dd * 20) / 20; }
+        else dd = Math.round(dd * 1000) / 1000;
+        d.grid = Object.assign(d.grid, P.gridMoveLine(DRAG.orig, DRAG.ax, DRAG.i, dd));
+        return draw();
+      }
+      // turning: snapped to 1° (Shift: 15°), and to the plate's and the areas' edges
+      let deg = (Math.atan2(Pn[1] - DRAG.c[1], Pn[0] - DRAG.c[0]) - DRAG.a0) * 180 / Math.PI;
+      while (deg > 180) deg -= 360; while (deg < -180) deg += 360;
+      if (!DRAG.moved && Math.abs(deg) < 0.5) return; DRAG.moved = true;
+      const base = DRAG.alone != null ? (() => { const p2 = DRAG.orig.aisles[DRAG.alone].path; return Math.atan2(p2[1][1] - p2[0][1], p2[1][0] - p2[0][0]) * 180 / Math.PI; })() : Number(DRAG.orig.grid.on ? DRAG.orig.grid.ang : DRAG.orig.fill.angle) || 0;
+      let to = base + deg;
+      if (ev.shiftKey) to = Math.round(to / 15) * 15;
+      else { const E = [X.l.fp, ...X.ext].filter((q) => q && q.length >= 3).flatMap((q) => q.map((p, i) => { const b = q[(i + 1) % q.length]; return Math.atan2(b[1] - p[1], b[0] - p[0]) * 180 / Math.PI; }));
+        const nearE = E.map((e) => { let x = ((to - e) % 90 + 135) % 90 - 45; return { e, x }; }).sort((p, q) => Math.abs(p.x) - Math.abs(q.x))[0];
+        to = nearE && Math.abs(nearE.x) < 1.5 ? to - nearE.x : Math.round(to); }
+      deg = to - base; DRAG.deg = deg;
+      if (DRAG.alone != null) { d.aisles = DRAG.orig.aisles.map((x, k) => (k === DRAG.alone ? P.rotateLevel({ aisles: [x] }, deg, DRAG.c).aisles[0] : x)); }
+      else { const r = P.rotateLevel(DRAG.orig, deg, DRAG.c); if (DRAG.orig.grid.on) d.grid = Object.assign(d.grid, r.grid); d.aisles = r.aisles; d.free = r.free; d.cols = r.cols; d.fill = r.fill; }
+      return draw();
+    }
     if (DRAW && !DRAG) { const X = LAST; if (!X) return; const s = SNAPON && !ev.altKey ? SN.snap(toPlan(ev), snapGeo(X), 10 / SC, 0.05) : { p: toPlan(ev), kind: "free" }; DRAW.hover = s.p; DRAW.hit = s.kind === "point" || s.kind === "cross" || s.kind === "line"; if (!draw.raf) draw.raf = requestAnimationFrame(() => { draw.raf = 0; draw(); }); return; }
     if (!DRAG) return;
     if (DRAG.k === "pan") { const dx = ev.clientX - DRAG.x, dy = ev.clientY - DRAG.y; if (!DRAG.moved && Math.hypot(dx, dy) < 4) return; DRAG.moved = true; ZM.px = DRAG.px + dx; ZM.py = DRAG.py + dy; return draw(); }
@@ -644,6 +866,15 @@ function wirePlan(host) {
     if (DRAG.k === "move") {
       const raw = [Pn[0] - DRAG.P0[0], Pn[1] - DRAG.P0[1]]; if (!DRAG.moved && Math.hypot(raw[0], raw[1]) * SC < 4) return;
       DRAG.moved = true;
+      // a reference line dragged across: through the point it snaps to (the corners, edges and other lines)
+      if (SEL.length === 1 && SEL[0].t === "guide") {
+        const p = store(), i = SEL[0].i, g0 = DRAG.g0 || (DRAG.g0 = JSON.parse(JSON.stringify(p.guides[i]))), off0 = DRAG.off0 != null ? DRAG.off0 : (DRAG.off0 = GD.side(g0.a, g0.b, DRAG.P0));
+        const keep = p.guides; p.guides = keep.filter((_, k) => k !== i);
+        const s2 = SNAPON && !ev.altKey ? SN.snap(Pn, snapGeo(X, null), 10 / SC, 0.05) : { p: Pn, kind: "free" };
+        p.guides = keep; DRAG.hit = s2.kind !== "free" && s2.kind !== "grid" ? s2 : null;
+        p.guides[i] = GD.moveBy(g0, GD.side(g0.a, g0.b, s2.p) - off0);
+        return draw();
+      }
       const sm = SNAPON && !ev.altKey ? SN.snapMove(DRAG.shape, raw, snapGeo(X, null), 10 / SC) : { d: raw, hit: null };
       const step = [sm.d[0] - DRAG.last[0], sm.d[1] - DRAG.last[1]]; DRAG.last = sm.d; DRAG.hit = sm.hit;
       if (SEL.some((s) => s.t === "stall" && !(X.rows.stalls[s.i] || {}).free)) return;   // row stalls move on release (they leave the row)
@@ -654,6 +885,7 @@ function wirePlan(host) {
     PZ.up(ZM, ev);
     const D = DRAG; DRAG = null; if (!D) return;
     if (D.k === "pan") { if (!D.moved) { SEL = []; render(); } return; }
+    if (D.k === "gline" || D.k === "turn") { if (!D.moved) return render(); if (D.k === "turn" && Math.abs(D.deg) > 1e-9) toast(`Turned ${R3(D.deg)}°${D.alone != null ? " (that aisle alone)" : ": the grid and the aisles with it"}`); return changed(); }
     const md = model(); if (!md) return;
     const L = levels(md), l = curLevel(L), X = derive(l, md, L), d = X.d;
     if (D.k === "rect") {

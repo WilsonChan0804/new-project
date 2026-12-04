@@ -92,5 +92,32 @@ ok(cnt.car === 2 && cnt.dis === 1 && cnt.ev === 2 && cnt.total === 3, "counts by
   const db = P.dashboard([{ key: "a", name: "B1", stalls: [{ type: "car" }, { type: "dis" }, { type: "car", ev: false }], area: 300 }, { key: "b", name: "G/F", stalls: [{ type: "mc" }], area: 100 }]);
   ok(db.tot.total === 4 && db.tot.car === 2 && db.tot.ev === 3 && Math.abs(db.per - 100) < 1e-9 && db.rows[0].c.dis === 1, "the dashboard: 4 stalls, 2 cars, 3 EV-enabled, 100 m² a stall");
 }
+// the grid edited as Revit's: a line moved (only its neighbours' spacings change), added, deleted, a spacing typed, turned, fitted
+{
+  const g = { on: true, o: [0, 0], ang: 0, xs: "8.1x4", ys: "8x2", col: [0.6, 0.6], colsOff: ["3,1"], colSize: { "4,2": [0.8, 0.8] } };
+  const m = P.gridMoveLine(g, "u", 2, 1);
+  ok(m.xs.join() === "8.1,9.1,7.1,8.1" && Math.abs(P.gridLines(m).u[3] - 24.3) < 1e-9, "line 3 moved 1 m: the spacings either side 9.1 and 7.1, line 4 where it was");
+  const m0 = P.gridMoveLine(g, "u", 0, 1);
+  ok(Math.abs(m0.o[0] - 1) < 1e-9 && m0.xs[0] === 7.1 && P.gridLines(m0).u[1] + 1 === 8.1, "line 1 moved: the setting-out point with it, line 2 stays");
+  ok(P.gridSpacing(g, "u", 1, 7.5).xs.join() === "8.1,7.5,8.1,8.1", "a spacing typed: 7.5 m");
+  const a = P.gridAddLine(g, "u", "end"), b = P.gridAddLine(g, "u", "start"), h = P.gridAddLine(g, "u", 1);
+  ok(a.xs.length === 5 && b.xs.length === 5 && b.o[0] === -8.1 && b.colsOff[0] === "4,1" && b.colSize["5,2"], "a bay added at the end, and at the start (the crossings re-numbered)");
+  ok(h.xs.join() === "8.1,4.05,4.05,8.1,8.1" && h.colsOff[0] === "4,1", "a line half-way: 4.05 m either side");
+  const dl = P.gridDelLine(g, "u", 3);
+  ok(dl.xs.join() === "8.1,8.1,16.2" && !dl.colsOff.length && dl.colSize["3,2"], "line 4 deleted: its spacings one 16.2 m, its omitted column gone");
+  const r = P.gridRotate(Object.assign({}, g, { o: [10, 0] }), 90, [0, 0]);
+  ok(Math.abs(r.ang - 90) < 1e-9 && Math.abs(r.o[0]) < 1e-9 && Math.abs(r.o[1] - 10) < 1e-9, "turned 90° about (0, 0): its setting-out point to (0, 10)");
+  const C = P.columns(g), own = C.find((c) => c.key === "4,2");
+  ok(own && own.w === 0.8 && C.find((c) => c.key === "0,0").w === 0.6 && !C.find((c) => c.key === "3,1"), "a column of its own size (0.8 m), one omitted");
+  const f = P.gridFit({ ang: 0 }, [[[0, 0], [60, 0], [60, 25], [30, 25], [30, 45], [0, 45]]]);
+  ok(f.on && f.xs.length === 8 && f.ys.length === 6 && f.o[0] === 0 && f.o[1] === 0, "fitted to the L-shaped area: 8 x 6 bays of 8.1 m from its corner");
+  // the level turned: the grid, the aisles (their rows with them), the free stalls, the extra columns, the fill's angle
+  const d = { grid: g, aisles: [{ path: [[0, 10], [40, 10]], w: 6, way: 1, sides: { l: { angle: 90, stall: "car", items: [], fill: true }, r: { angle: 90, stall: "car", items: [], fill: true } } }], free: [{ pts: [[50, 0], [52.5, 0], [52.5, 5], [50, 5]], type: "car" }], cols: [{ at: [5, 5] }], fill: { angle: 0 } };
+  const t = P.rotateLevel(d, 90, [0, 0]);
+  ok(Math.abs(t.grid.ang - 90) < 1e-9 && Math.abs(t.aisles[0].path[1][0] + 10) < 1e-9 && Math.abs(t.aisles[0].path[1][1] - 40) < 1e-9 && t.fill.angle === 90, "turned 90°: the grid and the aisle with it, the fill's angle 90°");
+  const s0 = P.layoutRows({ aisles: d.aisles }).stalls[0].pts[0], s1 = P.layoutRows({ aisles: t.aisles }).stalls[0].pts[0];
+  ok(Math.abs(s1[0] + s0[1]) < 1e-6 && Math.abs(s1[1] - s0[0]) < 1e-6, "its first stall turned with it (x, y) -> (-y, x)");
+  ok(Math.abs(t.free[0].pts[0][1] - 50) < 1e-9 && Math.abs(t.cols[0].at[0] + 5) < 1e-9 && t.cols[0].ang === 90, "the free stall and the extra column turned");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

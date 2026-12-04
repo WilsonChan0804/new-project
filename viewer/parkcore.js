@@ -258,12 +258,85 @@ export function columns(g, extra = []) {
   const out = [];
   if (g && g.on) {
     const G = gridLines(g), w = n((g.col || [])[0], 0.6), h = n((g.col || [])[1], w), off = new Set(g.colsOff || []);
-    G.u.forEach((u, i) => G.v.forEach((v, j) => { if (!off.has(i + "," + j)) out.push({ at: G.P(u, v), w, h, ang: n(g.ang), key: i + "," + j }); }));
+    const cs = g.colSize || {};
+    G.u.forEach((u, i) => G.v.forEach((v, j) => { const k = i + "," + j, z = cs[k]; if (!off.has(k)) out.push({ at: G.P(u, v), w: z ? n(z[0], w) : w, h: z ? n(z[1], h) : h, ang: n(g.ang), key: k, own: !!z }); }));
   }
   for (const c of extra || []) out.push({ at: c.at, w: n(c.w, 0.6), h: n(c.h, n(c.w, 0.6)), ang: n(c.ang), extra: true });
   return out.map((c) => Object.assign(c, { pts: boxAt(c.at, c.w, c.h, c.ang) }));
 }
 const boxAt = (at, w, h, angDeg) => { const a = n(angDeg) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => [at[0] + x * c - y * s, at[1] + x * s + y * c]); };
+
+/* ---------- the grid edited (as Revit's grids): its lines moved, added, deleted, its spacings typed, turned, fitted.
+   Each returns a new grid with its spacings as arrays; the omitted columns and the columns' own sizes keep to their
+   crossings ("i,j": i along u - the lines 1, 2, 3 -, j along v - A, B, C). axis: "u" (the lines 1, 2, 3 ... their
+   spacings xs) or "v" (A, B, C ... ys). */
+const SP = (x) => (Array.isArray(x) ? x.map(Number) : parseSpacings(x));
+export function gridArr(g) { return Object.assign({}, g, { xs: SP(g.xs), ys: SP(g.ys), colsOff: (g.colsOff || []).slice(), colSize: Object.assign({}, g.colSize || {}) }); }
+const RM = (v) => Math.round(v * 1000) / 1000;
+const axisOf = (g, axis) => { const a = n(g.ang) * Math.PI / 180; return axis === "u" ? [Math.cos(a), Math.sin(a)] : [-Math.sin(a), Math.cos(a)]; };
+/* the crossings' keys re-numbered along one axis: f(i) -> the new index, or null (gone) */
+function rekey(g, axis, f) {
+  const map = (k) => { const [i, j] = k.split(",").map(Number), x = f(axis === "u" ? i : j); if (x == null) return null; return axis === "u" ? x + "," + j : i + "," + x; };
+  g.colsOff = g.colsOff.map(map).filter(Boolean);
+  const cs = {}; for (const [k, v] of Object.entries(g.colSize)) { const m = map(k); if (m) cs[m] = v; } g.colSize = cs;
+  return g;
+}
+const MIN = 0.5;
+/* line i moved by d across (along its axis): only it moves - the spacings either side change */
+export function gridMoveLine(g0, axis, i, d) {
+  const g = gridArr(g0), S = axis === "u" ? g.xs : g.ys, u = axisOf(g, axis);
+  if (i === 0) { const k = S.length ? Math.min(d, S[0] - MIN) : d; g.o = [RM(g.o[0] + u[0] * k), RM(g.o[1] + u[1] * k)]; if (S.length) S[0] = RM(S[0] - k); return g; }
+  const lo = S[i - 1] + d < MIN ? MIN - S[i - 1] : d, k = i < S.length && S[i] - lo < MIN ? S[i] - MIN : lo;
+  S[i - 1] = RM(S[i - 1] + k); if (i < S.length) S[i] = RM(S[i] - k);
+  return g;
+}
+/* spacing k (between line k and line k + 1) typed: the lines after it move */
+export function gridSpacing(g0, axis, k, v) { const g = gridArr(g0), S = axis === "u" ? g.xs : g.ys; if (k >= 0 && k < S.length) S[k] = RM(Math.max(MIN, n(v, S[k]))); return g; }
+/* a line added: at the end or the start (a bay of the spacing there), or half-way between line k and k + 1 */
+export function gridAddLine(g0, axis, where) {
+  const g = gridArr(g0), S = axis === "u" ? g.xs : g.ys, u = axisOf(g, axis), last = S.length ? S[S.length - 1] : 8.1;
+  if (where === "end") { S.push(last); return g; }
+  if (where === "start") { const f = S.length ? S[0] : 8.1; S.unshift(f); g.o = [RM(g.o[0] - u[0] * f), RM(g.o[1] - u[1] * f)]; return rekey(g, axis, (i) => i + 1); }
+  const k = Number(where); if (!(k >= 0 && k < S.length)) return g;
+  const h = RM(S[k] / 2); S.splice(k, 1, h, RM(S[k] - h));
+  return rekey(g, axis, (i) => (i > k ? i + 1 : i));
+}
+/* line i deleted: its two spacings one */
+export function gridDelLine(g0, axis, i) {
+  const g = gridArr(g0), S = axis === "u" ? g.xs : g.ys, u = axisOf(g, axis);
+  if (!S.length) return g;
+  if (i === 0) { const f = S.shift(); g.o = [RM(g.o[0] + u[0] * f), RM(g.o[1] + u[1] * f)]; }
+  else if (i >= S.length) S.pop();
+  else S.splice(i - 1, 2, RM(S[i - 1] + S[i]));
+  return rekey(g, axis, (j) => (j === i ? null : j > i ? j - 1 : j));
+}
+/* turned by deg about a point (its setting-out point by default) */
+const turn = (p, c, a) => { const C = Math.cos(a), S2 = Math.sin(a), x = p[0] - c[0], y = p[1] - c[1]; return [RM(c[0] + x * C - y * S2), RM(c[1] + x * S2 + y * C)]; };
+export function gridRotate(g0, deg, about) { const g = gridArr(g0), c = about || g.o; g.o = turn(g.o, c, n(deg) * Math.PI / 180); g.ang = RM(n(g.ang) + n(deg)); return g; }
+/* the grid over polygons: its setting-out point at their corner in its frame, bays of `step` to cover them */
+export function gridFit(g0, polys, step = 8.1) {
+  const g = gridArr(Object.assign({ ang: 0, col: [0.6, 0.6] }, g0)), a = n(g.ang) * Math.PI / 180, c = Math.cos(a), s2 = Math.sin(a);
+  const all = (polys || []).flat().filter(Boolean); if (!all.length) return g;
+  const us = all.map((p) => p[0] * c + p[1] * s2), vs = all.map((p) => -p[0] * s2 + p[1] * c);
+  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+  g.o = [RM(u0 * c - v0 * s2), RM(u0 * s2 + v0 * c)];
+  g.xs = Array(Math.max(1, Math.ceil((u1 - u0) / step - 1e-6))).fill(step);
+  g.ys = Array(Math.max(1, Math.ceil((v1 - v0) / step - 1e-6))).fill(step);
+  g.colsOff = []; g.colSize = {}; g.on = true;
+  return g;
+}
+/* a level's car park turned by deg about a point: the grid, every aisle (their rows follow), the free stalls, the extra
+   columns and the fill's direction (the cores, the entries, the areas and the ramps stay) */
+export function rotateLevel(d, deg, about) {
+  const a = n(deg) * Math.PI / 180, c = about;
+  const out = Object.assign({}, d);
+  if (d.grid && d.grid.on) out.grid = gridRotate(d.grid, deg, c);
+  out.aisles = (d.aisles || []).map((x) => Object.assign({}, x, { path: x.path.map((p) => turn(p, c, a)) }));
+  out.free = (d.free || []).map((x) => Object.assign({}, x, { pts: x.pts.map((p) => turn(p, c, a)) }));
+  out.cols = (d.cols || []).map((x) => Object.assign({}, x, { at: turn(x.at, c, a), ang: RM(n(x.ang) + n(deg)) }));
+  out.fill = Object.assign({}, d.fill || {}, { angle: RM(n((d.fill || {}).angle) + n(deg)) });
+  return out;
+}
 
 /* ---------- the areas from the plate: the plate offset inward, one figure or one an edge */
 export function extentFromPlate(plate, off) { return insetPoly(plate, off); }

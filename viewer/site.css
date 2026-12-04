@@ -323,6 +323,11 @@ body.st-podium #st-tools, body.st-podium .st-find, body.st-podium #st-hits, body
 #st-pplan .pk-a, #st-pplan .pk-c, #st-pplan .pk-n, #st-pplan .pk-e { cursor: pointer; }
 #st-pplan .pk-e { pointer-events: stroke; }
 #st-pplan .pk-td { cursor: text; }
+#st-pplan .pk-gl { cursor: move; }
+#st-pplan .fl-pop .fl-set { flex-basis: 100%; display: grid; grid-template-columns: 1fr; gap: 3px; }
+#st-pplan .fl-pop .fl-set label { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#st-pplan .pk-gb, #st-pplan .pk-gadd, #st-pplan .pk-gd { cursor: pointer; }
+#st-pplan .pk-hint { flex-basis: 100%; font-size: 11.5px; color: #1f6feb; padding: 2px 8px 1px; border-top: 1px solid var(--line); margin-top: 2px; }
 #st-pplan .fl-pop { max-width: 380px; }
 #st-pplan .fl-pop select, #st-pplan .fl-pop input { font-size: 12px; padding: 1px 3px; width: auto !important; min-width: 0; }
 #st-pplan .fl-pop label { display: inline-flex; align-items: center; gap: 3px; margin: 0; }

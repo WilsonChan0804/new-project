@@ -6,6 +6,15 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-29", date: "4 Dec 2026",
+    items: [
+      "**Reference lines** on 5 · Podium: **Ref line** through two points, **Offset** parallel to any edge at a distance you type; everything snaps to them and where they cross.",
+      "**The car park's area** from the plate can now be changed: drag a corner and it becomes its own (Re-link brings it back).",
+      "**The grid on the plan**: ＃ Grid adds one over the area; drag a line (only it moves), type the spacings between lines, + adds a bay, right-click a bubble to delete or add a line, ↻ turns it; a column can have its own size.",
+      "**The car park turns together**: turning the grid or an aisle, or changing the aisles' direction, turns the grid and every aisle with its stalls.",
+    ],
+  },
+  {
     version: "2027-04-28", date: "4 Dec 2026",
     items: [
       "**Generate options** in 2 · Massing, as Nemetschek Creator does: give the towers, the plate sizes, the podium's car park storeys and how far apart the towers are to be, and it tries the layouts within the limits - the street setback, the site coverage, the height, the GFA and refuge floors kept - and ranks them by GFA, flats, height or open space, with the flats and the parking for each.",
