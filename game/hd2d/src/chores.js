@@ -18,6 +18,7 @@ export function makeChores(ctx) {
     bowls: world.items.filter(i => i.kind === 'bowl'), treats: [], fx: [], tidied: 0, pushed: 0,
   };
   ch.total = ch.clutter.length + ch.push.length;
+  for (const b of ch.bowls) b.food = b.food || b.g.userData.food;
 
   // ---------------------------------------------------------------- misplaced things and their outlines
   const rectOf = it => [it.px - it.r, it.py - it.r, it.px + it.r, it.py + it.r];

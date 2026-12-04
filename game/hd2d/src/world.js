@@ -520,6 +520,7 @@ export function buildWorld() {
     const fr = new THREE.Mesh(new THREE.BoxGeometry(w + .06, h + .06, .03), M.woodDark); g.add(fr);
     const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), std({ map: TEX.art[k], roughness: .9 })); pic.position.z = .016; g.add(pic);
     g.position.x += { e: .03, w: -.03 }[f] || 0; g.position.z += { s: .03, n: -.03 }[f] || 0;
+    { const hw = w / 2 / S + 3; occluder(f === 'e' || f === 'w' ? [px - 4, py - hw, px + 4, py + hw] : [px - hw, py - 4, px + hw, py + 4], g); }   // sinks with its wall
   }
   // sunbeams through the balcony glass into the living room
   const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
