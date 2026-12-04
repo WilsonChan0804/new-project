@@ -153,6 +153,9 @@ export function checks(roads, ctx = {}) {
       if (E.some((e) => !e.to)) out.push({ lvl: "warn", road: i, msg: `${nm}: a dead end - turning space for a fire appliance (12 m long, 26 m turning circle, 30 t) is needed there (D22.2(d))`, src: KINDS.eva.src });
       if (!E.some((e) => e.to === "street")) out.push({ lvl: "warn", road: i, msg: `${nm}: does not reach a street on the site's boundary`, src: KINDS.eva.src });
     }
+    // its footpaths (layers): 2.0 m at least (HKPSG Ch. 8 - check the width wanted for the footpath's use)
+    for (const q of layers(r)) if (q.kind === "ped" && q.w < 2.0 - 1e-9) out.push({ lvl: "warn", road: i, msg: `${nm}: its footpath (${q.side === "l" ? "left" : "right"}) is ${q.w.toFixed(2)} m, under 2.0 m (HKPSG Ch. 8: check)`, src: "HKPSG Ch. 8" });
+    if (r.kind === "ped" && w < 2.0 - 1e-9) out.push({ lvl: "warn", road: i, msg: `${nm}: ${w.toFixed(2)} m, under 2.0 m for a footpath (HKPSG Ch. 8: check)`, src: "HKPSG Ch. 8" });
     // on the ground: the blocks standing on it (a covered road needs its clear height under them)
     if (r.kind !== "ped") for (const b of blocks) {
       if (!b.ground || !b.fp || b.fp.length < 3) continue;

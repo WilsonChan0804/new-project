@@ -62,5 +62,13 @@ ok(T.veh.n === 2 && near(T.ped.area, 20), "totals by kind");
   ok(near(T2.veh.area, 292) && near(T2.ped.area, 160) && T2.ped.n === 0, "the totals: the footpaths with the footpaths (160 m²)");
   ok(near(R.fullWidth(rp), 11.3), "its whole width 11.3 m");
 }
+// a section of its own: a 2.5 m footpath on the left, 1.5 m on the right - its bands, totals, and the narrow one flagged
+{
+  const rq = { id: "q", kind: "eva", w: 7.3, path: [[0, 0], [50, 0]], profile: { l: [{ kind: "ped", w: 2.5 }], r: [{ kind: "verge", w: 1 }, { kind: "ped", w: 1.5 }] } };
+  const Ly = R.layers(rq), T3 = R.totals([rq]);
+  ok(Ly.length === 3 && near(Ly[0].o, 3.65 + 1.25) && near(Ly[2].o, -(3.65 + 1 + 0.75)), "the layers out from the carriageway: 2.5 m left; 1.0 m verge then 1.5 m right");
+  ok(near(T3.ped.area, 50 * 4) && near(T3.verge.area, 50) && near(R.fullWidth(rq), 12.3), "the totals: 200 m² of footpath, 50 m² of verge; 12.3 m overall");
+  ok(R.checks([rq], {}).some((c) => /footpath \(right\) is 1\.50 m, under 2\.0 m/.test(c.msg)) && !R.checks([rq], {}).some((c) => /footpath \(left\)/.test(c.msg)), "the 1.5 m footpath flagged, the 2.5 m one not");
+}
 console.log(fails ? fails + " FAILED" : "all passed");
 process.exit(fails ? 1 : 0);

@@ -41,13 +41,15 @@ export function snap(P, geo, tol, step = 0.1, from = null) {
   return { p: [P[0], P[1]], kind: "free" };
 }
 /* a shape (its points) moved by d: the move adjusted so the corner or edge nearest a snap lands on it (within tol) */
+const RANK = { point: 0, cross: 1, mid: 1, perp: 2, line: 3 };
 export function snapMove(shape, d, geo, tol) {
-  let best = null, bd = tol;
+  // a corner onto a corner (or a crossing, a middle) before any onto a line; the nearest of each
+  let best = null, bd = tol, br = 9;
   for (const q of shape || []) {
     const P = [q[0] + d[0], q[1] + d[1]], s = snap(P, geo, tol, 0);
     if (s.kind === "free") continue;
-    const e = Math.hypot(s.p[0] - P[0], s.p[1] - P[1]);
-    if (e < bd) { bd = e; best = { d: [d[0] + s.p[0] - P[0], d[1] + s.p[1] - P[1]], hit: s }; }
+    const e = Math.hypot(s.p[0] - P[0], s.p[1] - P[1]), r = RANK[s.kind] == null ? 4 : RANK[s.kind];
+    if (r < br || (r === br && e < bd)) { bd = e; br = r; best = { d: [d[0] + s.p[0] - P[0], d[1] + s.p[1] - P[1]], hit: s }; }
   }
   return best || { d: [Math.round(d[0] * 20) / 20, Math.round(d[1] * 20) / 20], hit: null };
 }

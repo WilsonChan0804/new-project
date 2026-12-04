@@ -6,6 +6,15 @@
 
 export const ENTRIES = [
   {
+    version: "2027-04-30", date: "4 Dec 2026",
+    items: [
+      "**Snapping on 2 · Massing**, in metres: corners, middles, crossings, square, onto lines - the site, footprints, neighbours, roads and reference lines - with a label saying what it caught.",
+      "**Typed lengths**: while drawing, type a length and Enter (Shift: 0° / 45° / 90°; Backspace takes back a point); click a footprint's edge length to type it; type a block's distance to the site's edges to move it.",
+      "**A radius at each corner**: click a road's R at a corner and type it, or set each in the road's row. **The road's section**: footpaths, verges, kerbs, cycle tracks each side, each its width.",
+      "**Reference lines** (Ref line, Offset) on 2 · Massing too.",
+    ],
+  },
+  {
     version: "2027-04-29", date: "4 Dec 2026",
     items: [
       "**Reference lines** on 5 · Podium: **Ref line** through two points, **Offset** parallel to any edge at a distance you type; everything snaps to them and where they cross.",

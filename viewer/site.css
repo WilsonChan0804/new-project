@@ -205,6 +205,19 @@ body.st-mass #st-tools, body.st-mass .st-find, body.st-mass #st-hits { display: 
 .ms-tools select { font-size: 12px; }
 .ms-elab span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; background: rgba(255,255,255,.92); border: 1px solid #c9a27a; border-radius: 4px; padding: 0 4px; font-size: 10.5px; color: #333; }
 .ms-elab b { color: #d1660e; }
+.leaflet-marker-icon.ms-elab-c { pointer-events: none !important; }
+.ms-elab-c .ms-elen { font-style: normal; cursor: text; pointer-events: auto; }
+.ms-elab-c .ms-elen:hover { color: #1f6feb; text-decoration: underline; }
+.ms-tdim span, .ms-rpill span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; background: #fff; border: 1.5px solid #1f6feb; color: #1f6feb; border-radius: 9px; padding: 0 6px; font: 700 10.5px/16px system-ui, sans-serif; cursor: text; }
+.ms-rpill span { border-color: #c62828; color: #c62828; }
+.leaflet-tooltip.ms-hit { background: #1f6feb; color: #fff; border: 0; font-size: 10px; padding: 0 4px; box-shadow: none; }
+.leaflet-tooltip.ms-hit::before { display: none; }
+.ms-askin { position: absolute; }
+.ms-rcor, .ms-rsec { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 2px 0; }
+.ms-rly { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex-basis: 100%; font-size: 11.5px; }
+.ms-rly > span:first-child { width: 3em; color: var(--muted); }
+.ms-rlyi { display: inline-flex; gap: 2px; align-items: center; background: rgba(176,138,62,.1); border-radius: 6px; padding: 1px 4px; }
+.ms-rlyi select { font-size: 11.5px; }
 .ms-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .ms-over span { position: absolute; transform: translate(4px, -50%); font-size: 11px; background: rgba(255,255,255,.85); padding: 0 4px; border-radius: 3px; white-space: nowrap; color: #444; }
 .ms-over span.lim { color: #cf222e; transform: translate(-100%, -120%); }

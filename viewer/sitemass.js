@@ -14,6 +14,9 @@ import * as PT from "./plantools.js";
 import * as SCH from "./schemes.js";
 import * as OP from "./optioncore.js";
 import * as IFC from "./ifccore.js";
+import * as SN from "./snapper.js";
+import * as GD from "./guides.js";
+import * as TD from "./tempdims.js";
 import * as SUN from "./sun.js";
 import { iconSvg, iconColor } from "./icons.js";
 
@@ -26,7 +29,7 @@ const TILE = "https://mapapi.geodata.gov.hk/gs/api/v1.0.0/xyz/basemap/WGS84/";
 
 let C = null, layer = null, ON = false, VIEW = "plan", T3 = null, SEL = null;
 let TOOL = null; // "measure" {a} | "context" [pts]
-let MEAS = [], rub = null;
+let MEAS = [], rub = null, MOUSEM = null, OFFVM = 5;
 let ELEV = 0, CUT = 50, SELG = null; // SELG: {b: block id, g: group index} - editing that group's own floor plate
 const pref = (k, d) => { try { const v = localStorage.getItem("lwk-viewer:ms-" + k); return v == null ? d : v === "1"; } catch (e) { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("lwk-viewer:ms-" + k, v ? "1" : "0"); } catch (e) {} };
@@ -65,7 +68,11 @@ export function init(ctx) {
       if (k === "y" || (k === "z" && ev.shiftKey)) { ev.preventDefault(); return undo(1); }
     }
     if (ev.key === "Escape" && TOOL) endTool(); if (ev.key === "Enter" && TOOL && TOOL.kind === "context") finishContext(); if (ev.key === "Enter" && TOOL && TOOL.kind === "road") finishRoad(); });
-  window.__mass = { t3: () => T3, selg: () => SELG };
+  // while drawing, the digits are a length and Backspace takes back a point: before the page's shortcuts (3: the 3D view ...)
+  document.addEventListener("keydown", (ev) => {
+    if (ON && TOOL && (TOOL.kind === "road" || TOOL.kind === "context" || TOOL.kind === "guide") && !ev.ctrlKey && !ev.metaKey && !(ev.target.closest && ev.target.closest("input,select,textarea")) && drawKey(ev)) { ev.stopImmediatePropagation(); ev.stopPropagation(); }
+  }, true);
+  window.__mass = { t3: () => T3, selg: () => SELG, snapXY: (x, y, from) => { const o = origin(), r = snapM(S.fromXY([[x, y]], o)[0], { from: from ? S.fromXY([from], o)[0] : null }); return S.toXY([r], o)[0]; } };
   const map = C.map();
   // the middle button drags the map (Leaflet pans with the left only)
   { const el = map.getContainer(); let mp = null;
@@ -74,7 +81,7 @@ export function init(ctx) {
     addEventListener("mouseup", (ev) => { if (ev.button === 1) mp = null; }); }
   map.on("click", (ev) => { if (!ON || !TOOL) return; toolClick(ev); });
   map.on("dblclick", () => { if (ON && TOOL && TOOL.kind === "context") finishContext(); if (ON && TOOL && TOOL.kind === "road") finishRoad(); });
-  map.on("mousemove", (ev) => { if (ON && TOOL && TOOL.kind === "measure" && TOOL.a) rubber(ev); });
+  map.on("mousemove", (ev) => { MOUSEM = [ev.latlng.lat, ev.latlng.lng]; if (ON && TOOL && TOOL.kind === "measure" && TOOL.a) rubber(ev); if (ON && TOOL && TOOL.pts && TOOL.pts.length) drawRubber(ev); });
   // right-click the map: paste a copied block there
   map.on("contextmenu", (ev) => { if (!ON || !C.can() || VIEW !== "plan" || !PT.clip.get("block")) return; PT.ctx(ev.originalEvent, [{ label: "Paste the block here", action: () => pasteBlock([ev.latlng.lat, ev.latlng.lng]) }]); });
 }
@@ -165,7 +172,7 @@ function viewsBar() {
   el.innerHTML = `${IB('data-v="plan"', "plan", "Plan", VIEW === "plan")}${IB('data-v="3d"', "threed", "3D", VIEW === "3d")}${IB('data-v="elev"', "elev", "Elevation", VIEW === "elev")}${IB('data-v="sect"', "section", "Section", VIEW === "sect")}<span class="pt-sep"></span>
     ${VIEW === "elev" || VIEW === "sect" ? `<select data-elev title="Looking at the building square to this edge">${s.pts.map((p, i) => `<option value="${i}"${i === ELEV ? " selected" : ""}>${VIEW === "elev" ? "from " : "along "}${esc(edgeName(i))}</option>`).join("")}</select>` : ""}
     ${VIEW === "sect" ? `<input type="range" min="0" max="100" value="${CUT}" data-cut title="Where the section cuts">` : ""}
-    ${VIEW === "plan" && C.can() ? IB('data-tool="measure"', "measure", "Measure: snaps to the site and the footprints", TOOL && TOOL.kind === "measure") + IB('data-tool="context"', "context", "Draw a neighbouring building for the 3D view", TOOL && TOOL.kind === "context") : ""}
+    ${VIEW === "plan" && C.can() ? IB('data-tool="measure"', "measure", "Measure: snaps to the site, the footprints, the roads and the reference lines", TOOL && TOOL.kind === "measure") + IB('data-tool="context"', "context", "Draw a neighbouring building for the 3D view", TOOL && TOOL.kind === "context") + IB('data-tool="guide"', "line", "Ref line: a reference line through two points (Shift: 0° / 45° / 90°; type a length) - everything snaps to it", TOOL && TOOL.kind === "guide") + IB('data-tool="offset"', "align", "Offset: a reference line parallel to an edge (the site, a footprint, a road, a reference line) at the distance you type", TOOL && TOOL.kind === "offset") + IB("data-guides", "ortho", "Show the reference lines (and snap to them)", guidesOnM()) : ""}
     ${VIEW === "plan" ? gridBar() : ""}
     ${VIEW === "plan" ? IB("data-snap", "snap", "Snap corners to the site, the other footprints and the neighbours (Alt while dragging: free)", SNAP) : `${IB("data-shadow", "shadow", "Shadows on / off", SHADOW)}${IB("data-ctx3d", "world", "The buildings around: the Lands Department's 3D Spatial Data (CSDI)", CTX3D)}<select data-ctxr title="How far around: the map and the buildings, each side of the site">${[250, 500, 1000, 1500].map((v) => `<option value="${v}"${v === ctxR() ? " selected" : ""}>± ${v.toLocaleString("en-GB")} m</option>`).join("")}</select><span class="ms-ctxst" id="ms-ctxst"></span>`}
     ${VIEW === "3d" ? IB("data-sun", "plane", "Sun and shadow study: a date and the time of day (Hong Kong)", !!SUNS.on) + (SUNS.on ? sunBar() : "") : ""}
@@ -233,6 +240,7 @@ function onViews(ev) {
     C.save(); viewsBar(); return drawPlan();
   }
   if (t.dataset.snap != null && ev.type === "click") { SNAP = !SNAP; setPref("snap", SNAP); return viewsBar(); }
+  if (t.dataset.guides != null && ev.type === "click") { guidesM(); C.study().guides.massOn = !guidesOnM(); C.save(); viewsBar(); return drawPlan(); }
   if (t.dataset.ctxr != null && ev.type === "change") { mass().ctxR = +t.value; C.save(); return draw3d(); }
   if (t.dataset.ctx3d != null && ev.type === "click") { CTX3D = !CTX3D; setPref("ctx3d", CTX3D); viewsBar(); if (T3) T3.context(CTX3D ? C.study() : null); return; }
   if (t.dataset.sun != null && ev.type === "click") { SUNS.on = !SUNS.on; if (!SUNS.on && SUNT) { clearInterval(SUNT); SUNT = null; } if (SUNS.on && !SHADOW) { SHADOW = true; if (T3) T3.shadow(true); } viewsBar(); applySun(); return; }
@@ -249,9 +257,12 @@ function onViews(ev) {
   if (t.dataset.tool && ev.type === "click") {
     if (TOOL && TOOL.kind === t.dataset.tool) return endTool();
     endTool();
-    TOOL = t.dataset.tool === "measure" ? { kind: "measure" } : { kind: "context", pts: [] };
+    TOOL = t.dataset.tool === "measure" ? { kind: "measure" } : t.dataset.tool === "offset" ? { kind: "offset" } : { kind: t.dataset.tool, pts: [] };
     $("#st-map").classList.add("st-drawing");
-    C.hint(TOOL.kind === "measure" ? "Click two points: it snaps to the site's and the footprints' corners and edges (Alt: free). From a footprint edge to the boundary it gives the set-back. Esc to stop." : "Click the corners of the neighbouring building; double-click (or Enter) to finish.", 0);
+    C.hint({ measure: "Click two points: it snaps to corners, middles, crossings and edges (Alt: free). From a footprint edge to the boundary it gives the set-back. Esc to stop.",
+      context: "Click the corners of the neighbouring building (type a length and Enter for an exact one; Shift: 0° / 45° / 90°); double-click (or Enter) to finish.",
+      guide: "Ref line: click two points (it snaps; Shift: 0° / 45° / 90°; type a length and Enter). Esc to stop.",
+      offset: "Offset: click an edge - the site, a footprint, a neighbour, a road or a reference line - type the distance (m) and Enter: it goes on the side the pointer is. Esc to stop." }[TOOL.kind] || "", 0);
     viewsBar();
   }
 }
@@ -263,7 +274,7 @@ function setView(v) {
   if (v !== "plan") draw3d();
 }
 function endTool() {
-  TOOL = null;
+  TOOL = null; showHit(null);
   if (rub) { rub.remove(); rub = null; }
   const m = $("#st-map"); if (m) m.classList.remove("st-drawing");
   if (C) C.hint("", 0);
@@ -581,6 +592,8 @@ function onChange(ev) {
     return changed();
   }
   if (t.dataset.rf != null) { const r = m.access.roads[+t.dataset.rf]; if (!r) return; const v = Math.max(0, parseFloat(t.value) || 0); r.rad = (r.path || []).map((_, k) => (k === 0 || k === r.path.length - 1 ? 0 : v)); delete r.radius; return changed(); }
+  if (t.dataset.rcr != null) { const [i, k] = t.dataset.rcr.split(".").map(Number), r = m.access.roads[i]; if (!r) return; r.rad = RC.radii(r); r.rad[k] = Math.max(0, parseFloat(t.value) || 0); delete r.radius; return changed(); }
+  if (t.dataset.rly != null || t.dataset.rlw != null) { const [i, sd, k] = (t.dataset.rly || t.dataset.rlw).split("."), r = m.access.roads[+i]; if (!r || !r.profile || !r.profile[sd] || !r.profile[sd][+k]) return; const q = r.profile[sd][+k]; if (t.dataset.rly != null) q.kind = t.value; else q.w = Math.max(0.05, parseFloat(t.value) || (RC.LAYERS[q.kind] || {}).w || 1); return changed(); }
   if (t.dataset.rp != null) { const r = m.access.roads[+t.dataset.rp]; if (!r) return; const q = RC.PROFILES[t.value]; if (!q || t.value === "none") delete r.profile; else r.profile = JSON.parse(JSON.stringify({ l: q.l, r: q.r })); return changed(); }
   if (t.dataset.rk) { const [i, k] = t.dataset.rk.split("."), r = m.access.roads[+i]; if (!r) return; if (t.type === "checkbox") { if (t.checked) r[k] = true; else delete r[k]; } else { const v = parseFloat(t.value); if (t.value === "" || isNaN(v)) delete r[k]; else r[k] = Math.max(0, v); } return changed(); }
   if (t.dataset.gb) { const [bi, gi] = t.dataset.gb.split(".").map(Number), g = m.blocks[bi].groups[gi]; if (t.checked) g.below = true; else delete g.below; return changed(); }
@@ -629,10 +642,12 @@ function onClick(ev) {
   if (ev.target.closest("[data-mtomix]")) { ev.preventDefault(); const b = document.querySelector('.st-mode [data-mode="mix"]'); if (b) b.click(); return; }
   const t = ev.target.closest("button") || ev.target, m = mass(), d = t.dataset || {};
   const card = ev.target.closest(".ms-block");
-  if (card && SEL !== card.dataset.bid && !ev.target.closest("button,input,select")) { SEL = card.dataset.bid; SELG = null; render(); return; }
+  if (card && SEL !== card.dataset.bid && !ev.target.closest("button,input,select")) { SEL = card.dataset.bid; SELG = null; RSEL = null; render(); return; }
   if (d.undo) return undo(+d.undo);
-  if (d.rdraw) { endTool(); TOOL = { kind: "road", rk: d.rdraw, pts: [] }; $("#st-map").classList.add("st-drawing"); C.hint(`Click the ${RC.KINDS[d.rdraw].label.toLowerCase()}'s centre line on the plan (it snaps to the site's corners and edges, Alt: free); double-click or Enter to finish, Esc to stop.`, 0); if (VIEW !== "plan") setView("plan"); return; }
+  if (d.rdraw) { endTool(); TOOL = { kind: "road", rk: d.rdraw, pts: [] }; $("#st-map").classList.add("st-drawing"); C.hint(`Click the ${RC.KINDS[d.rdraw].label.toLowerCase()}'s centre line on the plan: it snaps to corners, middles, crossings, edges, the roads and the reference lines (Alt: free; Shift: 0° / 45° / 90°). Type a length and Enter for an exact leg; Backspace takes back a point; double-click or Enter to finish, Esc to stop.`, 0); if (VIEW !== "plan") setView("plan"); return; }
   if (d.rdel != null) { m.access.roads.splice(+d.rdel, 1); RSEL = null; return changed(); }
+  if (d.rla != null) { const [i, sd] = d.rla.split("."), r = m.access.roads[+i]; if (!r) return; r.profile = r.profile || { l: [], r: [] }; r.profile.l = r.profile.l || []; r.profile.r = r.profile.r || []; r.profile[sd].push({ kind: "ped", w: 2.0 }); RSEL = +i; return changed(); }
+  if (d.rlx != null) { const [i, sd, k] = d.rlx.split("."), r = m.access.roads[+i]; if (!r || !r.profile || !r.profile[sd]) return; r.profile[sd].splice(+k, 1); if (!r.profile.l.length && !r.profile.r.length) delete r.profile; return changed(); }
   if (d.rsel != null) { RSEL = RSEL === +d.rsel ? null : +d.rsel; SEL = null; return render(); }
   if (d.sch) return onScheme(d);
   if (d.gen === "run") return genRun();
@@ -810,7 +825,7 @@ function drawPlan() {
     const top = (b.groups || []).filter((g) => g.use !== "transfer").slice(-1)[0], col = (M.USES[(top && top.use) || "dom"] || M.USES.dom).color;
     const sel = SEL === b.id;
     const pg = L.polygon(b.fp, { color: sel ? "#d1660e" : "#7a6a55", weight: sel ? 2.5 : 1, fillColor: col, fillOpacity: b.on ? 0.85 : 0.6 }).addTo(layer);
-    pg.on("click", () => { if (TOOL) return; SEL = b.id; render(); });
+    pg.on("click", () => { if (TOOL) return; SEL = b.id; RSEL = null; render(); });
     if (can) pg.on("contextmenu", (ev) => {
       L.DomEvent.stop(ev); SEL = b.id; render();
       const bi = m.blocks.indexOf(b);
@@ -834,8 +849,27 @@ function drawPlan() {
       const xy = S.toXY(T.fp, o), sb = M.setbacks(xy, S.toXY(s.pts, o)), lens = S.edges(T.fp);
       T.fp.forEach((p, i) => {
         const q = T.fp[(i + 1) % T.fp.length];
-        L.marker([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], { interactive: false, icon: L.divIcon({ className: "ms-elab", html: `<span>${f1(lens[i])} m${sb[i] != null ? ` · <b>${f1(sb[i])} m</b> to boundary` : ""}</span>`, iconSize: [0, 0] }) }).addTo(lab);
+        // the label outside the edge (its middle has the + to add a corner)
+        const xa = xy[i], xb = xy[(i + 1) % xy.length], cx = xy.reduce((a2, z) => a2 + z[0], 0) / xy.length, cy = xy.reduce((a2, z) => a2 + z[1], 0) / xy.length, ml = [(xa[0] + xb[0]) / 2, (xa[1] + xb[1]) / 2], el = Math.hypot(xb[0] - xa[0], xb[1] - xa[1]) || 1;
+        let nv = [-(xb[1] - xa[1]) / el, (xb[0] - xa[0]) / el]; if ((ml[0] - cx) * nv[0] + (ml[1] - cy) * nv[1] < 0) nv = [-nv[0], -nv[1]];
+        const lp = S.fromXY([[ml[0] + nv[0] * 16 / pxM(), ml[1] + nv[1] * 16 / pxM()]], o)[0];
+        const mk = L.marker(lp, { interactive: !!can, icon: L.divIcon({ className: "ms-elab" + (can ? " ms-elab-c" : ""), html: `<span><i class="ms-elen" title="${can ? "Click to type its length: its far corner moves along it" : ""}">${f2(lens[i])} m</i>${sb[i] != null ? ` · <b>${f1(sb[i])} m</b> to boundary` : ""}</span>`, iconSize: [0, 0] }) }).addTo(lab);
+        if (can) mk.on("click", (ev) => { L.DomEvent.stop(ev); askAt([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], +lens[i].toFixed(3), (v) => { if (!(v > 0.05)) return; const xy = S.toXY(T.fp, o), a = xy[i], j = (i + 1) % xy.length, bq = xy[j], dL = Math.hypot(bq[0] - a[0], bq[1] - a[1]) || 1; xy[j] = [a[0] + (bq[0] - a[0]) / dL * v, a[1] + (bq[1] - a[1]) / dL * v]; T.fp = S.fromXY(xy, o); if (T === b) b.fromSite = false; changed(); }, "the edge's length (m)"); });
       });
+      // the distances to the site's edges (as Revit): click one and type it to move the block
+      if (can) {
+        const xy = S.toXY(T.fp, o), sxy = S.toXY(s.pts, o), faces = sxy.map((a2, k) => [a2, sxy[(k + 1) % sxy.length]]);
+        for (const b2 of m.blocks) if (b2 !== b && b2.fp && b2.fp.length >= 3 && b2.on !== b.id && b.on !== b2.id) { const q2 = S.toXY(b2.fp, o); q2.forEach((a2, k) => faces.push([a2, q2[(k + 1) % q2.length]])); }
+        for (const gd of guidesOnM() ? guidesM() : []) { const c2 = GD.clip(gd, siteBox(200)); if (c2) faces.push(c2); }
+        let ang = 0, bl = 0; xy.forEach((a2, k) => { const b3 = xy[(k + 1) % xy.length], l3 = Math.hypot(b3[0] - a2[0], b3[1] - a2[1]); if (l3 > bl) { bl = l3; ang = Math.atan2(b3[1] - a2[1], b3[0] - a2[0]); } });
+        for (const dm of TD.dims(xy, { ang }, faces, 80)) {
+          if (dm.len < 0.01) continue;
+          const A = S.fromXY([dm.a, dm.b], o), mid = S.fromXY([[(dm.a[0] + dm.b[0]) / 2, (dm.a[1] + dm.b[1]) / 2]], o)[0];
+          L.polyline(A, { color: "#1f6feb", weight: 1, interactive: false }).addTo(lab);
+          const pm = L.marker(mid, { icon: L.divIcon({ className: "ms-tdim", html: `<span title="Click and type the distance (m): the block moves">${f2(dm.len)}</span>`, iconSize: [0, 0] }) }).addTo(lab);
+          pm.on("click", (ev) => { L.DomEvent.stop(ev); askAt(mid, +dm.len.toFixed(3), (v) => { if (!(v >= 0)) return; const mv2 = TD.moveFor(dm, v), q3 = S.toXY(T.fp, o).map((pp) => [pp[0] + mv2[0], pp[1] + mv2[1]]); T.fp = S.fromXY(q3, o); if (T === b) b.fromSite = false; changed(); }, "the distance (m)"); });
+        }
+      }
     };
     labels();
     if (!can) continue;
@@ -843,7 +877,7 @@ function drawPlan() {
     T.fp.forEach((p, i) => {
       const mk = L.marker(p, { draggable: true, icon: L.divIcon({ className: "st-vx ms-vx", iconSize: [12, 12] }), title: "Drag; right-click to remove" }).addTo(layer);
       mk.on("drag", (ev) => { const ll = ev.target.getLatLng(); const sn = SNAP && !(ev.originalEvent && ev.originalEvent.altKey) ? snapLL([ll.lat, ll.lng], T.fp, i) : null; if (sn) ev.target.setLatLng(sn); T.fp[i] = sn || [ll.lat, ll.lng]; if (T === b) b.fromSite = false; live(); });
-      mk.on("dragend", () => changed());
+      mk.on("dragend", () => { showHit(null); changed(); });
       mk.on("contextmenu", (ev) => { L.DomEvent.stop(ev); PT.ctx(ev.originalEvent, [{ label: "Remove the corner", danger: true, disabled: T.fp.length <= 3, action: () => { T.fp.splice(i, 1); changed(); } }, { label: "Add a corner after it", action: () => { const q = T.fp[(i + 1) % T.fp.length]; T.fp.splice(i + 1, 0, [(T.fp[i][0] + q[0]) / 2, (T.fp[i][1] + q[1]) / 2]); changed(); } }]); });
     });
     T.fp.forEach((p, i) => {
@@ -852,11 +886,20 @@ function drawPlan() {
       mk.on("click", (ev) => { L.DomEvent.stop(ev); T.fp.splice(i + 1, 0, [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); changed(); });
     });
     const c = S.centroid(T.fp);
-    const mv = L.marker(c, { draggable: true, icon: L.divIcon({ className: "ms-move", html: "✥", iconSize: [22, 22] }), title: "Drag to move the block" }).addTo(layer);
+    const mv = L.marker(c, { draggable: true, zIndexOffset: 1000, icon: L.divIcon({ className: "ms-move", html: "✥", iconSize: [22, 22] }), title: "Drag to move the block (it snaps a corner onto corners, middles, edges and reference lines; Alt: free)" }).addTo(layer);
     let from = null, orig = null;
     mv.on("dragstart", () => { from = c; orig = T.fp.map((q) => q.slice()); });
-    mv.on("drag", (ev) => { const ll = ev.target.getLatLng(), dl = ll.lat - from[0], dg = ll.lng - from[1]; T.fp = orig.map(([a, g]) => [a + dl, g + dg]); if (T === b) b.fromSite = false; live(); });
-    mv.on("dragend", () => changed());
+    mv.on("drag", (ev) => {
+      const ll = ev.target.getLatLng(), oe = ev.originalEvent || {};
+      if (o) {
+        const XY0 = S.toXY(orig, o), c0 = S.toXY([from], o)[0], c1 = S.toXY([[ll.lat, ll.lng]], o)[0], raw = [c1[0] - c0[0], c1[1] - c0[1]];
+        const sm = SNAP && !oe.altKey ? SN.snapMove(XY0, raw, geoM({ own: T.fp, noOwn: true }), 10 / pxM()) : { d: raw, hit: null };
+        T.fp = S.fromXY(XY0.map((p2) => [p2[0] + sm.d[0], p2[1] + sm.d[1]]), o);
+        showHit(sm.hit ? { ll: S.fromXY([sm.hit.p], o)[0], kind: sm.hit.kind } : null);
+      } else { const dl = ll.lat - from[0], dg = ll.lng - from[1]; T.fp = orig.map(([a, g]) => [a + dl, g + dg]); }
+      if (T === b) b.fromSite = false; live();
+    });
+    mv.on("dragend", () => { showHit(null); changed(); });
     // a footprint from the site: click a site edge for its own set-back
     if (b.fromSite && o && T === b) {
       const n = s.pts.length;
@@ -881,7 +924,9 @@ function drawPlan() {
       .bindTooltip(`${f2(ms.len)} m`, { permanent: true, direction: "center", className: "st-edge-lab st-ms" });
   }
   if (TOOL && TOOL.kind === "context" && TOOL.pts.length) L.polyline(TOOL.pts, { color: "#5b6168", dashArray: "4 4", interactive: false }).addTo(layer);
+  drawGuides(L, o);
   drawRoads(L, m, can, o);
+  if (TOOL && TOOL.kind === "guide" && TOOL.pts.length) L.circleMarker(TOOL.pts[0], { radius: 4, color: "#0f9d8a", interactive: false }).addTo(layer);
   if (TOOL && TOOL.kind === "road" && TOOL.pts.length) L.polyline(TOOL.pts, { color: RC.KINDS[TOOL.rk].color, weight: 3, dashArray: "6 4", interactive: false }).addTo(layer);
 }
 
@@ -913,8 +958,8 @@ function drawRoads(L, m, can, o) {
     const P = m.access.roads[i].path;
     P.forEach((p, k) => {
       const mk = L.marker(p, { draggable: true, icon: L.divIcon({ className: "st-vx ms-vx", iconSize: [12, 12] }), title: "Drag; right-click to remove" }).addTo(layer);
-      mk.on("drag", (ev) => { const ll = ev.target.getLatLng(); const sn = SNAP && !(ev.originalEvent && ev.originalEvent.altKey) ? snapLL([ll.lat, ll.lng], null, -1) : null; if (sn) ev.target.setLatLng(sn); P[k] = sn || [ll.lat, ll.lng]; pg.setLatLngs(S.fromXY(RC.outlineOf(Object.assign({}, r, { path: S.toXY(P, o) })), o)); });
-      mk.on("dragend", () => changed());
+      mk.on("drag", (ev) => { const ll = ev.target.getLatLng(); const sn = SNAP && !(ev.originalEvent && ev.originalEvent.altKey) ? snapLL([ll.lat, ll.lng], null, -1, i) : null; if (sn) ev.target.setLatLng(sn); P[k] = sn || [ll.lat, ll.lng]; pg.setLatLngs(S.fromXY(RC.outlineOf(Object.assign({}, r, { path: S.toXY(P, o) })), o)); });
+      mk.on("dragend", () => { showHit(null); changed(); });
       mk.on("contextmenu", (ev) => {
         L.DomEvent.stop(ev); const rd = m.access.roads[i], inner = k > 0 && k < P.length - 1, now = RC.radii(rd)[k] || 0;
         const setR = (v) => { rd.rad = RC.radii(rd); rd.rad[k] = v; delete rd.radius; changed(); };
@@ -925,6 +970,15 @@ function drawRoads(L, m, can, o) {
         ]);
       });
     });
+    // each corner's radius: a pill outside the bend, to click and type
+    const rd0 = m.access.roads[i], R0 = RC.radii(rd0), xyP = S.toXY(P, o), w0 = Number(r.w) || K.w;
+    for (let k = 1; k < P.length - 1; k++) {
+      const a = xyP[k - 1], c = xyP[k], e = xyP[k + 1], u1 = [c[0] - a[0], c[1] - a[1]], u2 = [e[0] - c[0], e[1] - c[1]], l1 = Math.hypot(...u1) || 1, l2 = Math.hypot(...u2) || 1;
+      let bis = [u1[0] / l1 - u2[0] / l2, u1[1] / l1 - u2[1] / l2]; const lb = Math.hypot(...bis); bis = lb > 1e-6 ? [bis[0] / lb, bis[1] / lb] : [-u1[1] / l1, u1[0] / l1];
+      const at = S.fromXY([[c[0] + bis[0] * (w0 / 2 + 26 / pxM()), c[1] + bis[1] * (w0 / 2 + 26 / pxM())]], o)[0];
+      const pill = L.marker(at, { icon: L.divIcon({ className: "ms-rpill", html: `<span title="Corner ${k + 1}: its centre-line radius - click to type it (0: sharp)">R ${R0[k] ? f1(R0[k]) : "–"}</span>`, iconSize: [0, 0] }) }).addTo(layer);
+      pill.on("click", (ev) => { L.DomEvent.stop(ev); askAt(at, R0[k] || 12, (v) => { rd0.rad = RC.radii(rd0); rd0.rad[k] = Math.max(0, v); delete rd0.radius; changed(); }, `corner ${k + 1}: the centre-line radius (m)`, "0.5"); });
+    }
     for (let k = 0; k < P.length - 1; k++) {
       const a = P[k], b = P[k + 1], mk = L.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: L.divIcon({ className: "st-mid", iconSize: [10, 10] }), title: "Click to add a point" }).addTo(layer);
       mk.on("click", (ev) => { L.DomEvent.stop(ev); const rd = m.access.roads[i]; if (Array.isArray(rd.rad)) rd.rad.splice(k + 1, 0, 0); P.splice(k + 1, 0, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); changed(); });
@@ -953,7 +1007,8 @@ function roadsCard(can, dis) {
         ${r.kind !== "ped" ? cb("covered", "covered", "Under the podium: its clear height checked (a driveway 5.1 m, an EVA 4.5 m); a covered EVA does not serve a facade") : ""}</td>
       <td><input type="number" min="0" step="0.1" data-rk="${i}.rise" value="${esc(r.rise == null ? "" : r.rise)}" placeholder="0" style="width:3.6em" title="How much it rises (m) over its length: its gradient checked"${dis}> m${g ? ` <small>1:${f1(g)}</small>` : ""}</td>
       <td>${can ? `<button type="button" class="ghost st-ib" data-rdel="${i}" title="Delete it">×</button>` : ""}</td></tr>
-      ${(r.path || []).length > 2 || r.kind !== "ped" ? `<tr class="ms-rsub${RSEL === i ? " sel" : ""}"><td></td><td colspan="5">${(r.path || []).length > 2 ? `<label title="Fillet every corner to this centre-line radius (as AutoCAD); right-click a corner on the plan for one alone">Bends r <input type="number" min="0" step="0.5" data-rf="${i}" value="${esc(bendAll(r))}" placeholder="sharp" style="width:4.2em"${dis}> m</label> ` : ""}${r.kind !== "ped" ? `<label title="The cross-section: footpaths, verges each side of the carriageway, drawn and counted with it">Section <select data-rp="${i}"${dis}>${Object.entries(RC.PROFILES).map(([k, q]) => `<option value="${k}"${profKey(r) === k ? " selected" : ""}>${esc(q.label)}</option>`).join("")}${profKey(r) === "custom" ? `<option value="custom" selected>Custom</option>` : ""}</select></label> <small>${f1(RC.fullWidth(r))} m overall</small>` : ""}</td></tr>` : ""}`;
+      ${(r.path || []).length > 2 || r.kind !== "ped" ? `<tr class="ms-rsub${RSEL === i ? " sel" : ""}"><td></td><td colspan="5">${(r.path || []).length > 2 ? `<div class="ms-rcor"><label title="Fillet every corner to this centre-line radius (as AutoCAD)">Bends r <input type="number" min="0" step="0.5" data-rf="${i}" value="${esc(bendAll(r))}" placeholder="each" style="width:4.2em"${dis}> m</label> <span class="muted">or each:</span> ${RC.radii(r).map((x, k) => (k === 0 || k === r.path.length - 1 ? "" : `<label title="Corner ${k + 1}: its centre-line radius (0 or blank: sharp)">${k + 1}: <input type="number" min="0" step="0.5" data-rcr="${i}.${k}" value="${x ? +x.toFixed(2) : ""}" placeholder="–" style="width:3.6em"${dis}></label>`)).join(" ")}</div>` : ""}${r.kind !== "ped" ? `<div class="ms-rsec"><label title="The cross-section: footpaths, verges each side of the carriageway, drawn and counted with it">Section <select data-rp="${i}"${dis}>${Object.entries(RC.PROFILES).map(([k, q]) => `<option value="${k}"${profKey(r) === k ? " selected" : ""}>${esc(q.label)}</option>`).join("")}${profKey(r) === "custom" ? `<option value="custom" selected>Custom</option>` : ""}</select></label> <small>${f1(RC.fullWidth(r))} m overall</small>
+        ${["l", "r"].map((sd) => `<div class="ms-rly"><span>${sd === "l" ? "Left" : "Right"}</span>${((r.profile || {})[sd] || []).map((q, k) => `<span class="ms-rlyi"><select data-rly="${i}.${sd}.${k}"${dis}>${Object.entries(RC.LAYERS).map(([kk, Ly]) => `<option value="${kk}"${q.kind === kk ? " selected" : ""}>${esc(Ly.label)}</option>`).join("")}</select><input type="number" min="0.05" step="0.05" data-rlw="${i}.${sd}.${k}" value="${esc(q.w)}" style="width:3.8em"${dis}> m${dis ? "" : `<button type="button" class="ghost st-ib" data-rlx="${i}.${sd}.${k}" title="Take it out">×</button>`}</span>`).join("")}${dis ? "" : `<button type="button" class="ghost st-ib" data-rla="${i}.${sd}" title="A layer outside the last: a footpath, a verge, a kerb or a cycle track">＋</button>`}</div>`).join("")}</div>` : ""}</td></tr>` : ""}`;
   };
   const tot = Object.entries(T).map(([k, v]) => `${esc((RC.KINDS[k] || RC.LAYERS[k] || { label: k }).label)} ${f0(v.length)} m, ${f0(v.area)} m²`).join(" · ");
   return `<section class="st-card ms-roads">
@@ -997,44 +1052,136 @@ function snapPts() {
   const s = C.study(), m = mass(), polys = [s.pts, ...m.blocks.flatMap((b) => [b.fp || [], ...(b.groups || []).map((g) => g.fp || [])]), ...m.context.map((c) => c.fp)];
   return polys.filter((p) => p && p.length >= 2);
 }
-function snap(ev) {
-  const ll = [ev.latlng.lat, ev.latlng.lng];
-  if (ev.originalEvent && ev.originalEvent.altKey) return ll;
-  const map = C.map(), P = (q) => map.latLngToContainerPoint(q), c = P(ll);
-  let best = null, bd = 12;
-  for (const poly of snapPts()) for (const q of poly) { const d = P(q).distanceTo(c); if (d < bd) { bd = d; best = q.slice(); } }
-  if (best) return best;
-  bd = 8;
-  for (const poly of snapPts()) poly.forEach((a, i) => {
-    const b = poly[(i + 1) % poly.length], pa = P(a), pb = P(b);
-    const dx = pb.x - pa.x, dy = pb.y - pa.y, L2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((c.x - pa.x) * dx + (c.y - pa.y) * dy) / L2));
-    const d = Math.hypot(c.x - pa.x - dx * t, c.y - pa.y - dy * t);
-    if (d < bd) { bd = d; best = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+/* ---------- snapping in metres (snapper.js): the site, the footprints and plates, the neighbours, the roads' centre lines,
+   edges and their layers, the reference lines and where they cross; corners first, then middles, crossings, square to a
+   line (from the point drawn from), onto a line; the massing grid's points when nothing else */
+const pxM = () => { const map = C.map(), o = origin(); if (!o) return 1; const a = map.latLngToContainerPoint(o), b = map.latLngToContainerPoint(S.fromXY([[10, 0]], o)[0]); return Math.hypot(b.x - a.x, b.y - a.y) / 10 || 1; };
+function guidesM() { const s = C.study(); s.guides = s.guides && typeof s.guides === "object" && !Array.isArray(s.guides) ? s.guides : {}; s.guides.mass = Array.isArray(s.guides.mass) ? s.guides.mass : []; if (s.guides.massOn == null) s.guides.massOn = true; return s.guides.mass; }
+const guidesOnM = () => { guidesM(); return C.study().guides.massOn !== false; };
+function siteBox(m = 60) { const o = origin(); return GD.bboxOf(S.toXY(C.study().pts, o), m); }
+function geoM(o2 = {}) {
+  const s = C.study(), m = mass(), o = origin(), X = (P) => S.toXY(P, o), polys = [], pts = [], lines = [];
+  const add = (P) => { if (P && P.length >= 3 && P !== o2.own) polys.push(X(P)); };
+  add(s.pts); for (const b of m.blocks) { add(b.fp); for (const g of b.groups || []) add(g.fp); } for (const c of m.context) add(c.fp);
+  // its own polygon: its other corners (not its edges)
+  if (o2.own && !o2.noOwn) X(o2.own).forEach((p, j) => { if (j !== o2.idx) pts.push(p); });
+  const hard = polys.slice();
+  roadsXY().forEach((r, i) => {
+    if (i === o2.road) return;
+    const S2 = RC.centre(r); for (let k = 0; k + 1 < S2.length; k++) lines.push([S2[k], S2[k + 1]]);
+    pts.push(...(r.path || []));
+    const ring = (Q) => { for (let k = 0; k < Q.length; k++) lines.push([Q[k], Q[(k + 1) % Q.length]]); };
+    const out = RC.outlineOf(r); if (out.length >= 3) ring(out); for (const q of RC.layers(r)) if (q.poly.length >= 3) ring(q.poly);
   });
-  return best || snapGrid(ll) || ll;
+  const g = SN.geoOf(polys, pts, lines, { mid: true, midMin: 2 });
+  const G = guidesM(); if (!G.length || !guidesOnM()) return g;
+  const t = GD.toSnap(G, siteBox(200), hard.flatMap((Q) => Q.map((a, i) => [a, Q[(i + 1) % Q.length]])));
+  return SN.merge(g, { pts: t.pts, lines: t.lines });
 }
-/* snap a dragged corner to the corners and edges of the site, the other
-   footprints and plates, and the neighbours (not to its own polygon) */
-function snapLL(ll, own, idx) {
-  const map = C.map(), P = (q) => map.latLngToContainerPoint(q), c = P(ll);
-  const polys = snapPts().filter((p) => p !== own);
-  if (own) polys.push(own.filter((_, j) => j !== idx));
-  let best = null, bd = 10;
-  for (const poly of polys) for (const q of poly) { const d = P(q).distanceTo(c); if (d < bd) { bd = d; best = q.slice(); } }
-  if (best) return best;
-  bd = 7;
-  for (const poly of polys.filter((p) => p !== own)) poly.forEach((a, i) => {
-    const b = poly[(i + 1) % poly.length], pa = P(a), pb = P(b);
-    const dx = pb.x - pa.x, dy = pb.y - pa.y, L2 = dx * dx + dy * dy || 1;
-    const t = Math.max(0, Math.min(1, ((c.x - pa.x) * dx + (c.y - pa.y) * dy) / L2));
-    const d = Math.hypot(c.x - pa.x - dx * t, c.y - pa.y - dy * t);
-    if (d < bd) { bd = d; best = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+let HITMK = null;
+function showHit(h) {
+  if (!h) { if (HITMK) { HITMK.remove(); HITMK = null; } return; }
+  const lab = { point: "corner", mid: "middle", cross: "crossing", perp: "square", line: "on" }[h.kind] || h.kind;
+  if (!HITMK) HITMK = C.L.circleMarker(h.ll, { radius: 6, color: "#1f6feb", weight: 2, fill: false, interactive: false }).addTo(C.map());
+  HITMK.setLatLng(h.ll); HITMK.unbindTooltip(); HITMK.bindTooltip(lab, { permanent: true, direction: "right", offset: [6, 0], className: "ms-hit" });
+}
+/* a point snapped: o2 {alt (free), shift (0° / 45° / 90° from `from`), from (the point drawn from), own, idx, road} */
+function snapM(ll, o2 = {}) {
+  const o = origin();
+  if (!o || o2.alt || !SNAP) { showHit(null); return ll; }
+  const P = S.toXY([ll], o)[0], from = o2.from ? S.toXY([o2.from], o)[0] : null;
+  if (o2.shift && from) { showHit(null); return S.fromXY([GD.ortho(from, P)], o)[0]; }
+  const r = SN.snap(P, geoM(o2), 10 / pxM(), 0, from);
+  if (r.kind === "free") { showHit(null); return snapGrid(ll) || ll; }
+  const q = S.fromXY([r.p], o)[0]; showHit({ ll: q, kind: r.kind });
+  return q;
+}
+const lastPt = () => (TOOL && TOOL.pts && TOOL.pts.length ? TOOL.pts[TOOL.pts.length - 1] : TOOL && TOOL.a ? TOOL.a : null);
+function snap(ev) {
+  const oe = ev.originalEvent || {};
+  return snapM([ev.latlng.lat, ev.latlng.lng], { alt: oe.altKey, shift: oe.shiftKey, from: lastPt() });
+}
+/* a dragged corner: not to its own polygon's edges */
+function snapLL(ll, own, idx, road) { return snapM(ll, { own, idx, road }); }
+/* while drawing: the rubber band from the last point, its length and angle, the length typed */
+function drawRubber(ev) {
+  const oe = ev.originalEvent || {}, last = lastPt(); if (!last) return;
+  const p = snapM([ev.latlng.lat, ev.latlng.lng], { alt: oe.altKey, shift: oe.shiftKey, from: last });
+  TOOL.hover = p;
+  const o = origin(), a = S.toXY([last], o)[0], b = S.toXY([p], o)[0], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]), ang = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  if (rub) rub.remove();
+  rub = C.L.polyline([last, p], { color: "#1f6feb", weight: 2, dashArray: "4 4", interactive: false }).addTo(C.map());
+  rub.bindTooltip(TOOL.typed ? `${TOOL.typed} m ⏎` : `${f2(L2)} m · ${f1(ang)}°  (type a length)`, { permanent: true, direction: "center", className: "st-edge-lab st-ms" }).openTooltip();
+}
+/* the keys while drawing: digits a length (Enter puts the point that far along the pointer's direction), Backspace */
+function drawKey(ev) {
+  const k = ev.key;
+  if (/^[0-9.]$/.test(k) && TOOL.pts.length) { TOOL.typed = (TOOL.typed || "") + k; ev.preventDefault(); if (rub) rub.setTooltipContent(`${TOOL.typed} m ⏎`); return true; }
+  if (k === "Backspace") { ev.preventDefault(); if (TOOL.typed) { TOOL.typed = TOOL.typed.slice(0, -1); if (rub) rub.setTooltipContent(TOOL.typed ? `${TOOL.typed} m ⏎` : "type a length"); } else if (TOOL.pts.length) { TOOL.pts.pop(); if (rub) { rub.remove(); rub = null; } drawPlan(); } return true; }
+  if (k === "Enter" && TOOL.typed) {
+    ev.preventDefault();
+    const v = parseFloat(TOOL.typed); TOOL.typed = "";
+    const last = lastPt(), o = origin(); if (!last || !(v > 0)) return true;
+    const a = S.toXY([last], o)[0], h = TOOL.hover ? S.toXY([TOOL.hover], o)[0] : null, prev = TOOL.pts.length > 1 ? S.toXY([TOOL.pts[TOOL.pts.length - 2]], o)[0] : null;
+    let d = h && Math.hypot(h[0] - a[0], h[1] - a[1]) > 1e-6 ? [h[0] - a[0], h[1] - a[1]] : prev ? [a[0] - prev[0], a[1] - prev[1]] : [1, 0];
+    const Ld = Math.hypot(d[0], d[1]) || 1; d = [d[0] / Ld, d[1] / Ld];
+    const q = S.fromXY([[a[0] + d[0] * v, a[1] + d[1] * v]], o)[0];
+    TOOL.pts.push(q); if (rub) { rub.remove(); rub = null; }
+    if (TOOL.kind === "guide" && TOOL.pts.length === 2) return finishGuide(), true;
+    drawPlan(); return true;
+  }
+  return false;
+}
+/* a figure typed over the map at a point (m); apply(value) */
+function askAt(ll, value, apply, title, step = "0.01") {
+  const map = C.map(), host = map.getContainer(), p = map.latLngToContainerPoint(ll);
+  const old = host.querySelector(".un-dimin"); if (old) old.remove();
+  const inp = document.createElement("input"); inp.type = "number"; inp.step = step; inp.className = "un-dimin ms-askin"; inp.value = value; inp.title = title || "m";
+  inp.style.left = (p.x - 36) + "px"; inp.style.top = (p.y - 12) + "px"; inp.style.zIndex = 1000;
+  host.appendChild(inp);
+  for (const e of ["mousedown", "pointerdown", "click", "dblclick", "wheel"]) inp.addEventListener(e, (ev) => ev.stopPropagation());
+  setTimeout(() => { inp.focus(); inp.select(); }, 0);
+  let done = false; const close = () => { if (done) return; done = true; inp.remove(); };
+  inp.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape") { ev.preventDefault(); close(); } else if (ev.key === "Enter") { ev.preventDefault(); const v = Number(inp.value); close(); if (isFinite(v)) apply(v); } });
+  inp.addEventListener("blur", () => setTimeout(close, 0));
+  return inp;
+}
+/* the reference lines: drawn across the site, each picked to change its distance or delete it */
+function drawGuides(L, o) {
+  if (!o || !guidesOnM()) return;
+  guidesM().forEach((gd, i) => {
+    const c = GD.clip(gd, siteBox(80)); if (!c) return;
+    const ll = S.fromXY(c, o);
+    L.polyline(ll, { color: "#0f9d8a", weight: 1.3, dashArray: "12 4 2 4", interactive: false }).addTo(layer);
+    if (!C.can() || TOOL) return;
+    const hit = L.polyline(ll, { color: "#0f9d8a", weight: 10, opacity: 0.01 }).addTo(layer);
+    hit.bindTooltip(`Reference line${gd.src ? ` · ${f2(Math.abs(GD.distTo(gd)))} m from its edge` : ""} · right-click to change`, { sticky: true });
+    const menu = (ev) => { L.DomEvent.stop(ev); PT.ctx(ev.originalEvent, [
+      { label: "Its distance …", disabled: !gd.src, action: () => askAt([ev.latlng.lat, ev.latlng.lng], +Math.abs(GD.distTo(gd)).toFixed(3), (v) => { guidesM()[i] = GD.setDist(gd, Math.max(0, v)); changed(); }, "its distance to the edge (m)") },
+      { label: "Delete the reference line", danger: true, action: () => { guidesM().splice(i, 1); changed(); } },
+    ]); };
+    hit.on("contextmenu", menu); hit.on("click", menu);
   });
-  return best || snapGrid(ll);
+}
+function finishGuide() {
+  const o = origin(), [a, b] = S.toXY(TOOL.pts.slice(0, 2), o);
+  TOOL.pts = []; if (rub) { rub.remove(); rub = null; }
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) { guidesM().push(GD.through(a, b)); changed(); } else drawPlan();
+}
+/* Offset: the edge picked (the site, the footprints, the neighbours, the roads, the reference lines), its distance typed */
+function offsetClick(ev) {
+  const o = origin(), P = S.toXY([[ev.latlng.lat, ev.latlng.lng]], o)[0], s = C.study(), m = mass(), X = (Q) => S.toXY(Q, o);
+  const polys = [X(s.pts), ...m.blocks.flatMap((b) => [b.fp, ...(b.groups || []).map((g) => g.fp)]).filter((q) => q && q.length >= 3).map(X), ...m.context.map((c) => X(c.fp))];
+  const segs = [...guidesM().map((gd) => GD.clip(gd, siteBox(200))).filter(Boolean)];
+  for (const r of roadsXY()) { const S2 = RC.centre(r); for (let k = 0; k + 1 < S2.length; k++) segs.push([S2[k], S2[k + 1]]); const out = RC.outlineOf(r); for (let k = 0; k < out.length; k++) segs.push([out[k], out[(k + 1) % out.length]]); }
+  const e = GD.nearestEdge(polys, segs, P, 12 / pxM());
+  if (!e) return toast("Click on an edge: the site, a footprint, a neighbour, a road or a reference line", true);
+  askAt([ev.latlng.lat, ev.latlng.lng], OFFVM, (v) => { OFFVM = v; const side = MOUSEM ? S.toXY([MOUSEM], o)[0] : P; guidesM().push(GD.offsetLine(e.seg, Math.abs(v), Math.abs(GD.side(e.seg[0], e.seg[1], side)) > 1e-6 ? side : null)); changed(); }, "the offset (m): Enter puts it on the side the pointer is");
 }
 function toolClick(ev) {
+  if (TOOL.kind === "offset") return offsetClick(ev);
   const p = snap(ev);
+  if (TOOL.kind === "guide") { TOOL.pts.push(p); if (TOOL.pts.length === 2) return finishGuide(); drawPlan(); return; }
   if (TOOL.kind === "measure") {
     if (!TOOL.a) { TOOL.a = p; return; }
     MEAS.push({ a: TOOL.a, b: p, len: S.distance(TOOL.a, p) });
