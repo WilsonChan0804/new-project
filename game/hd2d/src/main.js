@@ -45,6 +45,9 @@ function paper(src, { cw, ch, cols = 8, m, foot = 2, shadow = .5 }) {
   const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: .3, roughness: 1, side: THREE.DoubleSide });
   const geo = new THREE.PlaneGeometry(cw * m, ch * m); geo.translate(0, ch * m / 2 - foot * m, 0);
   const mesh = new THREE.Mesh(geo, mat);
+  // seen through furniture: a soft glowing copy that only draws where something is in front
+  const ghost = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, color: '#fff2c0', transparent: true, opacity: .55, alphaTest: .3, depthWrite: false, depthFunc: THREE.GreaterDepth }));
+  ghost.renderOrder = 20; mesh.add(ghost);
   const card = new THREE.Group(); card.add(mesh);          // turns like a card when the facing changes
   const pivot = new THREE.Group(); pivot.add(card);        // faces the camera
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(shadow, shadow * .5), new THREE.MeshBasicMaterial({ map: TEX.blob, transparent: true, depthWrite: false }));
@@ -67,10 +70,10 @@ function placePaper(p, px, py, y, ground, dt, { sx = 1, sy = 1, hop = 0 } = {}) 
 
 // ---------------------------------------------------------------- the cats
 const A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], walk: [8, 9, 10, 11, 12, 13, 14, 15], run: [16, 17, 18, 19, 20, 21, 22, 23], down: [24, 25, 26, 27, 28, 29], up: [42, 43, 44, 45, 46, 47], sit: [48], lie: [49], happy: [50], meow: [51], sleep: [52] };
-const CAT_M = .0047, STRIDE = { walk: .4, v: .34, run: .64 }, SPEED = [.85, 1.8];
+const CAT_M = .0036, STRIDE = { walk: .4, v: .34, run: .64 }, SPEED = [.85, 1.8];
 const GRAV = 15, JUMP = 5.7, BODY = .28, CROUCH = .15;
 function makeCat(src, px, py, name, pitch) {
-  return { name, pitch, energy: 100, rest: false, nap: false, lunge: 0, p: paper(src, { cw: 128, ch: 104, m: CAT_M, shadow: .45 }), px, py, y: 0, vy: 0, air: false, crouch: 0, crouchT: 0, dir: 'right', hx: 1, moving: false, run: false, dist: 0, still: 0, t: 0, squash: 0, act: null, actT: 0 };
+  return { name, pitch, energy: 100, rest: false, nap: false, lunge: 0, p: paper(src, { cw: 128, ch: 104, m: CAT_M, shadow: .36 }), px, py, y: 0, vy: 0, air: false, crouch: 0, crouchT: 0, dir: 'right', hx: 1, moving: false, run: false, dist: 0, still: 0, t: 0, squash: 0, act: null, actT: 0 };
 }
 let cat = makeCat(SPR + 'cat1.png', 415, 712, CAT_NAMES[0], 1.1), pal = makeCat(SPR + 'cat2.png', 395, 732, CAT_NAMES[1], .9);
 const CATS = [cat, pal];   // fixed order for the energy bars; `cat` is the one you control
@@ -111,7 +114,7 @@ const FRIENDS = [
 ];
 const DOLL_A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], sit: [56], happy: [57], cheer: [59] };
 for (const f of FRIENDS) {
-  f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .0034, foot: 5, shadow: .38 });
+  f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .0027, foot: 5, shadow: .3 });
   f.found = false; f.t = Math.random() * 5; f.cheer = 0;
   f.sparkle = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3)),
     new THREE.PointsMaterial({ map: TEX.glow, size: .09, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff1a8' }));
@@ -122,13 +125,47 @@ const state = { found: 0, party: false, partyPending: false, cut: false, checkPa
 // ---------------------------------------------------------------- camera
 const camera = new THREE.PerspectiveCamera(30, 16 / 9, .05, 80);
 const PRESETS = {
-  paper: { fov: 30, back: 3.5, up: 2.15, look: .3, ahead: -.2 },     // paper view: a little above, from the front
-  cat:   { fov: 58, back: 1.05, up: .3, look: .26, ahead: 1.4 },      // the cat's own eye level
+  paper: { fov: 30, back: 3.3, up: 2.9, look: .2, ahead: -.15 },     // paper view: a little above, from the front
+  cat:   { fov: 58, back: .9, up: .25, look: .22, ahead: 1.4 },      // the cat's own eye level
   party: { fov: 40, back: 4.4, up: 2.6, look: .75, ahead: .3, at: [200, 470] },
   over:  { fov: 34, back: 8.5, up: 11.5, look: 0, ahead: 0, at: [410, 400] },
 };
-const cam = { mode: 'paper', yaw: 0, yawT: 0, pitch: .5, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: true, fy: 0 };
+const cam = { mode: 'paper', yaw: 0, yawT: 0, inYaw: null, auto: true, autoT: 0, manualT: 0, blockedT: 0, pitch: .5, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: true, fy: 0 };
+// how much stands between a camera at this angle and the cat (furniture counts fully, walls a little)
+function viewCost(yaw) {
+  const p = PRESETS.paper, fx = Math.sin(yaw), fz = Math.cos(yaw), tx = X(cat.px), tz = Z(cat.py), fy = groundAt(cat.px, cat.py, cat.y + .01);
+  const c = { x: tx + fx * p.back, y: p.up + fy, z: tz + fz * p.back };
+  let cost = 0;
+  for (const h of [.08, .22]) {
+    const q = { x: tx, y: cat.y + h, z: tz };
+    for (const s of world.solids) {
+      if (s.y1 < cat.y + .1 || (s.r[2] - s.r[0]) * (s.r[3] - s.r[1]) < 30) continue;
+      const wall = s.y1 > 3;
+      if (wall) continue;
+      if (segHitsBox(c, q, { x: X(s.r[0]), y: s.y0, z: Z(s.r[1]) }, { x: X(s.r[2]), y: s.y1, z: Z(s.r[3]) })) cost += 1;
+    }
+    for (const w of world.walls) if (segHitsBox(c, q, { x: X(w.r[0]), y: 0, z: Z(w.r[1]) }, { x: X(w.r[2]), y: 2.4, z: Z(w.r[3]) })) cost += .35;
+  }
+  return cost;
+}
+function autoCamera(dt) {
+  if (cam.manualT > 0) cam.manualT -= dt;
+  if (!cam.auto || cam.mode !== 'paper' || cam.manualT > 0 || state.party || state.cut) return;
+  cam.autoT -= dt; if (cam.autoT > 0) return;
+  cam.autoT = .3;
+  const now = viewCost(cam.yawT);
+  if (now < 1) { cam.blockedT = 0; return; }
+  cam.blockedT += .3; if (cam.blockedT < .6) return;
+  let best = cam.yawT, bc = now;
+  for (let k = 1; k < 8; k++) for (const sgn of [1, -1]) {
+    if (k > 4) continue;
+    const y = cam.yawT + sgn * k * Math.PI / 4, c = viewCost(y) + k * .25;
+    if (c < bc - .8) { bc = c; best = y; }
+  }
+  if (best !== cam.yawT) { cam.yawT = best; cam.autoT = 1.6; cam.blockedT = 0; }
+}
 function updateCamera(dt) {
+  autoCamera(dt);
   cam.yaw += (cam.yawT - cam.yaw) * (cam.snap ? 1 : Math.min(1, dt * 6));
   const p = PRESETS[cam.mode], fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
   const tx = p.at ? X(p.at[0]) : X(cat.px), tz = p.at ? Z(p.at[1]) : Z(cat.py);
@@ -177,7 +214,7 @@ function updateWalls(dt) {
   }
   for (const o of world.occluders) {
     const r = o.r, mn = { x: X(r[0]), y: 0, z: Z(r[1]) }, mx = { x: X(r[2]), y: o.top, z: Z(r[3]) };
-    const goal = !over && (cats.some(q => segHitsBox(c, q, mn, mx)) || (o.top > 1.2 && samples.some(q => segHitsBox(c, q, mn, mx)))) ? .22 : 1;
+    const goal = !over && (cats.some(q => segHitsBox(c, q, mn, mx)) || (o.top > 1.2 && samples.some(q => segHitsBox(c, q, mn, mx)))) ? .12 : 1;
     if (Math.abs(goal - o.o) < .002) continue;
     o.o += (goal - o.o) * Math.min(1, dt * 7);
     for (const m of o.meshes) m.traverse(k => { if (k.isMesh) { k.material.opacity = o.o; k.material.depthWrite = o.o > .9; if (k.userData.glow !== undefined) k.material.emissiveIntensity = k.userData.glow * o.o; } });
@@ -194,7 +231,7 @@ const vig = new ShaderPass(VignetteShader); vig.uniforms.offset.value = .95; vig
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight, pr = renderer.getPixelRatio();
   renderer.setSize(w, h, false); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
-  hts.uniforms.h.value = 1.0 / (w * pr); vts.uniforms.v.value = 1.0 / (h * pr);
+  hts.uniforms.h.value = .6 / (w * pr); vts.uniforms.v.value = .6 / (h * pr);
 }
 addEventListener('resize', resize);
 
@@ -253,7 +290,7 @@ function toast(msg, sec = 2.6) { const el = $('toast'); el.textContent = msg; el
 const keys = new Set(), stick = { on: false, id: null, ox: 0, oy: 0, mx: 0, my: 0, run: false };
 let runToggle = false, jumpQueued = false;
 function setMode(m) { cam.mode = m; document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); $('viewB').classList.toggle('on', m === 'cat'); }
-const turn = s => { cam.yawT += s * Math.PI / 2; };
+const turn = s => { cam.yawT += s * Math.PI / 2; cam.manualT = 10; };
 function action() { // talk / look around
   AC();
   if (dlg.on) return nextLine();
@@ -351,15 +388,17 @@ const press = (id, fn) => { const b = $(id); b.addEventListener('pointerdown', e
 press('turnR', () => turn(1));
 press('viewB', () => { if (!state.party) setMode(cam.mode === 'cat' ? 'paper' : 'cat'); });
 // one big button: does whatever is nearby, and jumps when there is nothing to do
-const SMART = { Talk: 'Talk', 'Bin it': 'Bin it!', 'Pick up': 'Pick up', Swipe: 'Swipe!', Eat: 'Eat', Ask: 'Ask for help' };
-function smart() { if (dlg.on) return nextLine(); const a = actionLabel(); if (SMART[a]) action(); else jumpQueued = true; }
-press('jumpB', smart);
+const SMART = { Talk: 'Talk', 'Bin it': 'Bin it!', 'Pick up': 'Pick up', Swipe: 'Swipe!', Eat: 'Eat', Ask: 'Ask' };
+press('jumpB', () => { if (dlg.on) nextLine(); else jumpQueued = true; });
+press('actB', () => action());
+press('runB', () => { runToggle = !runToggle; $('runB').classList.toggle('on', runToggle); });
 press('swapB', () => switchCat()); press('stayB', () => callPartner());
 // menu
 function openMenu() { $('menu').hidden = false; keys.clear(); }
 function closeMenu() { $('menu').hidden = true; }
 $('menuB').onclick = openMenu; $('helpB').onclick = openMenu; $('roomB').onclick = openMenu; $('menuClose').onclick = closeMenu; $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
 $('mTurnL').onclick = () => turn(-1); $('mTurnR').onclick = () => turn(1);
+$('autoB').onclick = () => { cam.auto = !cam.auto; $('autoB').classList.toggle('on', cam.auto); $('autoB').textContent = `Auto camera: ${cam.auto ? 'on' : 'off'}`; };
 $(TOUCH ? 'howKeys' : 'howTouch').hidden = true;
 const fsEl = document.documentElement;
 if (fsEl.requestFullscreen && document.fullscreenEnabled) { $('fullB').hidden = false; $('fullB').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : fsEl.requestFullscreen().then(() => screen.orientation?.lock?.('landscape').catch(() => {}))).catch?.(() => {}); closeMenu(); }; }
@@ -430,9 +469,11 @@ function move(dt) {
   cat.t += dt; pal.t += dt;
   for (const c of [cat, pal]) if (c.actT > 0) { c.actT -= dt; if (c.actT <= 0) c.act = null; }
   let wx = 0, wz = 0;
+  if (m === 0) cam.inYaw = null;
   if (m > 0) {
     ix /= m; iy /= m;
-    const cy = Math.cos(cam.yawT), sy = Math.sin(cam.yawT);
+    if (cam.inYaw === null) cam.inYaw = cam.yawT;
+    const cy = Math.cos(cam.inYaw), sy = Math.sin(cam.inYaw);
     wx = ix * cy + iy * sy; wz = -ix * sy + iy * cy;
     if (Math.abs(iy) > Math.abs(ix) * 1.2) cat.dir = iy < 0 ? 'up' : 'down'; else { cat.dir = ix < 0 ? 'left' : 'right'; cat.hx = ix < 0 ? -1 : 1; }
     if (!state.party) cat.act = null;
@@ -474,7 +515,7 @@ function nearFriend() {
   return FRIENDS.find(f => !f.found && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .55 && Math.abs(f.y - cat.y) < .45);
 }
 const confetti = [];
-chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, FRIENDS,
+chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, camPos: () => camera.position, FRIENDS,
   onDone: () => { state.checkParty = true; if (state.found < FRIENDS.length) toast('The home is spotless! Now find the rest of the friends.', 3.5); } });
 function poof(px, py, y, n = 30) {
   for (let i = 0; i < n; i++) confetti.push({ x: X(px), y: y + .2, z: Z(py), vx: (Math.random() - .5) * 1.6, vy: Math.random() * 1.8, vz: (Math.random() - .5) * 1.6, life: .9, col: new THREE.Color('#fff4b0') });
@@ -617,7 +658,7 @@ function updateHud(dt) {
   if (k !== hudKey) { hudKey = k; quest(); }
   const al = actionLabel(); if (al !== actLbl) {
     actLbl = al; const ctx = SMART[al];
-    $('jumpB').classList.toggle('ctx', !!ctx); $('jMain').textContent = ctx || 'Jump /'; $('jSub').textContent = ctx ? '' : 'Interact';
+    $('actB').classList.toggle('ctx', !!ctx); $('actL').textContent = ctx || al;
   }
   $('stayB').classList.toggle('on', pal.rest);
   if (state.checkParty && !dlg.on) { state.checkParty = false; checkParty(); }
@@ -650,7 +691,7 @@ say('Today is a special day', [
   'But all our little friends are hiding somewhere around the home...',
   "Let's find every one of them, then throw the best party ever!",
   "And the home is a mess! Swipe clutter off the tables, put moved things back, and carry the rubbish to the bin by the kitchen.",
-  TOUCH ? 'Drag on the left to walk (drag further to run). The big button jumps onto furniture, and turns green to do whatever is nearby.' : 'WASD to walk, Shift to run, Space to jump onto furniture, E for whatever is nearby.',
+  TOUCH ? 'Drag on the left to walk (drag further to run). Jump onto furniture; the Action button turns green and does whatever is nearby.' : 'WASD to walk, Shift to run, Space to jump onto furniture, E for whatever is nearby.',
   TOUCH ? 'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft, or switch cats. Swipe across the right side to turn the camera.' : 'Watch your energy! Eat at the food bowls in the kitchen, nap somewhere soft (E), or press Q to switch cats.',
 ]);
 
@@ -659,9 +700,9 @@ window.game = {
   THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
   jump: () => { jumpQueued = true; },
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
-  sim(sec, hold = [], { jump: j = false } = {}) {
+  sim(sec, hold = [], { jump: j = false, camera: withCam = false } = {}) {
     const saved = [...keys]; keys.clear(); hold.forEach(k => keys.add(k)); if (j) jumpQueued = true;
-    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(); }
+    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(); if (withCam) updateCamera(1 / 60); }
     keys.clear(); saved.forEach(k => keys.add(k));
     return { x: Math.round(cat.px), y: Math.round(cat.py), h: +cat.y.toFixed(2), air: cat.air, crouch: +cat.crouch.toFixed(2), room: roomAt(cat.px, cat.py) };
   },

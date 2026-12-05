@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildLiving } from './living.js';
+import { buildDetails } from './details.js';
 
 export const S = 1 / 66, CX = 410, CY = 400;
 export const X = px => (px - CX) * S, Z = py => (py - CY) * S, L = px => px * S;
@@ -522,6 +523,9 @@ export function buildWorld() {
     g.position.x += { e: .03, w: -.03 }[f] || 0; g.position.z += { s: .03, n: -.03 }[f] || 0;
     { const hw = w / 2 / S + 3; occluder(f === 'e' || f === 'w' ? [px - 4, py - hw, px + 4, py + hw] : [px - hw, py - 4, px + hw, py + 4], g); }   // sinks with its wall
   }
+  // ---------------- small things everywhere (details.js)
+  buildDetails({ X, Z, L, S, add, box, boxAt, cyl, solid, fade, occluder, rug, M, std, canvasTex, shadowy, world, chair, DOORS, TEX });
+
   // sunbeams through the balcony glass into the living room
   const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const x of [150, 205, 262]) {

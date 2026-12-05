@@ -88,16 +88,22 @@
   #joy.run #knob { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2a544); }
   .pill { position: fixed; bottom: calc(10px + var(--sb)); height: 50px; min-width: 98px; padding: 2px 12px 0; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-weight: 700; font-size: 13px; line-height: 1.05; border: 3px solid #fff; white-space: nowrap; }
-  #swapB { left: calc(50% - 108px); background: linear-gradient(#f4e2ff, #cfa6f2); color: #4a2a6e; box-shadow: 0 0 0 2px #9a6cc8, 0 4px 0 #7a4ea6, 0 6px 10px #0005; }
-  #stayB { left: calc(50% + 8px); background: linear-gradient(#e6f5ff, #a9d3f5); color: #1f4a72; box-shadow: 0 0 0 2px #5f9acb, 0 4px 0 #3f78a8, 0 6px 10px #0005; }
+  #swapB { left: calc(50% - 150px); background: linear-gradient(#f4e2ff, #cfa6f2); color: #4a2a6e; box-shadow: 0 0 0 2px #9a6cc8, 0 4px 0 #7a4ea6, 0 6px 10px #0005; }
+  #stayB { left: calc(50% - 36px); background: linear-gradient(#e6f5ff, #a9d3f5); color: #1f4a72; box-shadow: 0 0 0 2px #5f9acb, 0 4px 0 #3f78a8, 0 6px 10px #0005; }
   #stayB.on { background: linear-gradient(#fff3c9, #f6cf55); color: #5e3816; box-shadow: 0 0 0 2px #c0902e, 0 4px 0 #9a6c1a, 0 6px 10px #0005; }
   .pill .ic { height: 22px; display: flex; gap: 1px; align-items: center; margin-bottom: 1px; }
   #jumpB { position: fixed; right: calc(18px + var(--sr)); bottom: calc(14px + var(--sb)); width: 104px; height: 104px; border-radius: 50%; border: 4px solid #ffe7a8;
     background: radial-gradient(circle at 40% 30%, #c98a3e, #8a5426 70%); color: #fff6dc; display: flex; flex-direction: column; align-items: center; justify-content: center;
     box-shadow: 0 0 0 3px #5a3618, 0 0 22px 6px #ffc24a88, 0 5px 0 #3d240f, 0 8px 14px #0007; font: 700 14px/1.05 Fredoka, sans-serif; text-shadow: 0 2px 0 #4a2a0e; }
   #jumpB .jc { width: 52px; height: 42px; filter: brightness(0) invert(1) drop-shadow(0 2px 0 #4a2a0e); margin-bottom: 1px; }
-  #jumpB.ctx { background: radial-gradient(circle at 40% 30%, #8fd06a, #3f8a2e 70%); border-color: #e4ffd0; box-shadow: 0 0 0 3px #24521a, 0 0 22px 6px #a6f07a88, 0 5px 0 #1d4214, 0 8px 14px #0007; }
-  #jSub { font-size: 12px; }
+  #actB { position: fixed; right: calc(132px + var(--sr)); bottom: calc(10px + var(--sb)); width: 84px; height: 84px; border-radius: 50%; border: 4px solid #fff;
+    background: radial-gradient(circle at 40% 30%, #fffaf0, #f0d7a6 75%); color: #5e3816; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 3px var(--wood2), 0 5px 0 #8a5a2e, 0 8px 14px #0006; font: 700 14px/1.05 Fredoka, sans-serif; }
+  #actB svg { margin-bottom: 2px; }
+  #actB.ctx { background: radial-gradient(circle at 40% 30%, #c4f0a4, #5fae3d 75%); color: #fff; text-shadow: 0 2px 0 #24521a; border-color: #eaffd8; box-shadow: 0 0 0 3px #2f6a22, 0 0 18px 5px #a6f07a99, 0 5px 0 #1d4214, 0 8px 14px #0007; }
+  #actB.ctx svg { fill: #fff; }
+  #runB { right: calc(104px + var(--sr)); bottom: calc(104px + var(--sb)); width: 52px; height: 52px; font: 700 13px Fredoka, sans-serif; color: #5e3816; }
+  #runB.on { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2a544); }
   body.talking .ctl { opacity: 0 !important; pointer-events: none !important; }
   body:not(.touch) #joy, body:not(.touch) #joyZone { display: none; }
 
@@ -120,7 +126,7 @@
   @media (max-height: 380px) {
     #logo { transform: scale(.84); } #quest { top: calc(74px + var(--st)); }
     #energy { top: calc(58px + var(--st)); } #turnR { top: calc(136px + var(--st)); } #viewB { top: calc(184px + var(--st)); }
-    #jumpB { width: 94px; height: 94px; } #joy { width: 106px; height: 106px; margin: -53px 0 0 -53px; }
+    #jumpB { width: 94px; height: 94px; } #actB { width: 78px; height: 78px; right: calc(122px + var(--sr)); } #runB { right: calc(96px + var(--sr)); bottom: calc(94px + var(--sb)); } #joy { width: 106px; height: 106px; margin: -53px 0 0 -53px; }
   }
   /* ---- phone held upright */
   @media (max-width: 600px) {
@@ -178,14 +184,16 @@
 
 <button id="swapB" class="pill ctl"><span class="ic"><span class="spr" data-spr="cat1.png" data-frame="0" style="width:26px;height:21px"></span><svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="#7a4ea6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5 H10 L7.5 2.5 M10 11 H2 L4.5 13.5"/></svg><span class="spr" data-spr="cat2.png" data-frame="0" style="width:26px;height:21px"></span></span>Switch Cat</button>
 <button id="stayB" class="pill ctl"><span class="ic"><svg width="24" height="22" viewBox="0 0 24 22"><circle cx="12" cy="6.5" r="4.6" fill="#5f9acb" stroke="#fff" stroke-width="1.5"/><path d="M3 21 C3 14 7.5 12 12 12 S21 14 21 21 Z" fill="#5f9acb" stroke="#fff" stroke-width="1.5"/></svg></span><span id="stayL">Stay / Follow</span></button>
-<button id="jumpB" class="ctl"><span class="spr jc" data-spr="cat1.png" data-frame="19"></span><span id="jMain">Jump /</span><span id="jSub">Interact</span></button>
+<button id="jumpB" class="ctl"><span class="spr jc" data-spr="cat1.png" data-frame="19"></span>Jump</button>
+<button id="actB" class="ctl"><svg width="24" height="24" viewBox="0 0 24 24" fill="#e8803a"><ellipse cx="12" cy="15.5" rx="5.2" ry="4.4"/><ellipse cx="5.2" cy="10" rx="2.1" ry="2.6"/><ellipse cx="9.3" cy="6" rx="2.1" ry="2.7"/><ellipse cx="14.7" cy="6" rx="2.1" ry="2.7"/><ellipse cx="18.8" cy="10" rx="2.1" ry="2.6"/></svg><span id="actL">Meow</span></button>
+<button id="runB" class="round light ctl">Run</button>
 
 <div id="dlg" class="card" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext" class="btn">Next</button></div>
 <div id="menu" hidden><div class="card">
   <h3>My Home Adventure</h3>
   <div class="row"><button data-mode="paper" class="btn soft on">Paper view</button><button data-mode="cat" class="btn soft">Cat's eye view</button></div>
-  <div class="row"><button id="mTurnL" class="btn soft">⟲ Turn camera</button><button id="mTurnR" class="btn soft">Turn camera ⟳</button><button id="fullB" class="btn soft" hidden>Full screen</button></div>
-  <p id="howTouch"><b>Move:</b> drag on the left side of the screen; drag past the ring to run. <b>Jump / Interact:</b> the big button jumps, or does whatever is nearby (it turns green and says what). <b>Turn the camera:</b> the round arrow button, or swipe across the right side.</p>
+  <div class="row"><button id="mTurnL" class="btn soft">⟲ Turn camera</button><button id="mTurnR" class="btn soft">Turn camera ⟳</button><button id="autoB" class="btn soft on">Auto camera: on</button><button id="fullB" class="btn soft" hidden>Full screen</button></div>
+  <p id="howTouch"><b>Move:</b> drag on the left side of the screen; drag past the ring to run. <b>Jump</b> leaps onto furniture. <b>Action</b> does whatever is nearby; it turns green and says what (swipe, pick up, bin it, eat, talk, ask for help, nap). <b>Camera:</b> it turns by itself to keep the cat in view; you can also tap the round arrow button or swipe across the right side.</p>
   <p id="howKeys"><b>Keys:</b> WASD / arrows walk · Shift run · Space jump · E action (or nap) · Q switch cat · R stay / follow · C view · Z / X turn camera</p>
   <p><b>Clean the home:</b> swipe clutter off tables and the sofa, push moved things back into their dotted outlines, and carry rubbish to the bin by the kitchen. Running over the banana peel makes you slip!</p>
   <p><b>Energy:</b> eat at the bowls in the kitchen, find treats, or keep still somewhere soft to nap. Switch cats to let a tired one rest, and ask found friends on the sofa for help.</p>

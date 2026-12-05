@@ -141,7 +141,7 @@ export function makeChores(ctx) {
   function pickUp(c, it) {
     unsolid(it); it.held = c; c.carry = it; it.home0 = it.home0 || [it.px, it.py, it.y];
     if (it.fadeWith) { const a = it.fadeWith.meshes, i = a.indexOf(it.g); if (i >= 0) a.splice(i, 1); it.g.traverse(k => { if (k.isMesh) { k.material.opacity = 1; k.material.depthWrite = true; } }); it.fadeWith = null; }
-    it.g.scale.setScalar(.75); c.act = 'happy'; c.actT = .4; c.still = 0; c.energy -= 1.5; sfx.blip();
+    it.g.scale.setScalar(.6); c.act = 'happy'; c.actT = .4; c.still = 0; c.energy -= 1.5; sfx.blip();
   }
   function drop(c) {   // put it down where the cat stands
     const it = c.carry; if (!it) return; c.carry = null; it.held = null;
@@ -157,6 +157,52 @@ export function makeChores(ctx) {
     if (c.slipT > 0 || !c.run || !c.moving || c.air) return false;
     for (const it of ch.trash) if (it.slippery && !it.done && !it.held && Math.hypot(it.px - c.px, it.py - c.py) < 9 && Math.abs(it.y - c.y) < .06) { c.slipT = 2.5; return true; }
     return false;
+  }
+
+  // ---------------------------------------------------------------- toy balls: walk into one and it rolls away
+  ch.balls = world.items.filter(i => i.kind === 'ball');
+  function updateBalls(dt, list) {
+    for (const b of ch.balls) {
+      for (const c of list) {
+        if (!c.moving || Math.abs(c.y - b.y) > .12) continue;
+        const dx = b.px - c.px, dy = b.py - c.py, d = Math.hypot(dx, dy);
+        if (d < 12 && d > .01) { const sp = (c.run ? 2.6 : 1.5) / S; b.vx = dx / d * sp; b.vy = dy / d * sp; if (c === list[0] && !b.kicked) { sfx.blip(); b.kicked = .3; } }
+      }
+      if (b.kicked > 0) b.kicked -= dt;
+      const v = Math.hypot(b.vx, b.vy); if (v < 2) { b.vx = b.vy = 0; continue; }
+      let nx = b.px + b.vx * dt, ny = b.py + b.vy * dt;
+      if (blocked(nx, b.py, b.y + .01, .06, 4)) { b.vx *= -.6; nx = b.px; }
+      if (blocked(b.px, ny, b.y + .01, .06, 4)) { b.vy *= -.6; ny = b.py; }
+      const k = Math.exp(-dt * 1.6); b.vx *= k; b.vy *= k;
+      const step = Math.hypot(nx - b.px, ny - b.py) * S; b.px = nx; b.py = ny;
+      b.g.position.set(X(b.px), b.y, Z(b.py)); b.g.children[0].rotation.x += step / .035; b.g.rotation.y = Math.atan2(b.vx, b.vy);
+    }
+  }
+
+  // ---------------------------------------------------------------- markers: a little bubble over each job near the cat, seen through furniture
+  const icon = draw => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+    g.fillStyle = '#fff8e6'; g.strokeStyle = '#8a5a2e'; g.lineWidth = 5; g.beginPath(); g.arc(32, 28, 22, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(25, 48); g.lineTo(32, 60); g.lineTo(39, 48); g.fill(); g.lineWidth = 4; g.stroke(); g.fillStyle = '#fff8e6'; g.fillRect(24, 44, 16, 6);
+    draw(g); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const ICONS = {
+    swat: icon(g => { g.strokeStyle = '#d2452c'; g.lineCap = 'round'; g.lineWidth = 4; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(21 + i * 8, 16); g.quadraticCurveTo(27 + i * 8, 28, 21 + i * 8, 40); g.stroke(); } }),
+    trash: icon(g => { g.fillStyle = '#4f9a3a'; g.fillRect(22, 20, 20, 20); g.fillRect(19, 15, 26, 4); g.fillRect(28, 11, 8, 4); g.fillStyle = '#fff8e6'; for (const x of [26, 31, 36]) g.fillRect(x, 23, 2, 14); }),
+    push: icon(g => { g.fillStyle = '#3f78a8'; g.beginPath(); for (const [a, b] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { g.moveTo(32 + a * 15, 28 + b * 15); g.lineTo(32 + a * 7 - b * 6, 28 + b * 7 - a * 6); g.lineTo(32 + a * 7 + b * 6, 28 + b * 7 + a * 6); } g.fill(); g.fillRect(29, 18, 6, 20); g.fillRect(22, 25, 20, 6); }),
+  };
+  const jobs = [...ch.clutter, ...ch.trash, ...ch.push];
+  for (const it of jobs) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ICONS[it.kind], transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
+    sp.scale.set(.15, .15, 1); sp.renderOrder = 30; sp.visible = false; scene.add(sp); it.marker = sp;
+  }
+  function updateMarkers(c) {
+    const near = jobs.filter(it => !it.done && !it.held && !it.glide && !it.fly && Math.hypot(it.px - c.px, it.py - c.py) * S < 3.2)
+      .sort((a, b) => Math.hypot(a.px - c.px, a.py - c.py) - Math.hypot(b.px - c.px, b.py - c.py)).slice(0, 5);
+    const t = performance.now() / 1000;
+    for (const it of jobs) {
+      const m = it.marker, on = near.includes(it), mat = m.material;
+      mat.opacity += ((on ? .95 : 0) - mat.opacity) * .15; m.visible = mat.opacity > .02;
+      if (m.visible) { const top = it.solid ? it.solid.y1 : it.y + (it.h || .2); m.position.set(X(it.px), top + .13 + Math.sin(t * 3 + it.px) * .02, Z(it.py)); const cp = ctx.camPos && ctx.camPos(); if (cp) m.scale.setScalar(Math.min(.15, m.position.distanceTo(cp) * .035)); }
+    }
   }
 
   // ---------------------------------------------------------------- friends who help
@@ -192,7 +238,7 @@ export function makeChores(ctx) {
     if (c.moving) c.energy -= dt * (c.run ? 1.8 : .7) * (partner ? .6 : 1);
     const asleep = c.still > 18 || c.nap;
     if (!c.moving && !c.air && c.still > 2) {
-      const soft = SOFT.some(r => inR(r, c.px, c.py)) && c.y > 0;
+      const soft = (SOFT.some(r => inR(r, c.px, c.py)) || (world.softSpots || []).some(r => inR(r, c.px, c.py))) && c.y > 0;
       c.energy += dt * (asleep ? 7 : 2.5) * (soft || c.onBed ? 2 : 1);
     }
     c.energy = Math.max(0, Math.min(100, c.energy));
@@ -215,7 +261,7 @@ export function makeChores(ctx) {
     },
     update(dt) {
       const { cat, pal } = cats();
-      updateEnergy(cat, dt, false); updateEnergy(pal, dt, !pal.rest);
+      updateEnergy(cat, dt, false); updateEnergy(pal, dt, !pal.rest); updateMarkers(cat); updateBalls(dt, [cat, pal]);
       for (const it of ch.clutter) {
         if (!it.fly) continue;
         const f = it.fly; f.t += dt; f.vy -= 9 * dt;
@@ -231,7 +277,7 @@ export function makeChores(ctx) {
       for (const it of ch.trash) {
         if (it.held) {   // in the cat's mouth, on the side it faces
           const c = it.held, yaw = ctx.yaw(), lx = Math.cos(yaw), lz = -Math.sin(yaw), fx = Math.sin(yaw), fz = Math.cos(yaw);
-          it.g.position.set(X(c.px) + lx * c.hx * .13 + fx * .03, c.y + .1 + Math.abs(Math.sin(c.dist * 9)) * .015, Z(c.py) + lz * c.hx * .13 + fz * .03);
+          it.g.position.set(X(c.px) + lx * c.hx * .1 + fx * .03, c.y + .07 + Math.abs(Math.sin(c.dist * 9)) * .012, Z(c.py) + lz * c.hx * .1 + fz * .03);
           it.px = c.px; it.py = c.py; it.y = c.y;
         } else if (it.glide) {   // a friend sends it flying into the bin
           it.glide.t += dt; const k = Math.min(1, it.glide.t / 1), f = it.glide.from;
