@@ -13,6 +13,7 @@ import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { buildWorld, world, TEX, X, Z, S, ROOMS, DOORS, FLAT, roomAt, groundAt, blocked, free, camHit } from './world.js';
 import { makeRoomFx } from './roomfx.js';
 import { environment } from './hifi.js';
+import { makeMusic } from './music.js';
 import { HIFI } from './world.js';
 import { makeChores } from './chores.js';
 
@@ -245,7 +246,8 @@ addEventListener('resize', resize);
 
 // ---------------------------------------------------------------- sound (made in code)
 let ac = null;
-const AC = () => ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+const AC = () => { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; };
+const music = makeMusic(() => ac);
 function tone(freq, at, len, type = 'triangle', vol = .1, slide = 0) {
   try { AC(); const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + len);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len + .02); } catch (e) { }
@@ -406,6 +408,7 @@ function openMenu() { $('menu').hidden = false; keys.clear(); }
 function closeMenu() { $('menu').hidden = true; }
 $('menuB').onclick = openMenu; $('helpB').onclick = openMenu; $('roomB').onclick = openMenu; $('menuClose').onclick = closeMenu; $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
 $('mTurnL').onclick = () => turn(-1); $('mTurnR').onclick = () => turn(1);
+$('musicB').textContent = music.label; $('musicB').onclick = () => { AC(); $('musicB').textContent = music.cycle(); };
 $('gfxB').textContent = `Graphics: ${HIFI ? 'High' : 'Fast'}`;
 $('gfxB').onclick = () => { try { localStorage.setItem('gfx', HIFI ? 'fast' : 'high'); } catch (e) { } location.reload(); };
 $('autoB').onclick = () => { cam.auto = !cam.auto; $('autoB').classList.toggle('on', cam.auto); $('autoB').textContent = `Auto camera: ${cam.auto ? 'on' : 'off'}`; };
@@ -595,7 +598,7 @@ function startParty() {
   Object.assign(cat, { px: 168, py: 402, y: 0, air: false, vy: 0, dir: 'right', hx: 1 });
   Object.assign(pal, { px: 168, py: 506, y: 0, air: false, vy: 0, dir: 'left', hx: -1, rest: false, nap: false }); cat.nap = false; trail.length = 0;
   world.pendant.meshes.forEach(m => m.visible = false); world.pendant.light.visible = false;   // candlelight only
-  birthdaySong();
+  birthdaySong(); music.pause(13);
   setTimeout(() => {
     $('endTitle').textContent = BIRTHDAY.name ? `Happy Birthday, ${BIRTHDAY.name}!` : 'Happy Birthday!';
     $('endMsg').textContent = BIRTHDAY.message || 'With love, from all of us.';
@@ -703,6 +706,7 @@ function adapt(raw) {
 function frame(now) {
   const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now; T += dt;
   if (!window.game?.noAdapt) adapt(Math.min(raw, .5));
+  music.update(dt, { room: roomShown, nap: cat.nap || cat.still > 18, party: state.party });
   move(dt); chores.update(dt); updateRoom(dt); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
   drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt);
   world.motes[0].position.y = Math.sin(T * .4) * .05;
@@ -726,7 +730,7 @@ say('Today is a special day', [
 
 // for tests and screenshots
 window.game = {
-  THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
+  music, makeMusic, THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
   jump: () => { jumpQueued = true; },
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
   sim(sec, hold = [], { jump: j = false, camera: withCam = false } = {}) {
