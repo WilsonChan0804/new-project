@@ -25,7 +25,7 @@ export function makePaperItems({ renderer, scene, TEX }) {
     if (bb.isEmpty()) return null;
     const size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
     // flat things (a wrapper, a remote) are seen more from above so they still read
-    const flat = size.y / Math.max(size.x, size.z, .01), el = flat < .3 ? .95 : flat < .6 ? .6 : .38;
+    const flat = size.y / Math.max(size.x, size.z, .01), el = flat < .25 ? .95 : flat < .45 ? .6 : .3;
     const dir = new THREE.Vector3(0, Math.sin(el), Math.cos(el));
     cam.position.copy(ctr).addScaledVector(dir, 5); cam.lookAt(ctr); cam.updateMatrixWorld(true);
     // extent of the box as the camera sees it
@@ -71,6 +71,7 @@ export function makePaperItems({ renderer, scene, TEX }) {
     const geo = new THREE.PlaneGeometry(mW, mH); geo.translate(0, mH / 2 - mPad, 0);
     const mat = new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: .22, roughness: 1, alphaTest: .45, transparent: true, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.userData.paper = true;
+    mesh.rotation.x = -Math.max(0, el - .35) * 1.1;   // flat things lean back and lie on what they're on, like a sticker
     mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: .45 });
     const pivot = new THREE.Group(); pivot.add(mesh); pivot.userData.paper = true;
     // stand it at the front of the model's footprint so it doesn't sink into what's behind

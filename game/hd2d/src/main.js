@@ -77,7 +77,7 @@ function placePaper(p, px, py, y, ground, dt, { sx = 1, sy = 1, hop = 0 } = {}) 
 
 // ---------------------------------------------------------------- the cats
 const A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], walk: [8, 9, 10, 11, 12, 13, 14, 15], run: [16, 17, 18, 19, 20, 21, 22, 23], down: [24, 25, 26, 27, 28, 29], up: [42, 43, 44, 45, 46, 47], sit: [48], lie: [49], happy: [50], meow: [51], sleep: [52] };
-const CAT_M = .0036, STRIDE = { walk: .4, v: .34, run: .64 }, SPEED = [.85, 1.8];
+const CAT_M = .004, STRIDE = { walk: .4, v: .34, run: .64 }, SPEED = [.85, 1.8];
 const GRAV = 15, JUMP = 5.7, BODY = .28, CROUCH = .15;
 function makeCat(src, px, py, name, pitch) {
   return { name, pitch, energy: 100, rest: false, nap: false, lunge: 0, p: paper(src, { cw: 128, ch: 104, m: CAT_M, shadow: .36 }), px, py, y: 0, vy: 0, air: false, crouch: 0, crouchT: 0, dir: 'right', hx: 1, moving: false, run: false, dist: 0, still: 0, t: 0, squash: 0, act: null, actT: 0 };
@@ -123,7 +123,7 @@ const FRIENDS = [
 ];
 const DOLL_A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], walk: [16, 17, 18, 19, 20, 21, 22, 23], sit: [56], happy: [57], cheer: [59], face: 64, smile: 65 };
 for (const f of FRIENDS) {
-  f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .0027, foot: 5, shadow: .3, ghost: false });
+  f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .003, foot: 5, shadow: .33, ghost: false });
   f.found = false; f.t = Math.random() * 5; f.cheer = 0;
   f.sparkle = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3)),
     new THREE.PointsMaterial({ map: TEX.glow, size: .09, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff1a8' }));
@@ -135,12 +135,25 @@ const state = { clue: 1, clueT: 0, found: 0, party: false, partyPending: false, 
 // ---------------------------------------------------------------- camera
 const camera = new THREE.PerspectiveCamera(30, 16 / 9, .05, 80);
 const PRESETS = {
-  paper: { fov: 30, back: 3.3, up: 2.9, look: .2, ahead: -.15 },     // paper view: a little above, from the front
+  paper: { fov: 31, back: 2.9, up: 1.32, look: .3, ahead: .05 },      // paper view: low and close, like a stage seen from the front
   cat:   { fov: 58, back: .9, up: .25, look: .22, ahead: 1.4 },      // the cat's own eye level
   party: { fov: 40, back: 4.4, up: 2.6, look: .75, ahead: .3, at: [200, 470] },
   over:  { fov: 34, back: 8.5, up: 11.5, look: 0, ahead: 0, at: [410, 400] },
 };
+// two heights for the paper view: 'side' (low, close, the default) and 'high' (the older view from above)
+const VIEWS = { side: { ...PRESETS.paper }, high: { fov: 30, back: 3.3, up: 2.9, look: .2, ahead: -.15 } };
+let viewH = (() => { try { return localStorage.getItem('view') === 'high' ? 'high' : 'side'; } catch (e) { return 'side'; } })();
+Object.assign(PRESETS.paper, VIEWS[viewH]);
 const cam = { mode: 'paper', yaw: 0, yawT: 0, inYaw: null, auto: true, autoT: 0, manualT: 0, blockedT: 0, pitch: .5, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: true, fy: 0 };
+// how far (m) from the cat, going towards the camera, until the line leaves the room the cat is in
+const LINKS = { living: ['balcony'], balcony: ['living'] };
+function roomExit(fx, fz, maxD) {
+  const id = roomAt(cat.px, cat.py); if (!id) return maxD;
+  const rects = [...ROOMS[id].floor, ...(LINKS[id] || []).flatMap(k => ROOMS[k].floor), ...DOORS];
+  let d = 0;
+  for (; d < maxD; d += .05) { const px = cat.px + fx * d / S, py = cat.py + fz * d / S; if (!rects.some(r => px >= r[0] - 2 && px <= r[2] + 2 && py >= r[1] - 2 && py <= r[3] + 2)) break; }
+  return d;
+}
 // how much stands between a camera at this angle and the cat (furniture counts fully, walls a little)
 function viewCost(yaw) {
   const p = PRESETS.paper, fx = Math.sin(yaw), fz = Math.cos(yaw), tx = X(cat.px), tz = Z(cat.py), fy = groundAt(cat.px, cat.py, cat.y + .01);
@@ -150,6 +163,7 @@ function viewCost(yaw) {
     const q = { x: tx, y: cat.y + h, z: tz };
     for (const s of world.solids) {
       if (s.y1 < cat.y + .1 || (s.r[2] - s.r[0]) * (s.r[3] - s.r[1]) < 30) continue;
+      if (viewH === 'side' && roomAt((s.r[0] + s.r[2]) / 2, (s.r[1] + s.r[3]) / 2) !== roomAt(cat.px, cat.py)) continue;   // cut away by the camera
       const wall = s.y1 > 3;
       if (wall) continue;
       if (segHitsBox(c, q, { x: X(s.r[0]), y: s.y0, z: Z(s.r[1]) }, { x: X(s.r[2]), y: s.y1, z: Z(s.r[3]) })) cost += 1;
@@ -193,7 +207,16 @@ function updateCamera(dt) {
   const look = new THREE.Vector3(tx - fx * p.ahead, p.look + cam.fy, tz - fz * p.ahead);
   const a = cam.snap ? 1 : Math.min(1, dt * 4.5);
   cam.pos.lerp(pos, a); cam.look.lerp(look, a); cam.fov += (p.fov - cam.fov) * a; cam.snap = false;
-  camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.fov = cam.fov; camera.updateProjectionMatrix();
+  camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.fov = cam.fov;
+  // cutaway: in the low view, nothing between the camera and the edge of the cat's room is drawn,
+  // so the next room's furniture never blocks the view (like the open side of a doll's house)
+  let near = .05;
+  if (cam.mode === 'paper' && viewH === 'side' && !p.at) {
+    const ex = roomExit(fx, fz, cam.back), dw = cam.back - ex;
+    if (dw > .05) near = Math.max(.05, dw * Math.cos(cam.pitch) - .12);
+  }
+  cam.near = cam.near === undefined ? near : cam.near + (near - cam.near) * Math.min(1, dt * 8);
+  camera.near = cam.near; camera.updateProjectionMatrix();
   const d = new THREE.Vector3().subVectors(cam.look, cam.pos); cam.pitch = Math.atan2(-d.y, Math.hypot(d.x, d.z));
 }
 
@@ -417,6 +440,9 @@ $('menuB').onclick = openMenu; $('helpB').onclick = openMenu; $('roomB').onclick
 $('mTurnL').onclick = () => turn(-1); $('mTurnR').onclick = () => turn(1);
 $('musicB').textContent = music.label; $('musicB').onclick = () => { AC(); $('musicB').textContent = music.cycle(); };
 $('gfxB').textContent = `Graphics: ${HIFI ? 'High' : 'Fast'}`;
+const viewLabel = () => `Camera: ${viewH === 'side' ? 'Low (side)' : 'High (above)'}`;
+$('heightB').textContent = viewLabel();
+$('heightB').onclick = () => { viewH = viewH === 'side' ? 'high' : 'side'; Object.assign(PRESETS.paper, VIEWS[viewH]); try { localStorage.setItem('view', viewH); } catch (e) { } $('heightB').textContent = viewLabel(); setMode('paper'); cam.near = undefined; closeMenu(); };
 $('gfxB').onclick = () => { try { localStorage.setItem('gfx', HIFI ? 'fast' : 'high'); } catch (e) { } location.reload(); };
 $('autoB').onclick = () => { cam.auto = !cam.auto; $('autoB').classList.toggle('on', cam.auto); $('autoB').textContent = `Auto camera: ${cam.auto ? 'on' : 'off'}`; };
 $(TOUCH ? 'howKeys' : 'howTouch').hidden = true;
