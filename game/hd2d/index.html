@@ -124,12 +124,27 @@
   #menu h3 { margin: 0 0 8px; font-size: 19px; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
   #menu p { margin: 4px 0; font-size: 13px; line-height: 1.4; color: #5a4025; font-weight: 500; }
   #end .card { text-align: center; padding: 22px 28px; } #end h2 { margin: 0 0 6px; font-size: 30px; color: var(--red); } #end p { margin: 0 0 14px; font-size: 18px; }
+  /* ---- friend page */
+  #fcard { position: fixed; inset: 0; display: grid; place-items: center; background: #0007; }
+  #fcard[hidden] { display: none; }
+  #fcard .card { position: relative; display: flex; gap: 16px; align-items: center; padding: 14px 20px; width: min(540px, 90vw); max-height: 88vh; overflow: auto; box-sizing: border-box; animation: pop .35s ease-out; }
+  @keyframes pop { from { transform: scale(.7); opacity: 0; } }
+  #fPic { width: 150px; height: 150px; flex: none; border-radius: 50%; background: radial-gradient(circle at 50% 45%, #fffdf5 0, #ffe7b0 72%); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e; }
+  #fcard .fi { flex: 1; min-width: 0; } #fcard h2 { margin: 2px 0 4px; font-size: 24px; color: var(--red); } #fcard p { margin: 0 0 8px; font-size: 14px; line-height: 1.35; font-weight: 500; }
+  #fcard .badge { display: inline-block; background: var(--gold); color: #5a3410; border-radius: 10px; padding: 1px 9px; font-size: 12px; font-weight: 700; }
+  #fcard dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 10px; font-size: 13px; } #fcard dt { font-weight: 700; color: var(--wood); } #fcard dd { margin: 0; font-weight: 500; }
+  #album { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px; }
+  #album button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; background: #e8d6b4; box-shadow: 0 0 0 1.5px var(--wood2); position: relative; overflow: hidden; }
+  #album button canvas { width: 100%; height: 100%; display: block; } #album button:not(.found) canvas { display: none; }
+  #album button:not(.found)::after { content: '?'; position: absolute; inset: 0; display: grid; place-items: center; font: 700 16px Fredoka, sans-serif; color: #9a7a50; }
+  #album button.found { background: radial-gradient(circle at 50% 45%, #fffdf5 0, #ffe7b0 72%); }
   #turn { background: #000b; text-align: center; } #turn .phone { font-size: 46px; display: inline-block; animation: tilt 1.8s ease-in-out infinite; }
   @keyframes tilt { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } } #turn p { margin: 8px 0 14px; font-size: 17px; }
 
   /* ---- short landscape phones */
   @media (max-height: 380px) {
     #logo { transform: scale(.84); } #quest { top: calc(74px + var(--st)); }
+    #fPic { width: 112px; height: 112px; } #fcard h2 { font-size: 20px; } #fcard p { font-size: 13px; } #fcard dl { font-size: 12px; }
     #energy { top: calc(58px + var(--st)); } #turnR { top: calc(60px + var(--st)); } #viewB { top: calc(108px + var(--st)); }
     #jumpB { width: 94px; height: 94px; } #actB { width: 78px; height: 78px; right: calc(122px + var(--sr)); } #runB { right: calc(96px + var(--sr)); bottom: calc(94px + var(--sb)); } #joy { width: 106px; height: 106px; margin: -53px 0 0 -53px; }
   }
@@ -140,6 +155,7 @@
     #energy { top: calc(140px + var(--st)); } #turnR { top: calc(226px + var(--st)); right: calc(16px + var(--sr)); } #viewB { top: calc(276px + var(--st)); right: calc(16px + var(--sr)); }
     #swapB, #stayB { bottom: calc(168px + var(--sb)); min-width: 86px; } #swapB { left: calc(50% - 112px); } #stayB { left: calc(50% + 8px); }
     #toast { top: calc(156px + var(--st)); max-width: 80vw; }
+    #fcard .card { flex-direction: column; text-align: center; } #fcard dl { text-align: left; } #fPic { width: 120px; height: 120px; }
   }
 </style>
 </head>
@@ -168,7 +184,7 @@
     Find Friends <span class="n" id="count">0 / 2</span><button id="qMore" aria-label="Show details">›</button></div>
   <div class="q"><svg class="ic" viewBox="0 0 24 24"><path d="M20 2.5 L11.5 12.5" stroke="#8a5a2e" stroke-width="2.6" stroke-linecap="round"/><path d="M8.5 10.5 L13.5 15.5 L9.5 22 Q5 21 2.5 17.5 Z" fill="#f2c14e" stroke="#a8742a" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 17 L4 19 M8 18.5 L6.5 21" stroke="#a8742a" stroke-width="1.2"/></svg>
     Clean the Home <span class="n" id="cleanN">0 / 0</span><span style="width:18px"></span></div>
-  <div id="qDetail" hidden><div id="qChores"></div><div id="qText"></div></div>
+  <div id="qDetail" hidden><div id="album"></div><div id="qChores"></div><div id="qText"></div></div>
 </div>
 
 <button id="roomB" aria-label="Where am I"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M8 19 C3 13 1 10 1 7 a7 7 0 0 1 14 0 c0 3 -2 6 -7 12z" fill="#e2483a" stroke="#8a2a1e" stroke-width="1.5"/><circle cx="8" cy="7" r="2.6" fill="#fff"/></svg><span id="room">Hall</span><span class="chev">▼</span></button>
@@ -198,14 +214,21 @@
   <h3>My Home Adventure</h3>
   <div class="row"><button data-mode="paper" class="btn soft on">Paper view</button><button data-mode="cat" class="btn soft">Cat's eye view</button></div>
   <div class="row"><button id="mTurnL" class="btn soft">⟲ Turn camera</button><button id="mTurnR" class="btn soft">Turn camera ⟳</button><button id="autoB" class="btn soft on">Auto camera: on</button><button id="musicB" class="btn soft">Music: on</button><button id="gfxB" class="btn soft">Graphics: High</button><button id="fullB" class="btn soft" hidden>Full screen</button></div>
-  <p id="howTouch"><b>Move:</b> drag on the left side of the screen; drag past the ring to run. <b>Jump</b> leaps onto furniture. <b>Action</b> does whatever is nearby; it turns green and says what (swipe, pick up, bin it, eat, talk, ask for help, nap). <b>Camera:</b> it turns by itself to keep the cat in view; you can also tap the round arrow button or swipe across the right side.</p>
+  <p id="howTouch"><b>Move:</b> drag on the left side of the screen; drag past the ring to run. <b>Jump</b> leaps onto furniture. <b>Action</b> does whatever is nearby; it turns green and says what (swipe, pick up, bin it, eat, talk, nap). <b>Camera:</b> it turns by itself to keep the cat in view; you can also tap the round arrow button or swipe across the right side.</p>
   <p id="howKeys"><b>Keys:</b> WASD / arrows walk · Shift run · Space jump · E action (or nap) · Q switch cat · R stay / follow · C view · Z / X turn camera</p>
   <p><b>Find friends:</b> tap the quest card to read the clues; they get clearer as time passes and as you tidy. Your cat sniffs when a friend is hiding in the room you walk into.</p>
   <p><b>Clean the home:</b> swipe clutter off tables and the sofa, push moved things back into their dotted outlines, and carry rubbish to the glowing blue bin by the kitchen. Running over the banana peel makes you slip!</p>
-  <p><b>Energy:</b> eat at the bowls in the kitchen, find treats, or keep still somewhere soft to nap. Switch cats to let a tired one rest, and ask found friends on the sofa for help.</p>
+  <p><b>Energy:</b> eat at the bowls in the kitchen, find treats, or keep still somewhere soft to nap. Switch cats to let a tired one rest.</p>
+  <p><b>Friends:</b> every friend you find comes along and tidies up by themselves. Tap the quest card to see their pages. Glowing arrows on the floor show the way to the next room.</p>
   <div class="row" style="margin: 10px 0 0"><button id="menuClose" class="btn">Back to the game</button></div>
 </div></div>
 <div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again" class="btn">Keep playing</button></div></div>
+<div id="fcard" hidden><div class="card">
+  <canvas id="fPic" width="176" height="176"></canvas>
+  <div class="fi"><span id="fNew" class="badge">New friend!</span><h2 id="fName"></h2><p id="fAbout"></p>
+    <dl><dt>Likes</dt><dd id="fLikes"></dd><dt>Was hiding</dt><dd id="fSpot"></dd><dt>Good at</dt><dd id="fSkill"></dd><dt>Right now</dt><dd id="fNow"></dd></dl>
+    <button id="fOk" class="btn">OK!</button></div>
+</div></div>
 <div id="turn" hidden><div class="card"><span class="phone">📱</span><p>Turn your phone sideways<br>for the biggest view.</p><button id="turnOk" class="btn">Play like this</button></div></div>
 <script type="module" src="hd2d.js"></script>
 </body>

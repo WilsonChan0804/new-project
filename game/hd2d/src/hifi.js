@@ -165,9 +165,9 @@ export function contactShadows({ solids, walls, X, Z, L, skip = () => false }) {
   for (const s of solids) {
     const w = s.r[2] - s.r[0], d = s.r[3] - s.r[1];
     if (s.y0 > .03 || s.y1 < .08 || w * d < 90 || w > 400 || d > 400 || skip(s)) continue;
-    quad(s.r, Math.max(6, Math.min(16, Math.min(w, d) * .4)), s.y1 > 1.2 ? .55 : .45, .015);
+    quad(s.r, Math.max(6, Math.min(16, Math.min(w, d) * .4)), s.y1 > 1.2 ? .7 : .6, .015);
   }
-  for (const wl of walls) quad(wl.r, 20, .4, .006);
+  for (const wl of walls) quad(wl.r, 24, .5, .006);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
@@ -180,5 +180,5 @@ export function contactShadows({ solids, walls, X, Z, L, skip = () => false }) {
 export function environment(renderer, scene) {
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture;
-  scene.environmentIntensity = .2;
+  scene.environmentIntensity = .15;
 }

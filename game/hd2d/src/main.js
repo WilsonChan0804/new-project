@@ -16,6 +16,8 @@ import { environment } from './hifi.js';
 import { makeMusic } from './music.js';
 import { HIFI } from './world.js';
 import { makeChores } from './chores.js';
+import { makePaperItems } from './paperize.js';
+import { makeDoorSigns } from './signs.js';
 
 // ---------------------------------------------------------------- the birthday (to fill in later)
 const BIRTHDAY = { name: '', message: '' };
@@ -34,9 +36,9 @@ buildWorld();
 scene.add(world.group);
 scene.background = TEX.sky;
 scene.fog = new THREE.Fog('#cfd9d0', 14, 40);
-const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', HIFI ? .7 : .95);
+const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', HIFI ? .52 : .8);
 if (HIFI) environment(renderer, scene);
-const sun = new THREE.DirectionalLight('#ffd6a0', 2.6);
+const sun = new THREE.DirectionalLight('#ffd6a0', 3.1);
 sun.position.set(X(-250), 7.5, Z(80)); sun.target.position.set(X(420), 0, Z(430));
 sun.castShadow = true; sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3;
 Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
@@ -113,11 +115,13 @@ function drawCat(c, dt) {
 // where they hide (plan px, height m) and where they wait for the party
 const FRIENDS = [
   { id: 'kappa', name: 'Kappa Doll', src: 'kappa-doll.png', px: 684, py: 326, y: .12, seat: [212, 445, .5], hint: 'Kappa loves water...', clues: ['Kappa loves water...', 'I can hear dripping somewhere with shiny tiles.', 'Splish splash! Look in the Bathroom.'],
-    lines: ['Splash! Oh, you found me!', 'I was keeping cool in the bathtub. Is it party time already?', "Hmm... the tables and the sofa are so messy. Claws out! Stand next to things that don't belong and press E to swipe them away.", "I'll wait on the sofa. Come and ask me if you need a hand!"] },
+    lines: ['Splash! Oh, you found me!', 'I was keeping cool in the bathtub. Is it party time already?', "Hmm... the tables and the sofa are so messy. Claws out! Stand next to things that don't belong and press E to swipe them away.", "I'll come with you and help tidy up as we go!"],
+    info: { about: 'A little water sprite with a leaf hat and a tiny satchel. Always a bit damp, always smiling.', likes: 'Cucumbers, bubble baths and splashing in puddles', spot: 'Keeping cool in the bathtub', skill: 'Swipes clutter off tables in a flash' } },
   { id: 'brown', name: 'Brown Doll', src: 'brown-doll.png', px: 731, py: 226, y: 2.13, seat: [212, 500, .5], hint: 'Brown loves high places...', clues: ['Brown loves high places...', 'Brown wanted to sleep where the grown-ups sleep, but higher than the bed.', 'Climb up high in the Master Bedroom!'],
-    lines: ['Wow, you climbed all the way up here!', 'I was looking for the birthday decorations up high.', 'Did you notice? Some things have moved. Walk into them to push them back into their dotted outlines.', 'If you get tired, eat at your bowls or take a nap. See you on the sofa!'] },
+    lines: ['Wow, you climbed all the way up here!', 'I was looking for the birthday decorations up high.', 'Did you notice? Some things have moved. Walk into them to push them back into their dotted outlines.', "If you get tired, eat at your bowls or take a nap. I'll tag along and help!"],
+    info: { about: 'A fluffy, toothy bunny-ish plush with a red bow tie. Very brave about heights.', likes: 'Climbing, bow ties and birthday cake', spot: 'Up on top of the wardrobe in the Master Bedroom', skill: 'Pushes things back where they belong' } },
 ];
-const DOLL_A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], sit: [56], happy: [57], cheer: [59] };
+const DOLL_A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], walk: [16, 17, 18, 19, 20, 21, 22, 23], sit: [56], happy: [57], cheer: [59], face: 64, smile: 65 };
 for (const f of FRIENDS) {
   f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .0027, foot: 5, shadow: .3, ghost: false });
   f.found = false; f.t = Math.random() * 5; f.cheer = 0;
@@ -288,11 +292,12 @@ function nextLine() {
 }
 $('dNext').addEventListener('click', e => { e.stopPropagation(); nextLine(); });
 function quest() {
+  album();
   $('count').textContent = `${state.found} / ${FRIENDS.length}`;
   const left = FRIENDS.filter(f => !f.found);
   const c = chores && chores.ch, tidy = c && chores.left();
   $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => '🔍 ' + f.clues.slice(0, state.clue).join(' ')).join('\n') : state.partyPending ? 'Everyone is found! Go to the living room.'
-    : tidy ? `Everyone is found! ${tidy} more to tidy. The friends on the sofa can help.` : 'Everyone is found!';
+    : tidy ? `Everyone is found! ${tidy} more to tidy. Your friends are helping.` : 'Everyone is found!';
   if (c) { $('cleanN').textContent = `${c.tidied + c.pushed + c.binned} / ${c.total}`; $('qChores').textContent = `Clutter ${c.tidied}/${c.clutter.length} · Put back ${c.pushed}/${c.push.length} · Rubbish ${c.binned}/${c.trash.length}`; }
 }
 let toastT = 0;
@@ -305,6 +310,7 @@ function setMode(m) { cam.mode = m; document.querySelectorAll('[data-mode]').for
 const turn = s => { cam.yawT += s * Math.PI / 2; cam.manualT = 10; };
 function action() { // talk / look around
   AC();
+  if (cardOpen) return closeCard();
   if (dlg.on) return nextLine();
   if ($('end').classList.contains('on') || state.cut) return;
   const f = nearFriend();
@@ -314,11 +320,11 @@ function action() { // talk / look around
   if (tr && (!it || Math.hypot(tr.px - cat.px, tr.py - cat.py) < Math.hypot(it.px - cat.px, it.py - cat.py))) { chores.pickUp(cat, tr); toast(`Got the ${tr.name.toLowerCase()}! Take it to the bin by the kitchen.`); return; }
   if (it) return chores.swipe(cat, it);
   const food = chores.nearFood(cat); if (food) return chores.eat(cat, food);
-  const sf = nearSeated(); if (sf) return chores.offerHelp(sf);
   if (cat.energy < 85 && !cat.air && !state.party) { cat.nap = true; cat.still = 19; toast('Zzz... a little nap. Move to wake up.'); return; }
   meow(cat.pitch); cat.act = 'meow'; cat.actT = .7; cat.still = 0;
 }
 function actionLabel() {
+  if (cardOpen) return 'OK';
   if (dlg.on) return 'Next';
   if (state.party || state.cut) return 'Meow';
   if (nearFriend()) return 'Talk';
@@ -327,7 +333,6 @@ function actionLabel() {
   if (tr && (!it || Math.hypot(tr.px - cat.px, tr.py - cat.py) < Math.hypot(it.px - cat.px, it.py - cat.py))) return 'Pick up';
   if (it) return 'Swipe';
   if (chores.nearFood(cat)) return 'Eat';
-  const sf = nearSeated(); if (sf) return 'Ask';
   if (cat.energy < 85 && !cat.air) return 'Nap';
   return 'Meow';
 }
@@ -530,26 +535,25 @@ function nearFriend() {
   return FRIENDS.find(f => !f.found && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .55 && Math.abs(f.y - cat.y) < .45);
 }
 const confetti = [];
-chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, camPos: () => camera.position, lit: (px, py) => roomFx.litAt(px, py), FRIENDS,
+chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, camPos: () => camera.position, lit: (px, py) => roomFx.litAt(px, py), FRIENDS, roomAt, onHelp: (f, it) => friendHelped(f, it),
   onDone: () => { state.checkParty = true; if (state.found < FRIENDS.length) toast('The home is spotless! Now find the rest of the friends.', 3.5); } });
+// everything the cats can swipe, push, carry or roll is a paper cut-out
+const paperItems = makePaperItems({ renderer, scene, TEX });
+for (const it of [...world.items.filter(i => /^(swat|trash|push|ball)$/.test(i.kind)), ...chores.ch.treats]) paperItems.paperize(it);
 function poof(px, py, y, n = 30) {
   for (let i = 0; i < n; i++) confetti.push({ x: X(px), y: y + .2, z: Z(py), vx: (Math.random() - .5) * 1.6, vy: Math.random() * 1.8, vz: (Math.random() - .5) * 1.6, life: .9, col: new THREE.Color('#fff4b0') });
-}
-function nearSeated() {
-  if (state.party) return null;
-  return FRIENDS.find(f => f.found && !f.help && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .6 && Math.abs(f.y - cat.y) < .6);
 }
 function checkParty() {
   if (state.party || state.partyPending || state.found < FRIENDS.length) return;
   if (chores.done()) say('', ['Everyone is found and the home is spotless!', "Let's all go to the living room... it's party time!"], () => { state.partyPending = true; quest(); });
-  else say('', ['Everyone is found!', `But the home is still a little messy: ${chores.left()} more to tidy.`, 'The friends on the sofa can help if you ask them.']);
+  else say('', ['Everyone is found!', `But the home is still a little messy: ${chores.left()} more to tidy.`, 'Your friends will keep helping you tidy.']);
 }
 function findFriend(f) {
   sfx.found(); cat.act = 'happy'; cat.actT = 2; f.cheer = 1.5;
   say(f.name, f.lines, () => {
     f.found = true; state.found++; sfx.poof(); poof(f.px, f.py, f.y);
-    [f.px, f.py, f.y] = f.seat; f.cheer = 0; poof(f.px, f.py, f.y);
-    quest();
+    f.cheer = 0; f.cool = 5; f.order = state.found - 1;
+    quest(); showFriend(f, true);
     state.checkParty = true;
   });
 }
@@ -599,6 +603,7 @@ function startParty() {
   setMode('party'); quest(); $('tag').hidden = true;
   Object.assign(cat, { px: 168, py: 402, y: 0, air: false, vy: 0, dir: 'right', hx: 1 });
   Object.assign(pal, { px: 168, py: 506, y: 0, air: false, vy: 0, dir: 'left', hx: -1, rest: false, nap: false }); cat.nap = false; trail.length = 0;
+  for (const f of FRIENDS) { if (f.help) { f.help.it.claimed = false; f.help = null; } [f.px, f.py, f.y] = f.seat; f.p.face = 0; }
   world.pendant.meshes.forEach(m => m.visible = false); world.pendant.light.visible = false;   // candlelight only
   birthdaySong(); music.pause(13);
   setTimeout(() => {
@@ -631,16 +636,72 @@ function updateConfetti(dt) {
   confettiGeo.setDrawRange(0, n); pos.needsUpdate = true; col.needsUpdate = true;
 }
 
+// ---------------------------------------------------------------- the friend pages
+const dollImgs = {};
+function dollPic(f, frame, cv) {
+  const img = dollImgs[f.id] || (dollImgs[f.id] = Object.assign(new Image(), { src: SPR + f.src }));
+  const draw = () => { const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(img, (frame % 8) * 176, Math.floor(frame / 8) * 176, 176, 176, 0, 0, cv.width, cv.height); };
+  if (img.complete && img.naturalWidth) draw(); else img.addEventListener('load', draw, { once: true });
+}
+const friendNow = f => f.help ? `Tidying up the ${f.help.it.name.toLowerCase()}` : `Following ${cat.name} around` + (f.jobs ? `. Tidied ${f.jobs} thing${f.jobs > 1 ? 's' : ''} so far!` : ', looking for mess');
+let cardOpen = null;
+function showFriend(f, isNew) {
+  $('fNew').hidden = !isNew; $('fName').textContent = f.name; $('fAbout').textContent = f.info.about;
+  $('fLikes').textContent = f.info.likes; $('fSpot').textContent = f.info.spot; $('fSkill').textContent = f.info.skill; $('fNow').textContent = friendNow(f);
+  dollPic(f, isNew ? DOLL_A.smile : DOLL_A.face, $('fPic'));
+  $('fcard').hidden = false; keys.clear(); cardOpen = f; if (isNew) sfx.found();
+}
+function closeCard() { if (!cardOpen) return; $('fcard').hidden = true; cardOpen = null; sfx.blip(); }
+$('fOk').onclick = e => { e.stopPropagation(); closeCard(); };
+$('fcard').onclick = e => { if (e.target.id === 'fcard') closeCard(); };
+function album() {
+  const al = $('album');
+  if (!al.childElementCount) FRIENDS.forEach(f => {
+    const b = document.createElement('button'), cv = document.createElement('canvas'); cv.width = cv.height = 64; b.append(cv); b.title = '?';
+    b.onclick = e => { e.stopPropagation(); if (f.found) showFriend(f, false); else toast('Still hiding... read the clue below!'); };
+    al.append(b); f.albumB = b; f.albumCv = cv;
+  });
+  for (const f of FRIENDS) { f.albumB.classList.toggle('found', f.found); if (f.found && !f.albumDrawn) { f.albumDrawn = true; f.albumB.title = f.name; dollPic(f, DOLL_A.face, f.albumCv); } }
+}
+function friendHelped(f, it) {
+  f.jobs = (f.jobs || 0) + 1; f.cheer = 1;
+  if (roomAt(f.px, f.py) === roomShown && !dlg.on) toast(`${f.name} ${it.kind === 'push' ? 'put back' : it.kind === 'trash' ? 'binned' : 'swiped away'} the ${it.name.toLowerCase()}!`, 2);
+}
+
+// ---------------------------------------------------------------- found friends come along
+// they walk behind the cats on the white cat's path, and go off by themselves to tidy (see chores.autoHelp)
+function followFriend(f, dt) {
+  const far = Math.hypot(f.px - cat.px, f.py - cat.py) * S;
+  if (far > 6) { poof(f.px, f.py, f.y, 10); Object.assign(f, { px: pal.px, py: pal.py, y: pal.y, lx: null, ly: null }); poof(f.px, f.py, f.y, 14); return; }
+  const want = 1 + (f.order || 0) * .45;   // metres behind the cat
+  let target = null, acc = 0;
+  for (let i = trail.length - 1; i > 0; i--) {
+    acc += Math.hypot(trail[i][0] - trail[i - 1][0], trail[i][1] - trail[i - 1][1]) * S + Math.abs(trail[i][2] - trail[i - 1][2]);
+    if (acc > want) { target = trail[i]; break; }
+  }
+  if (!target) return;
+  const dx = target[0] - f.px, dy = target[1] - f.py, d = Math.hypot(dx, dy) * S;
+  if (d < .04) return;
+  const sp = Math.min(d, (d > 1.2 ? 3 : 1.9) * dt);
+  f.px += dx / (d / S) * sp / S; f.py += dy / (d / S) * sp / S; f.y += (target[2] - f.y) * Math.min(1, dt * 10);
+}
+
 // ---------------------------------------------------------------- friends on screen
 const tagEl = $('tag');
 function updateFriends(dt) {
   FRIENDS.forEach((f, n) => {
     f.t += dt;
-    const partying = state.party, seated = f.found && !partying;
-    f.p.frame(partying ? DOLL_A.cheer[0] : f.cheer > 0 || f.help ? DOLL_A.happy[0] : seated ? DOLL_A.sit[0] : DOLL_A.idle[Math.floor(f.t * 6) % 8]);
+    const partying = state.party;
+    if (f.found && !partying && !state.cut) { if (!f.help) followFriend(f, dt); chores.autoHelp(f); }
+    // which way it walks, for the walking pictures and the paper flip
+    const mx = f.px - (f.lx ?? f.px), my = f.py - (f.ly ?? f.py), step = Math.hypot(mx, my); f.lx = f.px; f.ly = f.py;
+    const moving = step > .03; f.dist = (f.dist || 0) + step * S;
+    if (moving) { const sx = mx * Math.cos(cam.yawT) - my * Math.sin(cam.yawT); if (Math.abs(sx) > step * .3) f.p.face = sx < 0 ? Math.PI : 0; }
+    const working = f.help && f.help.phase === 'work';
+    f.p.frame(partying ? DOLL_A.cheer[0] : working ? DOLL_A.cheer[0] : f.cheer > 0 ? DOLL_A.happy[0] : moving ? DOLL_A.walk[Math.floor(f.dist / .05) % 8] : DOLL_A.idle[Math.floor(f.t * 6) % 8]);
     if (f.cheer > 0) f.cheer -= dt;
-    const hop = partying ? Math.abs(Math.sin(f.t * 5 + n * 1.7)) * .08 : f.cheer > 0 ? Math.abs(Math.sin(f.t * 9)) * .05 : 0;
-    placePaper(f.p, f.px, f.py, f.y, f.y, dt, { hop });
+    const hop = partying ? Math.abs(Math.sin(f.t * 5 + n * 1.7)) * .08 : f.cheer > 0 || working ? Math.abs(Math.sin(f.t * 9)) * .05 : 0;
+    placePaper(f.p, f.px, f.py, f.y, f.found ? groundAt(f.px, f.py, f.y + .02) : f.y, dt, { hop });
     f.sparkle.visible = !f.found;
     if (!f.found) {
       const ps = f.sparkle.geometry.attributes.position;
@@ -650,7 +711,7 @@ function updateFriends(dt) {
   });
   let near = dlg.on || state.cut ? null : nearFriend();
   if (near) near = { x: near.px, y: near.py, h: near.y + .42, text: 'Talk' };
-  else if (!dlg.on && !state.party && !state.cut) { const sf = nearSeated(); near = chores.hint(cat) || (sf && { x: sf.px, y: sf.py, h: sf.y + .42, text: sf.cool > 0 ? 'Resting...' : 'Ask for help' }); }
+  else if (!dlg.on && !state.party && !state.cut) near = chores.hint(cat);
   if (near) {
     tagEl.textContent = near.text;
     const v = new THREE.Vector3(X(near.x), near.h, Z(near.y)).project(camera);
@@ -686,11 +747,13 @@ function updateHud(dt) {
 }
 let roomShown = null;
 const roomFx = makeRoomFx({ scene, ROOMS, DOORS, X, Z, FLAT, LINK: { living: ['balcony'], balcony: ['living'] } });
+const doorSigns = makeDoorSigns({ scene, ROOMS, DOORS, X, Z, S });
 function updateRoom(dt) {
   const id = roomAt(cat.px, cat.py);
   roomFx.update(dt, id, cam.mode !== 'over' && !/[?&]allrooms/.test(location.search));
   if (id && id !== roomShown) { roomShown = id;
     if (!state.party && FRIENDS.some(f => !f.found && f.room === id) && !dlg.on) { toast(`*sniff sniff* ${cat.name} smells a friend hiding in this room!`, 3.2); cat.act = 'meow'; cat.actT = .8; meow(cat.pitch); } $('room').textContent = ROOMS[id].name; const el = $('roomB'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  doorSigns.update(dt, roomFx.room, !state.party && !state.cut && !dlg.on && cam.mode !== 'over', [cat.px, cat.py], camera.position);
   if (state.partyPending && id === 'living' && !dlg.on) startParty();
 }
 
@@ -706,11 +769,11 @@ function adapt(raw) {
   if (fps < 40 && perf.pr > perf.min) { perf.pr = Math.max(perf.min, +(perf.pr - .25).toFixed(2)); renderer.setPixelRatio(perf.pr); resize(); }
 }
 function frame(now) {
-  const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now; T += dt;
+  const raw = Math.max(0, (now - last) / 1000), dt = Math.min(.05, raw); last = now; T += dt;
   if (!window.game?.noAdapt) adapt(Math.min(raw, .5));
   music.update(dt, { room: roomShown, nap: cat.nap || cat.still > 18, party: state.party });
   move(dt); chores.update(dt); updateRoom(dt); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
-  drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt);
+  drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt); paperItems.update(cam.yaw, cam.pitch);
   world.motes[0].position.y = Math.sin(T * .4) * .05;
   world.motes[1].material.opacity = .6 + Math.sin(T * 2.3) * .3;
   for (const b of world.beams) b.material.opacity = state.party ? .03 : .13 + Math.sin(T * .7) * .03;
@@ -732,12 +795,12 @@ say('Today is a special day', [
 
 // for tests and screenshots
 window.game = {
-  music, makeMusic, THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty,
+  music, makeMusic, THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty, showFriend, closeCard, findFriend, doorSigns, paperItems,
   jump: () => { jumpQueued = true; },
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
   sim(sec, hold = [], { jump: j = false, camera: withCam = false } = {}) {
     const saved = [...keys]; keys.clear(); hold.forEach(k => keys.add(k)); if (j) jumpQueued = true;
-    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(1 / 60); if (withCam) updateCamera(1 / 60); }
+    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(1 / 60); if (withCam) updateCamera(1 / 60); if (window.game.withFriends) updateFriends(1 / 60); }
     keys.clear(); saved.forEach(k => keys.add(k));
     return { x: Math.round(cat.px), y: Math.round(cat.py), h: +cat.y.toFixed(2), air: cat.air, crouch: +cat.crouch.toFixed(2), room: roomAt(cat.px, cat.py) };
   },

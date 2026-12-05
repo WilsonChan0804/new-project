@@ -24,8 +24,9 @@ export function makeChores(ctx) {
 
   // ---------------------------------------------------------------- things on tables and the sofa are solid too
   const bb = new THREE.Box3(); world.group.updateMatrixWorld(true);
-  function solidify(it) {
-    bb.setFromObject(it.g);
+  function solidify(it) {   // from the 3D model (not its paper card)
+    bb.makeEmpty(); it.g.updateWorldMatrix(true, true);
+    for (const k of it.g.children) if (!k.userData.paper) bb.expandByObject(k);
     const r = [bb.min.x / S + 410, bb.min.z / S + 400, bb.max.x / S + 410, bb.max.z / S + 400].map((v, i) => v + (i < 2 ? 1 : -1));
     const y0 = Math.max(it.y, bb.min.y), y1 = bb.max.y;
     if (y1 - y0 < .05) return;
@@ -175,7 +176,7 @@ export function makeChores(ctx) {
       if (blocked(b.px, ny, b.y + .01, .06, 4)) { b.vy *= -.6; ny = b.py; }
       const k = Math.exp(-dt * 1.6); b.vx *= k; b.vy *= k;
       const step = Math.hypot(nx - b.px, ny - b.py) * S; b.px = nx; b.py = ny;
-      b.g.position.set(X(b.px), b.y, Z(b.py)); b.g.children[0].rotation.x += step / .035; b.g.rotation.y = Math.atan2(b.vx, b.vy);
+      b.g.position.set(X(b.px), b.y, Z(b.py)); b.g.children[0].rotation.x += step / .035; b.roll = (b.roll || 0) + step / .035; if (b.card) b.card.mesh.rotation.z = Math.sin(b.roll * .5) * .25; b.g.rotation.y = Math.atan2(b.vx, b.vy);
     }
   }
 
@@ -240,21 +241,45 @@ export function makeChores(ctx) {
       () => { it.claimed = true; f.help = { it, phase: 'go', t: 0, from: [f.px, f.py, f.y], seat: [f.px, f.py, f.y] }; });
   }
   const lerp = (a, b, t) => a + (b - a) * t;
+  // found friends tidy by themselves: now and then each picks a job near it, in the room it is in,
+  // hops over and does it. The player can't steer them, only watch.
+  function autoHelp(f) {
+    if (f.help || f.cool > 0 || !ctx.roomAt) return;
+    const room = ctx.roomAt(f.px, f.py), { cat } = cats(); if (!room) return;
+    let best = null, bd = 3.6;
+    for (const it of jobs) {
+      if (it.done || it.claimed || it.held || it.fly || it.glide || ctx.roomAt(it.px, it.py) !== room) continue;
+      if (Math.hypot(it.px - cat.px, it.py - cat.py) * S < .5) continue;   // the cat is about to do that one
+      const d = Math.hypot(it.px - f.px, it.py - f.py) * S;
+      if (d < bd) { best = it; bd = d; }
+    }
+    if (best) { best.claimed = true; f.help = { it: best, phase: 'go', t: 0, from: [f.px, f.py, f.y] }; }
+    else f.cool = 1.5;   // look again in a moment
+  }
   function updateHelp(f, dt) {
     const h = f.help; if (!h) { if (f.cool > 0) f.cool -= dt; return; }
     h.t += dt; const it = h.it;
-    const to = it.kind === 'push' ? [it.px + (it.home[0] < it.px ? it.r + 10 : -it.r - 10), it.py, groundAt(it.px, it.py, 2)] : [it.px + 14, it.py, it.y];
-    if (h.phase === 'go' || h.phase === 'back') {
-      const a = h.phase === 'go' ? h.from : to, b = h.phase === 'go' ? to : h.seat, k = Math.min(1, h.t / 1.5), e = k * k * (3 - 2 * k);
-      f.px = lerp(a[0], b[0], e); f.py = lerp(a[1], b[1], e); f.y = lerp(a[2], b[2], e) + Math.sin(k * Math.PI) * .45;
-      if (k >= 1) { if (h.phase === 'back') { f.help = null; f.cool = 30; } else { h.phase = 'work'; h.t = 0; f.cheer = 1; } }
-    } else if (h.phase === 'work' && h.t > .6 && !h.did) {
+    const to = h.to || (h.to = it.kind === 'push' ? [it.px + (it.home[0] < it.px ? it.r + 10 : -it.r - 10), it.py, groundAt(it.px + (it.home[0] < it.px ? it.r + 10 : -it.r - 10), it.py, .3)] : [it.px + (f.px < it.px ? -12 : 12), it.py, it.y]);
+    if (h.phase === 'go') {
+      if (it.done || it.held) { it.claimed = false; f.help = null; f.cool = 2; return; }
+      const a = h.from, dist = Math.hypot(to[0] - a[0], to[1] - a[1]) * S, dur = h.dur || (h.dur = Math.max(.7, dist / 1.4)), hops = Math.max(1, Math.round(dist / .3));
+      const k = Math.min(1, h.t / dur), e = k * k * (3 - 2 * k);
+      f.px = lerp(a[0], to[0], e); f.py = lerp(a[1], to[1], e);
+      f.y = lerp(a[2], to[2], e) + Math.abs(Math.sin(k * Math.PI * hops)) * .1 + Math.sin(k * Math.PI) * Math.min(.5, Math.abs(to[2] - a[2]) * .6 + .05);
+      if (k >= 1) { h.phase = 'work'; h.t = 0; f.cheer = .8; }
+    } else if (h.phase === 'work' && h.t > .5 && !h.did) {
       h.did = true;
-      if (it.done) { /* a cat beat them to it */ }
-      else if (it.kind === 'push') it.glide = { from: [it.px, it.py], t: 0 };
-      else if (it.kind === 'trash') { if (it.held) { /* a cat has it */ } else { unsolid(it); it.glide = { from: [it.px, it.py, it.y], t: 0 }; sfx.blip(); } }
-      else { fling(it, f.px, f.py); sfx.swipe(); }
-    } else if (h.phase === 'work' && h.t > 1.8) { h.phase = 'back'; h.t = 0; h.from = [f.px, f.py, f.y]; }
+      if (it.done || it.held) { it.claimed = false; }
+      else {
+        if (it.kind === 'push') it.glide = { from: [it.px, it.py], t: 0 };
+        else if (it.kind === 'trash') { unsolid(it); it.glide = { from: [it.px, it.py, it.y], t: 0 }; sfx.blip(); }
+        else { fling(it, f.px, f.py); sfx.swipe(); }
+        ctx.onHelp && ctx.onHelp(f, it);
+      }
+    } else if (h.phase === 'work' && h.t > 1.3) {
+      // jump down if it was up on something
+      f.help = null; f.cool = 10 + Math.random() * 6; f.y = Math.max(groundAt(f.px, f.py, f.y + .02), 0);
+    }
   }
 
   // ---------------------------------------------------------------- energy
@@ -273,7 +298,7 @@ export function makeChores(ctx) {
   function progress(msg) { if (onDone && left() === 0) onDone(); }
 
   return {
-    ch, push, nearClutter, swipe, nearFood, eat, offerHelp, left, nearTrash, nearBin, pickUp, drop, binIt, slip,
+    ch, push, nearClutter, swipe, nearFood, eat, offerHelp, autoHelp, left, nearTrash, nearBin, pickUp, drop, binIt, slip,
     done: () => left() === 0,
     // the nearest thing the controlled cat can do something with, for the on-screen tag
     hint(c) {
@@ -315,7 +340,7 @@ export function makeChores(ctx) {
       for (const it of ch.push) if (it.mark.visible) it.mark.material.opacity = .65 + Math.sin(performance.now() / 250) * .3;
       for (let i = ch.fx.length - 1; i >= 0; i--) { const e = ch.fx[i]; e.t -= dt; e.s.material.opacity = Math.max(0, e.t / .35); e.s.scale.setScalar(.3 + (.35 - e.t)); if (e.t <= 0) { scene.remove(e.s); ch.fx.splice(i, 1); } }
       for (const b of ch.bowls) if (!b.full) { b.refill -= dt; if (b.refill <= 0) { b.full = true; b.food.visible = true; } }
-      for (const t of ch.treats) if (!t.eaten) { t.m.rotation.y += dt * 1.5; t.m.position.y = .08 + Math.sin(performance.now() / 300 + t.px) * .02; }
+      for (const t of ch.treats) if (!t.eaten) { t.m.rotation.y += dt * 1.5; t.m.position.y = .08 + Math.sin(performance.now() / 300 + t.px) * .02; if (t.card) t.card.mesh.position.y = .02 + Math.sin(performance.now() / 300 + t.px) * .02; }
       for (const f of FRIENDS) updateHelp(f, dt);
     },
   };

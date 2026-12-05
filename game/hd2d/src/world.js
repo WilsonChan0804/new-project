@@ -146,7 +146,7 @@ function makeTextures() {
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   }, false);
   TEX.blob = canvasTex(64, 64, (g, w, h) => {
-    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(40,20,10,.55)'); gr.addColorStop(.6, 'rgba(40,20,10,.25)'); gr.addColorStop(1, 'rgba(40,20,10,0)');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(30,15,8,.8)'); gr.addColorStop(.6, 'rgba(30,15,8,.38)'); gr.addColorStop(1, 'rgba(40,20,10,0)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
   }, false);
   TEX.glow = canvasTex(64, 64, (g, w, h) => {
