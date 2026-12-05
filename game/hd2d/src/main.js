@@ -10,7 +10,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HorizontalTiltShiftShader } from 'three/addons/shaders/HorizontalTiltShiftShader.js';
 import { VerticalTiltShiftShader } from 'three/addons/shaders/VerticalTiltShiftShader.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
-import { buildWorld, world, TEX, X, Z, S, ROOMS, roomAt, groundAt, blocked, free, camHit } from './world.js';
+import { buildWorld, world, TEX, X, Z, S, ROOMS, DOORS, FLAT, roomAt, groundAt, blocked, free, camHit } from './world.js';
+import { makeRoomFx } from './roomfx.js';
+import { environment } from './hifi.js';
+import { HIFI } from './world.js';
 import { makeChores } from './chores.js';
 
 // ---------------------------------------------------------------- the birthday (to fill in later)
@@ -23,31 +26,32 @@ if (TOUCH) document.body.classList.add('touch');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = HIFI ? .97 : 1.05;
 
 const scene = new THREE.Scene();
 buildWorld();
 scene.add(world.group);
 scene.background = TEX.sky;
 scene.fog = new THREE.Fog('#cfd9d0', 14, 40);
-const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', .95);
+const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', HIFI ? .7 : .95);
+if (HIFI) environment(renderer, scene);
 const sun = new THREE.DirectionalLight('#ffd6a0', 2.6);
 sun.position.set(X(-250), 7.5, Z(80)); sun.target.position.set(X(420), 0, Z(430));
-sun.castShadow = true; sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02;
+sun.castShadow = true; sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096); sun.shadow.bias = -.0004; sun.shadow.normalBias = .02; sun.shadow.radius = 3;
 Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
 scene.add(hemi, sun, sun.target);
 
 // ---------------------------------------------------------------- paper characters
 const SPR = document.body.dataset.sprites ?? '../paper/';
 const loader = new THREE.TextureLoader();
-function paper(src, { cw, ch, cols = 8, m, foot = 2, shadow = .5 }) {
+function paper(src, { cw, ch, cols = 8, m, foot = 2, shadow = .5, ghost: seeThrough = true }) {
   const tex = loader.load(src); tex.colorSpace = THREE.SRGBColorSpace; tex.repeat.set(1 / cols, 1);
   const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: .3, roughness: 1, side: THREE.DoubleSide });
   const geo = new THREE.PlaneGeometry(cw * m, ch * m); geo.translate(0, ch * m / 2 - foot * m, 0);
   const mesh = new THREE.Mesh(geo, mat);
   // seen through furniture: a soft glowing copy that only draws where something is in front
   const ghost = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, color: '#fff2c0', transparent: true, opacity: .55, alphaTest: .3, depthWrite: false, depthFunc: THREE.GreaterDepth }));
-  ghost.renderOrder = 20; mesh.add(ghost);
+  ghost.renderOrder = 20; if (seeThrough) mesh.add(ghost);
   const card = new THREE.Group(); card.add(mesh);          // turns like a card when the facing changes
   const pivot = new THREE.Group(); pivot.add(card);        // faces the camera
   const sh = new THREE.Mesh(new THREE.PlaneGeometry(shadow, shadow * .5), new THREE.MeshBasicMaterial({ map: TEX.blob, transparent: true, depthWrite: false }));
@@ -107,20 +111,21 @@ function drawCat(c, dt) {
 // ---------------------------------------------------------------- the little friends
 // where they hide (plan px, height m) and where they wait for the party
 const FRIENDS = [
-  { id: 'kappa', name: 'Kappa Doll', src: 'kappa-doll.png', px: 684, py: 326, y: .12, seat: [212, 445, .5], hint: 'Kappa loves water...',
+  { id: 'kappa', name: 'Kappa Doll', src: 'kappa-doll.png', px: 684, py: 326, y: .12, seat: [212, 445, .5], hint: 'Kappa loves water...', clues: ['Kappa loves water...', 'I can hear dripping somewhere with shiny tiles.', 'Splish splash! Look in the Bathroom.'],
     lines: ['Splash! Oh, you found me!', 'I was keeping cool in the bathtub. Is it party time already?', "Hmm... the tables and the sofa are so messy. Claws out! Stand next to things that don't belong and press E to swipe them away.", "I'll wait on the sofa. Come and ask me if you need a hand!"] },
-  { id: 'brown', name: 'Brown Doll', src: 'brown-doll.png', px: 731, py: 226, y: 2.13, seat: [212, 500, .5], hint: 'Brown loves high places...',
+  { id: 'brown', name: 'Brown Doll', src: 'brown-doll.png', px: 731, py: 226, y: 2.13, seat: [212, 500, .5], hint: 'Brown loves high places...', clues: ['Brown loves high places...', 'Brown wanted to sleep where the grown-ups sleep, but higher than the bed.', 'Climb up high in the Master Bedroom!'],
     lines: ['Wow, you climbed all the way up here!', 'I was looking for the birthday decorations up high.', 'Did you notice? Some things have moved. Walk into them to push them back into their dotted outlines.', 'If you get tired, eat at your bowls or take a nap. See you on the sofa!'] },
 ];
 const DOLL_A = { idle: [0, 1, 2, 3, 4, 5, 6, 7], sit: [56], happy: [57], cheer: [59] };
 for (const f of FRIENDS) {
-  f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .0027, foot: 5, shadow: .3 });
+  f.p = paper(SPR + f.src, { cw: 176, ch: 176, m: .0027, foot: 5, shadow: .3, ghost: false });
   f.found = false; f.t = Math.random() * 5; f.cheer = 0;
   f.sparkle = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3)),
     new THREE.PointsMaterial({ map: TEX.glow, size: .09, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff1a8' }));
   f.sparkle.frustumCulled = false; scene.add(f.sparkle);
 }
-const state = { found: 0, party: false, partyPending: false, cut: false, checkParty: false };
+for (const f of FRIENDS) f.room = roomAt(f.px, f.py);
+const state = { clue: 1, clueT: 0, found: 0, party: false, partyPending: false, cut: false, checkParty: false };
 
 // ---------------------------------------------------------------- camera
 const camera = new THREE.PerspectiveCamera(30, 16 / 9, .05, 80);
@@ -222,11 +227,14 @@ function updateWalls(dt) {
 }
 
 // ---------------------------------------------------------------- post-processing
-const composer = new EffectComposer(renderer);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: HIFI ? 4 : 0 }));
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(960, 540), .32, .45, .9));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(960, 540), HIFI ? .2 : .32, .45, HIFI ? .93 : .9));
 const hts = new ShaderPass(HorizontalTiltShiftShader), vts = new ShaderPass(VerticalTiltShiftShader);
 composer.addPass(hts); composer.addPass(vts); composer.addPass(new OutputPass());
+// a little extra contrast and colour, like a graded film
+if (HIFI) composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); vec3 x = c.rgb; float l = dot(x, vec3(.299, .587, .114)); x = mix(vec3(l), x, 1.12); x = (x - .5) * 1.1 + .5; x += (vec3(1.0, .98, .94) - 1.0) * .3; gl_FragColor = vec4(clamp(x, 0.0, 1.0), c.a); }' }));
 const vig = new ShaderPass(VignetteShader); vig.uniforms.offset.value = .95; vig.uniforms.darkness.value = 1.05; composer.addPass(vig);
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight, pr = renderer.getPixelRatio();
@@ -279,7 +287,7 @@ function quest() {
   $('count').textContent = `${state.found} / ${FRIENDS.length}`;
   const left = FRIENDS.filter(f => !f.found);
   const c = chores && chores.ch, tidy = c && chores.left();
-  $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => f.hint).join(' ') : state.partyPending ? 'Everyone is found! Go to the living room.'
+  $('qText').textContent = state.party ? 'Happy birthday!' : left.length ? left.map(f => '🔍 ' + f.clues.slice(0, state.clue).join(' ')).join('\n') : state.partyPending ? 'Everyone is found! Go to the living room.'
     : tidy ? `Everyone is found! ${tidy} more to tidy. The friends on the sofa can help.` : 'Everyone is found!';
   if (c) { $('cleanN').textContent = `${c.tidied + c.pushed + c.binned} / ${c.total}`; $('qChores').textContent = `Clutter ${c.tidied}/${c.clutter.length} · Put back ${c.pushed}/${c.push.length} · Rubbish ${c.binned}/${c.trash.length}`; }
 }
@@ -398,11 +406,13 @@ function openMenu() { $('menu').hidden = false; keys.clear(); }
 function closeMenu() { $('menu').hidden = true; }
 $('menuB').onclick = openMenu; $('helpB').onclick = openMenu; $('roomB').onclick = openMenu; $('menuClose').onclick = closeMenu; $('menu').addEventListener('click', e => { if (e.target.id === 'menu') closeMenu(); });
 $('mTurnL').onclick = () => turn(-1); $('mTurnR').onclick = () => turn(1);
+$('gfxB').textContent = `Graphics: ${HIFI ? 'High' : 'Fast'}`;
+$('gfxB').onclick = () => { try { localStorage.setItem('gfx', HIFI ? 'fast' : 'high'); } catch (e) { } location.reload(); };
 $('autoB').onclick = () => { cam.auto = !cam.auto; $('autoB').classList.toggle('on', cam.auto); $('autoB').textContent = `Auto camera: ${cam.auto ? 'on' : 'off'}`; };
 $(TOUCH ? 'howKeys' : 'howTouch').hidden = true;
 const fsEl = document.documentElement;
 if (fsEl.requestFullscreen && document.fullscreenEnabled) { $('fullB').hidden = false; $('fullB').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : fsEl.requestFullscreen().then(() => screen.orientation?.lock?.('landscape').catch(() => {}))).catch?.(() => {}); closeMenu(); }; }
-$('quest').onclick = () => { const open = $('quest').classList.toggle('open'); $('qDetail').hidden = !open; };
+$('quest').onclick = () => { $('quest').classList.remove('newclue'); const open = $('quest').classList.toggle('open'); $('qDetail').hidden = !open; };
 // little cat pictures in the interface, cut from the sprite sheets (8 frames a row, 128 x 104 each)
 document.querySelectorAll('[data-spr]').forEach(el => {
   const img = new Image(); img.onload = () => {
@@ -515,7 +525,7 @@ function nearFriend() {
   return FRIENDS.find(f => !f.found && Math.hypot(f.px - cat.px, f.py - cat.py) * S < .55 && Math.abs(f.y - cat.y) < .45);
 }
 const confetti = [];
-chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, camPos: () => camera.position, FRIENDS,
+chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, poof: (...a) => poof(...a), cats: () => ({ cat, pal }), yaw: () => cam.yaw, camPos: () => camera.position, lit: (px, py) => roomFx.litAt(px, py), FRIENDS,
   onDone: () => { state.checkParty = true; if (state.found < FRIENDS.length) toast('The home is spotless! Now find the rest of the friends.', 3.5); } });
 function poof(px, py, y, n = 30) {
   for (let i = 0; i < n; i++) confetti.push({ x: X(px), y: y + .2, z: Z(py), vx: (Math.random() - .5) * 1.6, vy: Math.random() * 1.8, vz: (Math.random() - .5) * 1.6, life: .9, col: new THREE.Color('#fff4b0') });
@@ -662,19 +672,38 @@ function updateHud(dt) {
   }
   $('stayB').classList.toggle('on', pal.rest);
   if (state.checkParty && !dlg.on) { state.checkParty = false; checkParty(); }
+  // clues get clearer with time and with tidying
+  if (!dlg.on) state.clueT += dt;
+  const c = chores.ch, lvl = Math.min(3, 1 + Math.floor(state.clueT / 75) + Math.floor((c.tidied + c.pushed + c.binned) / 6));
+  if (lvl > state.clue) { state.clue = lvl; quest(); if (FRIENDS.some(f => !f.found)) { toast('New clue! Tap the quest card to read it.', 3); $('quest').classList.add('newclue'); } }
+  const warm = FRIENDS.some(f => !f.found && f.room === roomShown);
+  $('qFind').classList.toggle('warm', warm);
 }
 let roomShown = null;
-function updateRoom() {
+const roomFx = makeRoomFx({ scene, ROOMS, DOORS, X, Z, FLAT, LINK: { living: ['balcony'], balcony: ['living'] } });
+function updateRoom(dt) {
   const id = roomAt(cat.px, cat.py);
-  if (id && id !== roomShown) { roomShown = id; $('room').textContent = ROOMS[id].name; const el = $('roomB'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  roomFx.update(dt, id, cam.mode !== 'over' && !/[?&]allrooms/.test(location.search));
+  if (id && id !== roomShown) { roomShown = id;
+    if (!state.party && FRIENDS.some(f => !f.found && f.room === id) && !dlg.on) { toast(`*sniff sniff* ${cat.name} smells a friend hiding in this room!`, 3.2); cat.act = 'meow'; cat.actT = .8; meow(cat.pitch); } $('room').textContent = ROOMS[id].name; const el = $('roomB'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
   if (state.partyPending && id === 'living' && !dlg.on) startParty();
 }
 
 // ---------------------------------------------------------------- main loop
 let last = performance.now(), T = 0;
+// keep it smooth on slower phones: lower the resolution a step when frames run slow
+const perf = { t: 0, n: 0, pr: renderer.getPixelRatio(), min: TOUCH ? .75 : 1 };
+function adapt(raw) {
+  if (document.hidden || dlg.on) { perf.t = perf.n = 0; return; }
+  perf.t += raw; perf.n++;
+  if (perf.t < 3) return;
+  const fps = perf.n / perf.t; perf.t = perf.n = 0;
+  if (fps < 40 && perf.pr > perf.min) { perf.pr = Math.max(perf.min, +(perf.pr - .25).toFixed(2)); renderer.setPixelRatio(perf.pr); resize(); }
+}
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000); last = now; T += dt;
-  move(dt); chores.update(dt); updateRoom(); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
+  const raw = (now - last) / 1000, dt = Math.min(.05, raw); last = now; T += dt;
+  if (!window.game?.noAdapt) adapt(Math.min(raw, .5));
+  move(dt); chores.update(dt); updateRoom(dt); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
   drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt);
   world.motes[0].position.y = Math.sin(T * .4) * .05;
   world.motes[1].material.opacity = .6 + Math.sin(T * 2.3) * .3;
@@ -684,7 +713,7 @@ function frame(now) {
   composer.render(dt);
   requestAnimationFrame(frame);
 }
-resize(); quest();
+resize(); quest(); roomFx.patchAll();
 requestAnimationFrame(frame);
 say('Today is a special day', [
   BIRTHDAY.name ? `Today is ${BIRTHDAY.name}'s birthday!` : "Today is someone very special's birthday!",
@@ -702,7 +731,7 @@ window.game = {
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
   sim(sec, hold = [], { jump: j = false, camera: withCam = false } = {}) {
     const saved = [...keys]; keys.clear(); hold.forEach(k => keys.add(k)); if (j) jumpQueued = true;
-    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(); if (withCam) updateCamera(1 / 60); }
+    for (let i = 0; i < Math.round(sec * 60); i++) { move(1 / 60); chores.update(1 / 60); updateRoom(1 / 60); if (withCam) updateCamera(1 / 60); }
     keys.clear(); saved.forEach(k => keys.add(k));
     return { x: Math.round(cat.px), y: Math.round(cat.py), h: +cat.y.toFixed(2), air: cat.air, crouch: +cat.crouch.toFixed(2), room: roomAt(cat.px, cat.py) };
   },

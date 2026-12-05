@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildLiving } from './living.js';
 import { buildDetails } from './details.js';
+import { upscale, hiTextures, contactShadows } from './hifi.js';
+let lofi = /[?&]lofi/.test(location.search); try { lofi = lofi || localStorage.getItem('gfx') === 'fast'; } catch (e) { }
+export const HIFI = !lofi;
 
 export const S = 1 / 66, CX = 410, CY = 400;
 export const X = px => (px - CX) * S, Z = py => (py - CY) * S, L = px => px * S;
@@ -56,10 +59,10 @@ const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 21
 function canvasTex(w, h, draw, nearest = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d'); draw(g, w, h);
-  const t = new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(HIFI && nearest ? upscale(c) : c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  if (nearest) { t.magFilter = THREE.NearestFilter; }
-  t.anisotropy = 4;
+  if (nearest && !HIFI) { t.magFilter = THREE.NearestFilter; }
+  t.anisotropy = 8;
   return t;
 }
 const shade = (hex, k) => { const c = new THREE.Color(hex); c.offsetHSL(0, 0, k); return '#' + c.getHexString(); };
@@ -200,22 +203,23 @@ const add = (m, parent = world.group) => { parent.add(m); return m; };
 function shadowy(o, cast = true, recv = true) { o.traverse(c => { if (c.isMesh) { c.castShadow = cast; c.receiveShadow = recv; } }); return o; }
 
 // a box from a plan rect, from height y0 to y1 (metres)
-function box(r, y0, y1, mat, { round = 0, parent } = {}) {
+const BEVEL = HIFI ? .006 : 0;
+function box(r, y0, y1, mat, { round = BEVEL, parent } = {}) {
   const w = L(r[2] - r[0]), d = L(r[3] - r[1]), h = y1 - y0;
-  const geo = round ? new RoundedBoxGeometry(w, h, d, 3, Math.min(round, w / 2, h / 2, d / 2)) : new THREE.BoxGeometry(w, h, d);
+  const rad = Math.min(round, w / 2 - .0005, h / 2 - .0005, d / 2 - .0005), geo = rad > .0015 ? new RoundedBoxGeometry(w, h, d, round > .02 ? 3 : 2, rad) : new THREE.BoxGeometry(w, h, d);
   const m = new THREE.Mesh(geo, mat);
   m.position.set(X((r[0] + r[2]) / 2), (y0 + y1) / 2, Z((r[1] + r[3]) / 2));
   return shadowy(add(m, parent));
 }
 // a box centred at a plan point, sizes in metres
-function boxAt(px, py, w, d, y0, y1, mat, round = 0, parent) {
+function boxAt(px, py, w, d, y0, y1, mat, round = BEVEL, parent) {
   const h = y1 - y0;
-  const geo = round ? new RoundedBoxGeometry(w, h, d, 3, Math.min(round, w / 2, h / 2, d / 2)) : new THREE.BoxGeometry(w, h, d);
+  const rad = Math.min(round, w / 2 - .0005, h / 2 - .0005, d / 2 - .0005), geo = rad > .0015 ? new RoundedBoxGeometry(w, h, d, round > .02 ? 3 : 2, rad) : new THREE.BoxGeometry(w, h, d);
   const m = new THREE.Mesh(geo, mat); m.position.set(X(px), (y0 + y1) / 2, Z(py));
   return shadowy(add(m, parent));
 }
 function cyl(px, py, rTop, rBot, y0, y1, mat, seg = 16, parent) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, y1 - y0, seg), mat);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, y1 - y0, HIFI ? Math.max(seg, 28) : seg), mat);
   m.position.set(X(px), (y0 + y1) / 2, Z(py)); return shadowy(add(m, parent));
 }
 // solids: a footprint (plan px) and a height range (m). top: the cats can stand on it.
@@ -230,7 +234,8 @@ function floorRect(r, tex, scale = [2, 1], y = 0) {
   const uv = geo.attributes.uv, pos = geo.attributes.position;
   const cx = X((r[0] + r[2]) / 2), cz = Z((r[1] + r[3]) / 2);
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + cx) / scale[0], -(pos.getZ(i) + cz) / scale[1]);
-  const m = new THREE.Mesh(geo, std({ map: tex, roughness: .85 }));
+  const gloss = { [TEX.wood?.uuid]: .55, [TEX.tile?.uuid]: .25, [TEX.stone?.uuid]: .9 }[tex.uuid] ?? .85;
+  const m = new THREE.Mesh(geo, std({ map: tex, roughness: gloss, bumpMap: tex.userData.bump || null, bumpScale: 1.5 }));
   m.position.set(cx, y, cz); m.receiveShadow = true; return add(m);
 }
 function rug(r, tex, y = .012, round = false) {
@@ -405,7 +410,7 @@ function cabinet(r, h, mat = M.woodMid, { top = M.woodLight } = {}) {
 }
 
 // the outline of the flat: the space south-east of the hall is a neighbour's, so it stays outside
-const FLAT = [[55, 15, 782, 565], [55, 565, 478, 757]];
+export const FLAT = [[55, 15, 782, 565], [55, 565, 478, 757]];
 // ---------------------------------------------------------------- the forest around the home (as in the concept art)
 function forest() {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), std({ color: '#1f3b2a', roughness: 1 }));
@@ -432,7 +437,7 @@ function forest() {
 
 // ---------------------------------------------------------------- build the whole home
 export function buildWorld() {
-  makeTextures(); makeMaterials();
+  makeTextures(); if (HIFI) hiTextures(TEX); makeMaterials();
   forest();
   // floors
   const floorTex = { wood: [TEX.wood, [1, 2.4]], carpet: [TEX.carpet, [1, 1]], tile: [TEX.tile, [1, 1]], stone: [TEX.stone, [1, 1]] };
@@ -440,7 +445,7 @@ export function buildWorld() {
   for (const d of DOORS) floorRect(d, TEX.wood, [1, 2.4], .001);
   for (const r of FLAT) box(r, -.02, -.005, M.wallTop); // under the walls
   // walls (bathrooms get tiles)
-  const wallMat = std({ map: TEX.wall, roughness: .9 }), bathMat = std({ map: TEX.bathWall, roughness: .6 });
+  const wallMat = std({ map: TEX.wall, roughness: .9, bumpMap: TEX.wall.userData.bump || null, bumpScale: 1 }), bathMat = std({ map: TEX.bathWall, roughness: .45, bumpMap: TEX.bathWall.userData.bump || null, bumpScale: 1 });
   const wet = r => (r[0] >= 598 && r[3] <= 165) || (r[0] >= 620 && r[1] >= 295 && r[3] <= 458);
   for (const w of WALLS) buildWall(w, wet(w.r) ? bathMat : wallMat);
   // the front door and inside door leaves
@@ -547,6 +552,7 @@ export function buildWorld() {
   const ff = new THREE.Points(fg, new THREE.PointsMaterial({ map: TEX.glow, size: .22, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff2a0' }));
   add(ff); world.motes.push(ff);
   if (!/[?&]noauto/.test(location.search)) autoSolids();
+  if (HIFI) add(world.contact = contactShadows({ solids: world.solids, walls: WALLS, X, Z, L }));
   return world;
 }
 

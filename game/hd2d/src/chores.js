@@ -189,13 +189,37 @@ export function makeChores(ctx) {
     trash: icon(g => { g.fillStyle = '#4f9a3a'; g.fillRect(22, 20, 20, 20); g.fillRect(19, 15, 26, 4); g.fillRect(28, 11, 8, 4); g.fillStyle = '#fff8e6'; for (const x of [26, 31, 36]) g.fillRect(x, 23, 2, 14); }),
     push: icon(g => { g.fillStyle = '#3f78a8'; g.beginPath(); for (const [a, b] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { g.moveTo(32 + a * 15, 28 + b * 15); g.lineTo(32 + a * 7 - b * 6, 28 + b * 7 - a * 6); g.lineTo(32 + a * 7 + b * 6, 28 + b * 7 + a * 6); } g.fill(); g.fillRect(29, 18, 6, 20); g.fillRect(22, 25, 20, 6); }),
   };
+  ICONS.bin = icon(g => { g.fillStyle = '#2a8fe0'; g.fillRect(22, 20, 20, 20); g.fillRect(19, 15, 26, 4); g.fillRect(28, 11, 8, 4); g.fillStyle = '#fff8e6'; for (const x of [26, 31, 36]) g.fillRect(x, 23, 2, 14); });
   const jobs = [...ch.clutter, ...ch.trash, ...ch.push];
   for (const it of jobs) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ICONS[it.kind], transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
     sp.scale.set(.15, .15, 1); sp.renderOrder = 30; sp.visible = false; scene.add(sp); it.marker = sp;
   }
+  // the bin glows blue so it is easy to find, brighter while a cat carries rubbish
+  const binFx = (() => {
+    const g = new THREE.Group(); g.position.set(X(bin.px), 0, Z(bin.py)); scene.add(g);
+    const add = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false };
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: TEX.glow, color: '#2f9bff', ...add }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = .016; g.add(ring);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(.24, .18, 1.9, 24, 1, true), new THREE.MeshBasicMaterial({ map: TEX.beam, color: '#79c4ff', side: THREE.DoubleSide, depthTest: false, ...add }));
+    beam.rotation.x = Math.PI; beam.position.y = .95; beam.renderOrder = 25; g.add(beam);
+    const light = new THREE.PointLight('#4aa8ff', 1.5, 2.2, 1.2); light.position.set(0, .8, .2); g.add(light);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(.2, .018, 8, 40), new THREE.MeshBasicMaterial({ color: '#7cc8ff', transparent: true, depthWrite: false })); halo.rotation.x = -Math.PI / 2; halo.position.y = .03; g.add(halo);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: ICONS.bin, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
+    sp.renderOrder = 31; scene.add(sp);
+    return { ring, beam, light, sp, halo };
+  })();
+  function updateBin(c) {
+    const t = performance.now() / 1000, carry = !!c.carry, k = carry ? 1 : .75, w = .75 + Math.sin(t * (carry ? 5 : 2.5)) * .25;
+    binFx.ring.material.opacity = k * w; binFx.ring.scale.setScalar(.8 + k * .5 + w * .1);
+    binFx.beam.material.opacity = Math.min(1, k * w * .95); binFx.light.intensity = k * w * 3.2; binFx.halo.material.opacity = k * (.6 + w * .4); binFx.halo.scale.setScalar(1 + (t * .6 % 1) * (carry ? .5 : .25));
+    const lit = !ctx.lit || ctx.lit(bin.px, bin.py), show = lit && (carry || Math.hypot(bin.px - c.px, bin.py - c.py) * S < 3.2), m = binFx.sp.material;
+    m.opacity += ((show ? .95 : 0) - m.opacity) * .15; binFx.sp.visible = m.opacity > .02;
+    if (binFx.sp.visible) { binFx.sp.position.set(X(bin.px), bin.top + .25 + Math.sin(t * 3) * .03, Z(bin.py)); const cp = ctx.camPos && ctx.camPos(); binFx.sp.scale.setScalar((carry ? 1.3 : 1) * (cp ? Math.min(.15, binFx.sp.position.distanceTo(cp) * .035) : .15)); }
+  }
   function updateMarkers(c) {
-    const near = jobs.filter(it => !it.done && !it.held && !it.glide && !it.fly && Math.hypot(it.px - c.px, it.py - c.py) * S < 3.2)
+    updateBin(c);
+    const near = jobs.filter(it => !it.done && !it.held && !it.glide && !it.fly && Math.hypot(it.px - c.px, it.py - c.py) * S < 3.2 && (!ctx.lit || ctx.lit(it.px, it.py)))
       .sort((a, b) => Math.hypot(a.px - c.px, a.py - c.py) - Math.hypot(b.px - c.px, b.py - c.py)).slice(0, 5);
     const t = performance.now() / 1000;
     for (const it of jobs) {
