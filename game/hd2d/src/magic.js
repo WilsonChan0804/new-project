@@ -121,7 +121,7 @@ export function makeMagic({ scene, X, Z, S, groundAt, blocked, lit, onNear }) {
   fairy.frustumCulled = false; root.add(fairy);
 
   // ---- glowing mushrooms on the floor or on top of furniture in quiet corners
-  const SHROOMS = [[100, 236, '#7ff0e0'], [326, 316, '#ffa8e8'], [616, 536, '#9fe8ff'], [640, 440, '#b8ffb0'], [372, 462, '#ffd27a'], [592, 58, '#c8a8ff'], [96, 724, '#7ff0e0'], [748, 290, '#ffa8e8']];
+  const SHROOMS = [[100, 236, '#7ff0e0'], [326, 316, '#ffa8e8'], [557, 484, '#9fe8ff'], [640, 440, '#b8ffb0'], [372, 462, '#ffd27a'], [592, 58, '#c8a8ff'], [96, 724, '#7ff0e0'], [748, 290, '#ffa8e8']];
   const stemGeo = new THREE.CylinderGeometry(.012, .018, .07, 7), capG = new THREE.SphereGeometry(.04, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
   const stemMat = std({ color: '#fff6e6', emissive: '#fff0d0', emissiveIntensity: .25 });
   const shrooms = SHROOMS.map(([px, py, col], i) => {

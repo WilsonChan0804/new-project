@@ -1,5 +1,5 @@
 // Little things all over the home: switches and sockets, door frames, cat toys, and furnishings for the rooms
-// that have no photos yet (hall, bedrooms, bathrooms, cupboard, balcony). Those are stand-ins until the real
+// that have no photos yet (bedrooms, bathrooms, cupboard, balcony). Those are stand-ins until the real
 // photos arrive, so they are kept to things almost every home has.
 import * as THREE from 'three';
 import { RoundedBoxGeometry as RB } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -43,11 +43,6 @@ export function buildDetails(h) {
   plate(453, 734.4, 'n', 1.2, 'sw2');
   plate(474, 469.4, 'n', 1.2, 'sw'); plate(551.4, 310, 'e', 1.2, 'sw'); plate(628.6, 372, 'e', 1.2, 'sw'); plate(628.6, 462, 'e', 1.2, 'sw');
   plate(362.6, 300, 'e', .3, 'sock2'); plate(544.4, 260, 'w', .3, 'sock'); plate(377, 225.4, 'n', .3, 'sock2'); plate(530, 225.4, 'n', .3, 'sock2');
-  { // the intercom by the front door gets a little screen
-    const g = G(362.4, 726, 1.4, FACE.e); mk(Rb(.11, .17, .02, .008), white, 0, 0, .01, g); mk(Bx(.07, .05, .004), std({ color: '#203040', emissive: '#4a7aa0', emissiveIntensity: .35 }), 0, .04, .022, g, false);
-    for (const y of [-.02, -.05]) mk(Bx(.02, .015, .004), plasticGrey, 0, y, .022, g, false); onWall(g, 362.4, 726);
-  }
-
   // ---------------------------------------------------------------- white door frames on the inside doors and the front door
   for (const d of [...DOORS.filter(d => !(d[0] === 120 && d[1] === 325)), [385, 735, 445, 752]]) {
     const ns = d[2] - d[0] < d[3] - d[1];   // the opening runs north-south (a wall along x)
@@ -83,22 +78,6 @@ export function buildDetails(h) {
   for (const [px, py, a, c] of [[398, 714, .1, '#f4f2ee'], [404, 712, .1, '#f4f2ee'], [418, 718, -.3, '#2a2a2e'], [424, 716, -.3, '#2a2a2e'], [392, 700, 1.4, '#c0563a'], [394, 692, 1.4, '#c0563a']]) {
     const g = G(px, py, 0, a); mk(Rb(.09, .05, .25, .025), fig(c), 0, .028, 0, g); mk(Rb(.092, .012, .26, .005), fig('#e8e2d6'), 0, .006, 0, g); mk(Rb(.06, .03, .08, .015), fig('#1b1b1b'), 0, .05, -.04, g, false); shadowy(g);
   }
-  { // mirror over the shoe cabinet, a key tray on top
-    const g = G(456.4, 657, 1.45, FACE.w); mk(Rb(.52, .74, .025, .01), fig('#c9a35a'), 0, 0, .012, g); mk(Bx(.47, .69, .004), std({ color: '#dfe9ee', metalness: .9, roughness: .05 }), 0, 0, .026, g, false); onWall(g, 456.4, 657);
-    const t = G(449, 650, .88, .3); mk(Rb(.14, .02, .09, .01), fig('#3a3a3e'), 0, .01, 0, t); mk(new THREE.TorusGeometry(.015, .003, 4, 10), chrome, .02, .025, 0, t).rotation.x = -1.4; mk(Bx(.012, .004, .05), chrome, -.01, .024, .01, t); shadowy(t);
-  }
-  { // coat hooks with a jacket and a tote by the front door
-    const g = G(362.6, 706, 1.6, FACE.e); mk(Bx(.5, .06, .02), fig('#d1a56c'), 0, 0, .01, g);
-    for (const x of [-.18, 0, .18]) { const k = mk(Cy(.008, .008, .05, 5), fig('#2a2a2e'), x, -.01, .04, g); k.rotation.x = Math.PI / 2; }
-    const j = mk(Rb(.3, .55, .1, .04), cloth('#4a5a6e'), -.18, -.3, .07, g); j.rotation.z = .05; mk(Rb(.1, .3, .02, .01), cloth('#3a4858'), -.18, -.25, .125, g);
-    mk(Rb(.26, .3, .04, .02), cloth('#e8dcc2'), .18, -.2, .06, g); onWall(g, 362.6, 706);
-  }
-  // the long corridor to the bedrooms: a runner and two little frames
-  rug([566, 312, 611, 466], canvasTex(8, 32, (g, w, hh) => { g.fillStyle = '#5e6f8a'; g.fillRect(0, 0, w, hh); g.fillStyle = '#e9dcc0'; g.fillRect(1, 0, 1, hh); g.fillRect(w - 2, 0, 1, hh); for (let y = 3; y < hh; y += 6) g.fillRect(3, y, 2, 2); }), .014);
-  for (const [py, k] of [[352, 3], [420, 0]]) {
-    const g = G(552.4, py, 1.5, FACE.e); mk(Bx(.32, .4, .025), fig('#2a2a2e'), 0, 0, .012, g); mk(Bx(.26, .34, .004), std({ map: h.TEX.art[k], roughness: .9 }), 0, 0, .026, g, false); onWall(g, 552.4, py);
-  }
-
   function curtains(x, y0, y1, c) {   // two panels either side of a west window
     const tex = canvasTex(8, 4, (g, w, hh) => { g.fillStyle = c; g.fillRect(0, 0, w, hh); g.fillStyle = '#0000001a'; for (let x2 = 0; x2 < w; x2 += 2) g.fillRect(x2, 0, 1, hh); }, false);
     tex.repeat.set(4, 1); const m = std({ map: tex, roughness: 1 });

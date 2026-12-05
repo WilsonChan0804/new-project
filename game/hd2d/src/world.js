@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildLiving } from './living.js';
 import { buildDetails } from './details.js';
 import { buildStudy } from './study.js';
+import { buildHall } from './hall.js';
 import { upscale, hiTextures, contactShadows } from './hifi.js';
 let lofi = /[?&]lofi/.test(location.search); try { lofi = lofi || localStorage.getItem('gfx') === 'fast'; } catch (e) { }
 export const HIFI = !lofi;
@@ -501,7 +502,7 @@ export function buildWorld() {
   const wet = r => (r[0] >= 598 && r[3] <= 165) || (r[0] >= 620 && r[1] >= 295 && r[3] <= 458);
   for (const w of WALLS) buildWall(w, wet(w.r) ? bathMat : wallMat);
   // the front door and inside door leaves
-  doorLeaf([385, 738, 445, 744], 2.1, std({ color: '#8a5a34' }), true);  // front door
+  doorLeaf([385, 738, 445, 744], 2.1, std({ color: '#1f1e23', roughness: .6 }));  // front door: black (handle and letter box in hall.js)
   doorLeaf([302, 609, 355, 614], 2.05, M.cream);    // living room door, open
   doorLeaf([540, 415, 544, 470], 2.05, M.cream);    // bedroom 2 door, open
   doorLeaf([609, 240, 613, 297], 2.05, M.cream);    // master door, open
@@ -518,14 +519,9 @@ export function buildWorld() {
   plant(110, 245, 1.4); plant(316, 248, 1.2, { pot: M.potCream }); plant(110, 305, .9, { pot: M.potCream }); plant(160, 240, .8);
   for (let x = 120; x < 330; x += 26) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(.07, 0), M.flower[(x / 26 | 0) % 5]); f.position.set(X(x), 1.16, Z(221)); add(f); }
 
-  // ---------------- hall
-  rug([385, 565, 437, 728], TEX.runner);
-  cabinet([441, 612, 456, 702], .85, M.woodMid);
-  lamp(449, 628, .88, { r: .08, h: .12, stand: .2, light: 1.6, dist: 3.5 });
-  plant(372, 726, .9); plant(449, 690, .55, { y0: .88, pot: M.potCream });
-  cyl(447, 724, .07, .07, 0, .45, M.terracotta, 12); solid([440, 717, 454, 731], 0, .95, false); for (const a of [0, 1.4, 3]) { const u = cyl(447 + Math.cos(a) * 2, 724 + Math.sin(a) * 2, .012, .012, .3, .95, M.book[(a * 2 | 0) % 7], 6); u.rotation.z = .08 * Math.cos(a); }
+  // ---------------- hall, from the photos (hall.js)
+  buildHall({ X, Z, add, box, boxAt, cyl, solid, fades, std, canvasTex, shadowy, world, plant });
   { const l = new THREE.PointLight('#ffcf90', 1.21, 3.5, 1.6); l.position.set(X(590), 2.2, Z(420)); add(l); world.lights.push(l); }
-  plant(612, 525, .8, { pot: M.potCream });
 
   // ---------------- the study (bedroom 2), from the photos (study.js)
   buildStudy({ X, Z, L, S, add, box, boxAt, cyl, solid, fade, fades, occluder, std, canvasTex, shadowy, world, plant, books, M });

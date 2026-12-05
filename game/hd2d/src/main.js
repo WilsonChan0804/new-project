@@ -191,7 +191,7 @@ function autoCamera(dt) {
 }
 function updateCamera(dt) {
   const cc = window.game?.customCam;   // a fixed camera for screenshots: [px, py, yaw, distance, height]
-  if (cc) { const [px, py, yw, d, hh] = cc; camera.fov = 40; camera.updateProjectionMatrix(); camera.position.set(X(px) + Math.sin(yw) * d, hh, Z(py) + Math.cos(yw) * d); camera.lookAt(X(px), 0, Z(py)); return; }
+  if (cc) { const [px, py, yw, d, hh] = cc; camera.fov = 40; camera.near = .05; camera.updateProjectionMatrix(); camera.position.set(X(px) + Math.sin(yw) * d, hh, Z(py) + Math.cos(yw) * d); camera.lookAt(X(px), 0, Z(py)); return; }
   autoCamera(dt);
   cam.yaw += (cam.yawT - cam.yaw) * (cam.snap ? 1 : Math.min(1, dt * 6));
   const p = PRESETS[cam.mode], fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
@@ -845,7 +845,7 @@ function frame(now) {
   if (!window.game?.noAdapt) adapt(Math.min(raw, .5));
   music.update(dt, { room: roomShown, nap: cat.nap || cat.still > 18, party: state.party });
   move(dt); chores.update(dt); updateRoom(dt); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
-  drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt); paperItems.update(cam.yaw, cam.pitch); magic.update(dt, T, cat);
+  drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt); paperItems.update(cam.yaw, cam.pitch); magic.update(dt, T, cat); for (const t of world.swayToys || []) t.rotation.z = Math.sin(T * 1.3 + t.position.x * 9) * .07;
   world.motes[0].position.y = Math.sin(T * .4) * .05;
   for (const c of world.clouds) { c.a += c.v * dt; c.s.position.x = X(410) + Math.cos(c.a) * c.d; c.s.position.z = Z(400) + Math.sin(c.a) * c.d; }
   world.motes[1].material.opacity = .6 + Math.sin(T * 2.3) * .3;

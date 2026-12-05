@@ -8,9 +8,9 @@
 //  - found friends can be asked to do a chore while the cats rest
 import * as THREE from 'three';
 
-const MISPLACED = { pouf: [258, 388], laundry: [292, 553], stump: [152, 540] };   // where they start (plan px)
+const MISPLACED = { pouf: [258, 388], laundry: [292, 553], stump: [152, 540], box: [414, 600] };   // where they start (plan px)
 const SOFT = [[192, 410, 252, 548], [118, 350, 160, 392], [194, 346, 230, 380], [407, 279, 540, 380], [410, 87, 512, 222]];   // sofa, armchair, cat bed, beds
-const TREATS = [[160, 292, 0], [447, 655, .88], [374, 455, 0], [700, 520, .86]];   // hidden snacks: balcony, hall cabinet, bedroom 2, washing machine
+const TREATS = [[160, 292, 0], [384, 648, 1.0], [374, 455, 0], [700, 520, .86]];   // hidden snacks: balcony, hall shoe cabinet, bedroom 2, washing machine
 const inR = (r, x, y) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
 
 export function makeChores(ctx) {
