@@ -35,7 +35,8 @@ export function makeMusic(getAC) {
   function init() {
     ac = getAC(); if (!ac) return false;
     lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 12000;
-    out = ac.createGain(); out.gain.value = 0; out.connect(lp).connect(ac.destination);
+    out = ac.createGain(); out.gain.value = 0;
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; out.connect(lp).connect(comp).connect(ac.destination);   // louder on a phone speaker, without clipping
     noise = ac.createBuffer(1, ac.sampleRate * .5, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     next = ac.currentTime + .3; return true;
   }
@@ -97,7 +98,7 @@ export function makeMusic(getAC) {
       playFile(file && hold <= 0);
       mood = party ? 'party' : /^master$/.test(room || '') ? 'sleepy' : /bath|ensuite/.test(room || '') ? 'bubbles' : 'cozy';
       const t = ac.currentTime;
-      out.gain.setTargetAtTime(live ? (nap ? .35 : .7) : 0, t, .4);
+      out.gain.setTargetAtTime(live ? (nap ? .6 : 1.25) : 0, t, .4);
       lp.frequency.setTargetAtTime(nap ? 900 : 12000, t, .6);
       if (!live) { next = Math.max(next, t + .1); return; }
       if (next < t) next = t + .05;

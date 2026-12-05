@@ -18,6 +18,7 @@ import { HIFI } from './world.js';
 import { makeChores } from './chores.js';
 import { makePaperItems } from './paperize.js';
 import { makeDoorSigns } from './signs.js';
+import { makeMagic } from './magic.js';
 
 // ---------------------------------------------------------------- the birthday (to fill in later)
 const BIRTHDAY = { name: '', message: '' };
@@ -35,7 +36,7 @@ const scene = new THREE.Scene();
 buildWorld();
 scene.add(world.group);
 scene.background = TEX.sky;
-scene.fog = new THREE.Fog('#d8e6ea', 14, 40);
+scene.fog = new THREE.Fog('#b9d4e6', 20, 72);
 const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', HIFI ? .52 : .8);
 if (HIFI) environment(renderer, scene);
 const sun = new THREE.DirectionalLight('#ffd6a0', 3.1);
@@ -300,10 +301,28 @@ addEventListener('resize', resize);
 // ---------------------------------------------------------------- sound (made in code)
 let ac = null;
 const AC = () => { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); return ac; };
+// iPhone: play as media so the silent switch doesn't mute the game, and unlock the sound on the first
+// real tap (iOS only counts touchend / click, not touchstart / pointerdown)
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
+const SILENT = (() => { const n = 2205, b = new Uint8Array(44 + n * 2), v = new DataView(b.buffer), w = (o, t) => [...t].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 22050, true); v.setUint32(28, 44100, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  let s = ''; b.forEach(x => s += String.fromCharCode(x)); return 'data:audio/wav;base64,' + btoa(s); })();
+let mediaTag = null;
+function unlockAudio() {
+  try {
+    if (!mediaTag) { mediaTag = new Audio(SILENT); mediaTag.loop = true; mediaTag.setAttribute('playsinline', ''); mediaTag.volume = .01; }
+    mediaTag.play().catch(() => { });
+    AC(); const src = ac.createBufferSource(); src.buffer = ac.createBuffer(1, 1, 22050); src.connect(ac.destination); src.start(0);
+    if (ac.state === 'running') ['touchend', 'pointerup', 'click', 'keydown'].forEach(k => removeEventListener(k, unlockAudio, true));
+  } catch (e) { }
+}
+['touchend', 'pointerup', 'click', 'keydown'].forEach(k => addEventListener(k, unlockAudio, true));
+// coming back to the tab: iOS suspends the sound, wake it again
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ac && ac.state !== 'running') ac.resume(); });
 const music = makeMusic(() => ac);
 function tone(freq, at, len, type = 'triangle', vol = .1, slide = 0) {
   try { AC(); const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + len);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len + .02); } catch (e) { }
+    g.gain.setValueAtTime(vol * 1.7, t); g.gain.exponentialRampToValueAtTime(.001, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len + .02); } catch (e) { }
 }
 const sfx = {
   jump: () => tone(320, 0, .16, 'sine', .08, 2.2),
@@ -314,6 +333,7 @@ const sfx = {
   swipe: () => { tone(900, 0, .08, 'sawtooth', .04, .3); tone(1500, .04, .07, 'sawtooth', .03, .4); },
   munch: () => [0, .13, .26].forEach(t => tone(170 + Math.random() * 60, t, .07, 'square', .045, .7)),
   tired: () => tone(300, 0, .4, 'sine', .06, .5),
+  chime: () => [1568, 2093, 2637, 3136, 2637].forEach((f, i) => { tone(f, i * .07, .9, 'sine', .035); tone(f * 2.01, i * .07, .4, 'sine', .01); }),
 };
 function meow(pitch = 1) { try { AC(); const t = ac.currentTime, o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; f.type = 'bandpass'; f.Q.value = 5;
   o.frequency.setValueAtTime(480 * pitch, t); o.frequency.linearRampToValueAtTime(820 * pitch, t + .13); o.frequency.linearRampToValueAtTime(430 * pitch, t + .5);
@@ -589,6 +609,8 @@ chores = makeChores({ scene, world, X, Z, S, TEX, blocked, groundAt, sfx, say, p
   onDone: () => { state.checkParty = true; if (state.found < FRIENDS.length) toast('The home is spotless! Now find the rest of the friends.', 3.5); } });
 // everything the cats can swipe, push, carry or roll is a paper cut-out
 const paperItems = makePaperItems({ renderer, scene, TEX });
+// a little magic around the home; the crystals ring when a cat comes close
+const magic = makeMagic({ scene, X, Z, S, groundAt, blocked, lit: (px, py) => roomFx.litAt(px, py), onNear: c => { if (state.party || dlg.on) return; sfx.chime(); poof(c.px, c.py, c.g.position.y - .2, 18); } });
 for (const it of [...world.items.filter(i => /^(swat|trash|push|ball)$/.test(i.kind)), ...chores.ch.treats]) paperItems.paperize(it);
 function poof(px, py, y, n = 30) {
   for (let i = 0; i < n; i++) confetti.push({ x: X(px), y: y + .2, z: Z(py), vx: (Math.random() - .5) * 1.6, vy: Math.random() * 1.8, vz: (Math.random() - .5) * 1.6, life: .9, col: new THREE.Color('#fff4b0') });
@@ -823,7 +845,7 @@ function frame(now) {
   if (!window.game?.noAdapt) adapt(Math.min(raw, .5));
   music.update(dt, { room: roomShown, nap: cat.nap || cat.still > 18, party: state.party });
   move(dt); chores.update(dt); updateRoom(dt); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
-  drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt); paperItems.update(cam.yaw, cam.pitch);
+  drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt); paperItems.update(cam.yaw, cam.pitch); magic.update(dt, T, cat);
   world.motes[0].position.y = Math.sin(T * .4) * .05;
   for (const c of world.clouds) { c.a += c.v * dt; c.s.position.x = X(410) + Math.cos(c.a) * c.d; c.s.position.z = Z(400) + Math.sin(c.a) * c.d; }
   world.motes[1].material.opacity = .6 + Math.sin(T * 2.3) * .3;
@@ -847,7 +869,7 @@ say('Today is a special day', [
 
 // for tests and screenshots
 window.game = {
-  music, makeMusic, THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty, showFriend, closeCard, findFriend, doorSigns, paperItems,
+  music, makeMusic, THREE, world, scene, get cat() { return cat; }, get pal() { return pal; }, chores, switchCat, callPartner, toast, cam, state, FRIENDS, trail, dlg, keys, setMode, groundAt, blocked, free, nextLine, action, startParty, showFriend, closeCard, findFriend, doorSigns, paperItems, magic,
   jump: () => { jumpQueued = true; },
   // run the game logic for a while at a fixed 60 steps a second, holding some keys
   sim(sec, hold = [], { jump: j = false, camera: withCam = false } = {}) {

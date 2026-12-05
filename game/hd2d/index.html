@@ -141,12 +141,24 @@
   #turn { background: #000b; text-align: center; } #turn .phone { font-size: 46px; display: inline-block; animation: tilt 1.8s ease-in-out infinite; }
   @keyframes tilt { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } } #turn p { margin: 8px 0 14px; font-size: 17px; }
 
-  /* ---- short landscape phones */
+  /* ---- landscape phones: smaller controls so more of the home shows */
+  @media (max-height: 500px) {
+    #logo { transform: scale(.68); } #quest { top: calc(58px + var(--st)); font-size: 12px; min-width: 140px; } #quest .q { height: 21px; } #quest .ic { width: 16px; height: 16px; }
+    .round { width: 34px; height: 34px; border-width: 2px; } .round svg { width: 20px; height: 20px; }
+    #helpB { right: calc(50px + var(--sr)); top: calc(6px + var(--st)); font-size: 19px; } #menuB { top: calc(6px + var(--st)); }
+    #roomB { right: calc(90px + var(--sr)); top: calc(7px + var(--st)); height: 28px; font-size: 13px; border-width: 2px; }
+    #energy { top: calc(54px + var(--st)); width: 136px; padding: 11px 6px 4px; } #energy .row { height: 23px; } #energy .face { width: 28px; height: 23px; } #energy .title { font-size: 11px; }
+    #turnR { right: calc(170px + var(--sr)); top: calc(56px + var(--st)); width: 34px; height: 34px; } #viewB { right: calc(170px + var(--sr)); top: calc(96px + var(--st)); width: 34px; height: 34px; }
+    #joy { width: 90px; height: 90px; margin: -45px 0 0 -45px; } #knob { width: 38px; height: 38px; margin: -19px 0 0 -19px; }
+    .pill { height: 38px; min-width: 78px; padding: 1px 9px 0; font-size: 11px; border-width: 2px; bottom: calc(8px + var(--sb)); } .pill .ic { height: 17px; } .pill .ic .spr { width: 20px !important; height: 16px !important; } .pill svg { height: 14px; }
+    #swapB { left: calc(50% - 118px); } #stayB { left: calc(50% - 28px); }
+    #jumpB { width: 74px; height: 74px; right: calc(12px + var(--sr)); bottom: calc(10px + var(--sb)); border-width: 3px; font-size: 11.5px; } #jumpB .jc { width: 38px; height: 30px; }
+    #actB { width: 60px; height: 60px; right: calc(96px + var(--sr)); bottom: calc(8px + var(--sb)); border-width: 3px; font-size: 11.5px; } #actB svg { width: 18px; height: 18px; margin-bottom: 0; }
+    #runB { width: 36px; height: 36px; right: calc(78px + var(--sr)); bottom: calc(76px + var(--sb)); font-size: 10.5px; }
+    #toast { top: calc(42px + var(--st)); font-size: 12px; }
+  }
   @media (max-height: 380px) {
-    #logo { transform: scale(.84); } #quest { top: calc(74px + var(--st)); }
     #fPic { width: 112px; height: 112px; } #fcard h2 { font-size: 20px; } #fcard p { font-size: 13px; } #fcard dl { font-size: 12px; }
-    #energy { top: calc(58px + var(--st)); } #turnR { top: calc(60px + var(--st)); } #viewB { top: calc(108px + var(--st)); }
-    #jumpB { width: 94px; height: 94px; } #actB { width: 78px; height: 78px; right: calc(122px + var(--sr)); } #runB { right: calc(96px + var(--sr)); bottom: calc(94px + var(--sb)); } #joy { width: 106px; height: 106px; margin: -53px 0 0 -53px; }
   }
   /* ---- phone held upright */
   @media (max-width: 600px) {
@@ -220,6 +232,7 @@
   <p><b>Clean the home:</b> swipe clutter off tables and the sofa, push moved things back into their dotted outlines, and carry rubbish to the glowing blue bin by the kitchen. Running over the banana peel makes you slip!</p>
   <p><b>Energy:</b> eat at the bowls in the kitchen, find treats, or keep still somewhere soft to nap. Switch cats to let a tired one rest.</p>
   <p><b>Friends:</b> every friend you find comes along and tidies up by themselves. Tap the quest card to see their pages. Glowing arrows on the floor show the way to the next room.</p>
+  <p><b>A little magic:</b> every room has a floating crystal that sings when a cat comes close. Look out for the paper lanterns, origami cranes, flying books and glowing mushrooms too.</p>
   <div class="row" style="margin: 10px 0 0"><button id="menuClose" class="btn">Back to the game</button></div>
 </div></div>
 <div id="end"><div class="card"><h2 id="endTitle">Happy Birthday!</h2><p id="endMsg"></p><button id="again" class="btn">Keep playing</button></div></div>

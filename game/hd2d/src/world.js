@@ -228,7 +228,7 @@ function paintedSky() {
   g.globalAlpha = 1;
   // cumulus all round, wrapping at the seam
   const cloud = (cx, base, size) => { const s0 = seed; for (const dx of [0, -W, W]) { seed = s0; cumulus(g, cx + dx, base, size, r); } };
-  for (let i = 0; i < 18; i++) cloud(r() * W, H * (.5 + r() * .1), 40 + r() * 80);
+  for (let i = 0; i < 18; i++) cloud(r() * W, H * (.5 + r() * .1), 70 + r() * 110);
   for (let i = 0; i < 9; i++) cloud(r() * W, H * (.36 + r() * .08), 20 + r() * 34);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; return t;
 }
@@ -465,11 +465,18 @@ function forest() {
   trees.forEach((list, k) => { const im = new THREE.InstancedMesh(geo, M.canopy[k], list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.receiveShadow = true; im.userData.noShadowy = true; add(im); });
   // big painted clouds drifting around the building, at about eye level (it is the 27th floor, after all)
   const cloudTex = [0, 1, 2, 3].map(i => paintedCloud(i));
-  for (let i = 0; i < 22; i++) {
-    const a = i / 22 * Math.PI * 2 + rnd() * .3, d = 15 + rnd() * 12, w = 6 + rnd() * 7;
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex[i % 4], transparent: true, depthWrite: false, fog: false, color: '#ffffff' }));
-    s.scale.set(w, w * .5, 1); s.position.set(X(410) + Math.cos(a) * d, -3 + rnd() * 3, Z(400) + Math.sin(a) * d); s.renderOrder = -1;
+  for (let i = 0; i < 26; i++) {
+    const a = i / 26 * Math.PI * 2 + rnd() * .3, d = 17 + rnd() * 12, w = 10 + rnd() * 7;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex[i % 4], transparent: true, depthWrite: false, fog: false, color: '#e4eaf2' }));   // just under the bloom threshold, so they keep their shape
+    s.scale.set(w, w * .5, 1); s.position.set(X(410) + Math.cos(a) * d, -2.4 + rnd() * 2.2, Z(400) + Math.sin(a) * d); s.renderOrder = -1;
     add(s); world.clouds.push({ s, a, d, v: .004 + rnd() * .004 });
+  }
+  // and low wisps of mist drifting through the treetops, closer in
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2 + rnd() * .4, d = 15 + rnd() * 6, w = 4 + rnd() * 3;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex[i % 4], transparent: true, depthWrite: false, fog: false, opacity: .6, color: '#e4eaf2' }));
+    s.scale.set(w, w * .45, 1); s.position.set(X(410) + Math.cos(a) * d, -1.6 + rnd() * 1.4, Z(400) + Math.sin(a) * d); s.renderOrder = -1;
+    add(s); world.clouds.push({ s, a, d, v: .008 + rnd() * .006 });
   }
   // outer face of the building, a pale stone plinth below the floor
   const stone = std({ map: TEX.facade, roughness: 1 }), top = std({ color: '#cdbfa8' }); stone.userData.noRoomFx = top.userData.noRoomFx = true;   // outside: always in daylight
