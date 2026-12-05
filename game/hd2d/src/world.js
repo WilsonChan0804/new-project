@@ -6,6 +6,7 @@ import { buildLiving } from './living.js';
 import { buildDetails } from './details.js';
 import { buildStudy } from './study.js';
 import { buildHall } from './hall.js';
+import { buildBathroom } from './bathroom.js';
 import { upscale, hiTextures, contactShadows } from './hifi.js';
 let lofi = /[?&]lofi/.test(location.search); try { lofi = lofi || localStorage.getItem('gfx') === 'fast'; } catch (e) { }
 export const HIFI = !lofi;
@@ -23,7 +24,7 @@ export const ROOMS = {
   bedroom2: { name: 'Study', floor: [[362, 232, 545, 470]], mat: 'carpet' },
   master:   { name: 'Master Bedroom', floor: [[362, 45, 600, 226], [552, 160, 757, 297]], mat: 'carpet' },
   ensuite:  { name: 'Ensuite', floor: [[606, 45, 757, 157]], mat: 'tile' },
-  bathroom: { name: 'Bathroom', floor: [[628, 303, 757, 447]], mat: 'tile' },
+  bathroom: { name: 'Bathroom', floor: [[628, 303, 757, 447]], mat: 'slate' },
   cupboard: { name: 'Cupboard', floor: [[628, 455, 720, 545]], mat: 'wood' },
 };
 // openings between rooms (walkable, part of no room)
@@ -109,6 +110,14 @@ function makeTextures() {
   TEX.bathWall = canvasTex(32, 77, (g, w, h) => {
     g.fillStyle = '#f4efe4'; g.fillRect(0, 0, w, h); noise(g, w, 40, ['#ece5d8', '#faf6ee'], 160);
     for (let y = 40; y < 77; y += 6) for (let x = 0; x < w; x += 8) { g.fillStyle = (x + y) % 16 ? '#dfeef2' : '#cfe5ec'; g.fillRect(x + ((y / 6) % 2) * 4, y, 7, 5); }
+  });
+  // the bathroom floor: large dark grey slate tiles, 60 cm, 1.2 m per repeat
+  TEX.slate = canvasTex(128, 128, (g, w, h) => {
+    g.fillStyle = '#3a3b3e'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) {
+      const c = ['#56585c', '#5c5e62', '#505256', '#5a5b5e'][(x + y * 2) % 4]; g.fillStyle = c; g.fillRect(x * 64 + 1, y * 64 + 1, 62, 62);
+      for (let i = 0; i < 260; i++) { g.fillStyle = ['#4a4c50', '#64666a', '#5e6064', '#47494c'][Math.floor(rnd() * 4)]; g.fillRect(x * 64 + 1 + Math.floor(rnd() * 62), y * 64 + 1 + Math.floor(rnd() * 62), 1 + Math.floor(rnd() * 3), 1); }
+    }
   });
   TEX.rugLiving = canvasTex(64, 64, (g, w, h) => {
     g.fillStyle = '#efe6d3'; g.fillRect(0, 0, w, h);
@@ -493,13 +502,13 @@ export function buildWorld() {
   makeTextures(); if (HIFI) hiTextures(TEX); makeMaterials();
   forest();
   // floors
-  const floorTex = { wood: [TEX.wood, [1, 2.4]], carpet: [TEX.carpet, [1, 1]], tile: [TEX.tile, [1, 1]], stone: [TEX.stone, [1, 1]] };
+  const floorTex = { wood: [TEX.wood, [1, 2.4]], carpet: [TEX.carpet, [1, 1]], tile: [TEX.tile, [1, 1]], stone: [TEX.stone, [1, 1]], slate: [TEX.slate, [1.2, 1.2]] };
   for (const [id, room] of Object.entries(ROOMS)) for (const f of room.floor) { floorRect(f, ...floorTex[room.mat]); world.floorRects.push({ id, r: f }); }
   for (const d of DOORS) floorRect(d, TEX.wood, [1, 2.4], .001);
   for (const r of FLAT) box(r, -.02, -.005, M.wallTop); // under the walls
   // walls (bathrooms get tiles)
   const wallMat = std({ map: TEX.wall, roughness: .9, bumpMap: TEX.wall.userData.bump || null, bumpScale: 1 }), bathMat = std({ map: TEX.bathWall, roughness: .45, bumpMap: TEX.bathWall.userData.bump || null, bumpScale: 1 });
-  const wet = r => (r[0] >= 598 && r[3] <= 165) || (r[0] >= 620 && r[1] >= 295 && r[3] <= 458);
+  const wet = r => r[0] >= 598 && r[3] <= 165;   // the ensuite (the bathroom tiles itself: see bathroom.js)
   for (const w of WALLS) buildWall(w, wet(w.r) ? bathMat : wallMat);
   // the front door and inside door leaves
   doorLeaf([385, 738, 445, 744], 2.1, std({ color: '#1f1e23', roughness: .6 }));  // front door: black (handle and letter box in hall.js)
@@ -546,15 +555,8 @@ export function buildWorld() {
   box([710, 75, 755, 152], 0, .06, M.porcelain); { const gw = box([708, 75, 711, 152], .06, 2.0, M.glass); gw.castShadow = false; } solid([708, 75, 711, 152], 0, 2, false); solid([711, 75, 757, 152], 0, .06);
   cyl(740, 82, .06, .06, 1.9, 1.93, M.metal, 12);
 
-  // ---------------- bathroom
-  for (const r of [[631, 303, 738, 311], [631, 339, 738, 347], [631, 303, 638, 347], [731, 303, 738, 347]]) { const m = box(r, 0, .55, M.porcelain, { round: .015 }); solid(r, 0, .55); if (r[1] === 339) fade([631, 300, 738, 347], .55, [m]); }
-  box([638, 311, 731, 339], 0, .12, std({ color: '#dceff4', roughness: .2 })); solid([638, 311, 731, 339], 0, .12);
-  for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.03 + (i % 3) * .015, 10, 8), new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: .55, roughness: .1 })); b.position.set(X(650 + i * 9), .15 + (i % 2) * .03, Z(318 + (i * 7) % 18)); add(b); }
-  cabinet([733, 360, 756, 398], .82, M.white, { top: M.marble }); cyl(744, 379, .1, .08, .85, .9, M.porcelain, 16);
-  { const t = cyl(720, 425, .16, .13, 0, .4, M.porcelain, 18); t.scale.x = 1.3; boxAt(744, 425, .15, .38, .4, .75, M.porcelain, .03); solid([705, 410, 738, 440], 0, .4); solid([738, 410, 755, 440], 0, .75); }
-  rug([655, 360, 705, 395], TEX.runner);
-  plant(645, 432, .6, { pot: M.potCream });
-  { const l = new THREE.PointLight('#fff0d8', 1.38, 3.2, 1.6); l.position.set(X(690), 2.2, Z(380)); add(l); world.lights.push(l); }
+  // ---------------- bathroom (src/bathroom.js, from the photos)
+  buildBathroom({ X, Z, add, box, boxAt, cyl, solid, fade, fades, std, canvasTex, shadowy, world, WALL_H });
 
   // ---------------- cupboard
   boxAt(698, 509, .58, .58, 0, .86, M.porcelain, .03); { const d = cyl(698, 520, .17, .17, .3, .62, M.black, 20); d.rotation.x = Math.PI / 2; d.position.y = .45; d.position.z = Z(527); }

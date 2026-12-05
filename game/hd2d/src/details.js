@@ -1,5 +1,5 @@
 // Little things all over the home: switches and sockets, door frames, cat toys, and furnishings for the rooms
-// that have no photos yet (bedrooms, bathrooms, cupboard, balcony). Those are stand-ins until the real
+// that have no photos yet (bedrooms, ensuite, cupboard, balcony). Those are stand-ins until the real
 // photos arrive, so they are kept to things almost every home has.
 import * as THREE from 'three';
 import { RoundedBoxGeometry as RB } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -119,17 +119,6 @@ export function buildDetails(h) {
     const tp = G(606.6, 98, .7, FACE.e); mk(Cy(.055, .055, .1, 14), cloth('#ffffff'), 0, 0, .07, tp).rotation.z = Math.PI / 2; mk(Bx(.14, .01, .04), chrome, 0, .06, .03, tp); onWall(tp, 606.6, 98);
     rug([684, 98, 706, 140], canvasTex(4, 8, (g, w, hh) => { g.fillStyle = '#a8c8c0'; g.fillRect(0, 0, w, hh); g.fillStyle = '#c8e0da'; g.fillRect(1, 1, w - 2, hh - 2); }), .014);
     for (const [x, c, hh] of [[748, '#f4e2b8', .2], [744, '#9fd0e0', .17], [750, '#f2b6c8', .15]]) cyl(x, 82 + (x - 744) * 2, .03, .03, .06, .06 + hh, fig(c), 10);
-  }
-  // ---------------------------------------------------------------- bathroom
-  { const mir = G(756.4, 379, 1.45, FACE.w); mk(Rb(.42, .6, .02, .02), std({ color: '#dfe9ee', metalness: .9, roughness: .05 }), 0, 0, .01, mir); onWall(mir, 756.4, 379);
-    const t = .82; cyl(745, 366, .025, .022, t, t + .09, std({ color: '#f2d8c8', transparent: true, opacity: .8 }), 10); cyl(745, 392, .025, .025, t, t + .12, fig('#cfe8d0'), 10);
-    const rail = G(668, 446.4, 1.1, FACE.n); const bar = mk(Cy(.01, .01, .6, 6), chrome, 0, 0, .05, rail); bar.rotation.z = Math.PI / 2;
-    mk(Rb(.28, .55, .03, .01), cloth('#f6e1c8'), -.15, -.26, .05, rail); mk(Rb(.28, .48, .03, .01), cloth('#c8dcf2'), .15, -.23, .05, rail); onWall(rail, 668, 446.4);
-    const tp = G(700, 446.4, .7, FACE.n); mk(Cy(.055, .055, .1, 14), cloth('#ffffff'), 0, 0, .07, tp).rotation.z = Math.PI / 2; mk(Bx(.14, .01, .04), chrome, 0, .06, .03, tp); onWall(tp, 700, 446.4);
-    for (const [y, c] of [[310, '#f4e2b8'], [316, '#9fd0e0'], [322, '#e85d75']]) cyl(734.5, y, .022, .022, .55, .7, fig(c), 10);
-    const duck = G(704, 318, .12, -.6); mk(Sp(.05, 10), fig('#f6cf3a'), 0, .04, 0, duck).scale.set(1.2, .8, 1); mk(Sp(.033, 10), fig('#f6cf3a'), .04, .1, 0, duck); const bk = mk(new THREE.ConeGeometry(.012, .03, 6), fig('#f08a2c'), .08, .1, 0, duck); bk.rotation.z = -Math.PI / 2;
-    for (const z of [-.015, .015]) mk(Sp(.006, 5), fig('#1d1c21'), .06, .115, z, duck); shadowy(duck);
-    const hmp = G(645, 398); mk(Cy(.15, .13, .45, 14), fig('#c8b89a'), 0, .225, 0, hmp); mk(Cy(.155, .155, .03, 14), fig('#a89878'), 0, .46, 0, hmp); shadowy(hmp);
   }
   // ---------------------------------------------------------------- the cupboard: washing things, a vacuum, the litter box
   { const w = .86; cyl(688, 500, .04, .04, w, w + .2, fig('#4a8fd6'), 10); cyl(688, 500, .015, .015, w + .2, w + .24, fig('#f4efe6'), 6); boxAt(705, 498, .14, .08, w, w + .18, fig('#f2c14e'), .01);
