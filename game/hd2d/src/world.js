@@ -140,11 +140,7 @@ function makeTextures() {
       g.fillStyle = '#f6eed2'; g.fillRect(x, y, 2, 2);
     }
   });
-  TEX.sky = canvasTex(4, 256, (g, w, h) => {
-    const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, '#7fb0e0'); gr.addColorStop(.55, '#bfd8e8'); gr.addColorStop(.8, '#f6d9b0'); gr.addColorStop(1, '#f2b98a');
-    g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  }, false);
+  TEX.sky = paintedSky();
   TEX.blob = canvasTex(64, 64, (g, w, h) => {
     const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(30,15,8,.8)'); gr.addColorStop(.6, 'rgba(30,15,8,.38)'); gr.addColorStop(1, 'rgba(40,20,10,0)');
     g.fillStyle = gr; g.fillRect(0, 0, w, h);
@@ -193,13 +189,51 @@ function makeMaterials() {
   M.bulb = std({ color: '#fff6dc', emissive: '#ffd890', emissiveIntensity: 2.6 });
   M.screen = std({ color: '#203040', emissive: '#4a7aa0', emissiveIntensity: .5, roughness: .3 });
   M.leaf = [ '#3f7d3a', '#4f8f42', '#5fa04a', '#356d34', '#6fae55' ].map(c => std({ color: c, side: THREE.DoubleSide, roughness: .7 }));
-  M.canopy = [ '#2f6b3a', '#3c7d43', '#4b8f4b', '#285c34' ].map(c => std({ color: c, roughness: .9, flatShading: true }));
+  M.canopy = [ '#3f8a45', '#5aa24c', '#77b552', '#2f7444', '#8cc25c' ].map(c => std({ color: c, roughness: .95 }));
   M.flower = [ '#f4d03f', '#f29bb5', '#f7f2e8', '#e9784f', '#b79be8' ].map(c => std({ color: c, roughness: .7 }));
   M.book = [ '#b8473d', '#3f6c8f', '#d9a441', '#4f7d56', '#8a5a8a', '#e8dcc2', '#2f4a6b' ].map(c => std({ color: c }));
 }
 
 // ---------------------------------------------------------------- helpers
-export const world = { group: new THREE.Group(), solids: [], occluders: [], walls: [], lights: [], motes: [], beams: [], floorRects: [] };
+// one cumulus cloud with sunny tops and lavender shadows, painted on a transparent canvas
+function cumulus(g, cx, base, size, r) {
+  const bumps = [], n = 6 + Math.floor(r() * 6);
+  for (let i = 0; i < n; i++) { const t = i / (n - 1) - .5, rr = size * (.35 + (1 - Math.abs(t) * 1.6) * .45 + r() * .2); bumps.push([cx + t * size * 2.2 + (r() - .5) * size * .3, base - rr * (.45 + r() * .4), Math.max(size * .18, rr)]); }
+  for (let i = 0; i < n - 2; i++) { const a = bumps[1 + Math.floor(r() * (n - 2))]; bumps.push([a[0] + (r() - .5) * size * .5, a[1] - a[2] * (.4 + r() * .4), a[2] * (.5 + r() * .3)]); }
+  const draw = (col, ox, oy, k) => { g.fillStyle = col; for (const [x, y, rad] of bumps) { g.beginPath(); g.arc(x + ox, Math.min(base - rad * .2, y) + oy, rad * k, 0, 7); g.fill(); } g.fillRect(cx - size * 1.1 + ox, base - size * .3 + oy, size * 2.2, size * .3); };
+  draw('#a9b6d8', size * .06, size * .1, 1);
+  draw('#f6f3ee', -size * .02, 0, .96);
+  draw('#fffdf4', -size * .07, -size * .06, .72);
+  g.fillStyle = 'rgba(164,178,216,.6)'; g.fillRect(cx - size * 1.12, base - size * .06, size * 2.24, size * .09);
+}
+function paintedCloud(i) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  let seed = 31 + i * 101; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  cumulus(g, 256, 220, 92, r);
+  if (i % 2) cumulus(g, 150 + r() * 40, 228, 46, r);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// a hand-painted summer sky all around (equirectangular): deep blue up high, warm haze at the horizon,
+// and big billowing clouds with lavender shadows and sunny tops
+function paintedSky() {
+  const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#2f6fc0'); gr.addColorStop(.25, '#4f93d8'); gr.addColorStop(.42, '#93c4ea'); gr.addColorStop(.49, '#e6f1ee'); gr.addColorStop(.5, '#fff1d6');
+  gr.addColorStop(.53, '#d9e6e2'); gr.addColorStop(.7, '#a9c4c4'); gr.addColorStop(1, '#7f9ea6');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // thin high streaks
+  g.globalAlpha = .22; g.fillStyle = '#ffffff';
+  for (let i = 0; i < 26; i++) { const x = r() * W, y = H * (.12 + r() * .25), w = 120 + r() * 260; g.beginPath(); g.ellipse(x, y, w, 5 + r() * 7, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(x - W, y, w, 6, 0, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  // cumulus all round, wrapping at the seam
+  const cloud = (cx, base, size) => { const s0 = seed; for (const dx of [0, -W, W]) { seed = s0; cumulus(g, cx + dx, base, size, r); } };
+  for (let i = 0; i < 18; i++) cloud(r() * W, H * (.5 + r() * .1), 40 + r() * 80);
+  for (let i = 0; i < 9; i++) cloud(r() * W, H * (.36 + r() * .08), 20 + r() * 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; return t;
+}
+
+export const world = { group: new THREE.Group(), clouds: [], solids: [], occluders: [], walls: [], lights: [], motes: [], beams: [], floorRects: [] };
 const add = (m, parent = world.group) => { parent.add(m); return m; };
 function shadowy(o, cast = true, recv = true) { o.traverse(c => { if (c.isMesh) { c.castShadow = cast; c.receiveShadow = recv; } }); return o; }
 
@@ -412,12 +446,12 @@ function cabinet(r, h, mat = M.woodMid, { top = M.woodLight } = {}) {
 }
 
 // the outline of the flat: the space south-east of the hall is a neighbour's, so it stays outside
-export const FLAT = [[55, 15, 782, 565], [55, 565, 478, 757]];
+export const FLAT = [[55, 216, 342, 757], [335, 15, 782, 565], [335, 565, 478, 757]];   // the building's outline: living side, bedroom side, hall
 // ---------------------------------------------------------------- the forest around the home (as in the concept art)
 function forest() {
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), std({ color: '#1f3b2a', roughness: 1 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), std({ color: '#5b8c3d', roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -3.2; ground.receiveShadow = true; add(ground);
-  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const geo = new THREE.IcosahedronGeometry(1, 2), trees = M.canopy.map(() => []);
   // distance (metres) from a point to the flat's outline
   const away = (x, z) => Math.min(...FLAT.map(r => Math.hypot(Math.max(X(r[0]) - x, 0, x - X(r[2])), Math.max(Z(r[1]) - z, 0, z - Z(r[3])))));
   for (let i = 0; i < 320; i++) {
@@ -425,11 +459,20 @@ function forest() {
     if (d < s * .9 + .15) continue;
     // trees close to the flat stay below the floor, so they never get in front of the camera
     let y = -2.2 + rnd() * 2.6; if (d < s + 4) y = Math.min(y, -.45 - s * .8);
-    const m = new THREE.Mesh(geo, M.canopy[Math.floor(rnd() * M.canopy.length)]);
-    m.scale.set(s, s * .8, s); m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true; add(m);
+    trees[Math.floor(rnd() * M.canopy.length)].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(s, s * .8, s)));
+  }
+  // one draw for each shade of green
+  trees.forEach((list, k) => { const im = new THREE.InstancedMesh(geo, M.canopy[k], list.length); list.forEach((m, i) => im.setMatrixAt(i, m)); im.receiveShadow = true; im.userData.noShadowy = true; add(im); });
+  // big painted clouds drifting around the building, at about eye level (it is the 27th floor, after all)
+  const cloudTex = [0, 1, 2, 3].map(i => paintedCloud(i));
+  for (let i = 0; i < 22; i++) {
+    const a = i / 22 * Math.PI * 2 + rnd() * .3, d = 15 + rnd() * 12, w = 6 + rnd() * 7;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex[i % 4], transparent: true, depthWrite: false, fog: false, color: '#ffffff' }));
+    s.scale.set(w, w * .5, 1); s.position.set(X(410) + Math.cos(a) * d, -3 + rnd() * 3, Z(400) + Math.sin(a) * d); s.renderOrder = -1;
+    add(s); world.clouds.push({ s, a, d, v: .004 + rnd() * .004 });
   }
   // outer face of the building, a pale stone plinth below the floor
-  const stone = std({ map: TEX.facade, roughness: 1 }), top = std({ color: '#cdbfa8' });
+  const stone = std({ map: TEX.facade, roughness: 1 }), top = std({ color: '#cdbfa8' }); stone.userData.noRoomFx = top.userData.noRoomFx = true;   // outside: always in daylight
   for (const r of FLAT) {
     const w = L(r[2] - r[0]), d = L(r[3] - r[1]), geo = new THREE.BoxGeometry(w, 3.2, d), pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) if (Math.abs(nor.getY(i)) < .5) uv.setXY(i, (Math.abs(nor.getX(i)) > .5 ? pos.getZ(i) : pos.getX(i)) / 1.6, (pos.getY(i) + 1.6) / 1.6);
@@ -528,7 +571,7 @@ export function buildWorld() {
   buildDetails({ X, Z, L, S, add, box, boxAt, cyl, solid, fade, occluder, rug, M, std, canvasTex, shadowy, world, chair, DOORS, TEX });
 
   // sunbeams through the balcony glass into the living room
-  const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const beamMat = new THREE.MeshBasicMaterial({ map: TEX.beam, color: '#ffe6b8', transparent: true, opacity: .2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (const x of [150, 205, 262]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(.55, 3.4), beamMat); m.position.set(X(x), 1.3, Z(385)); m.rotation.x = -.72; m.rotation.y = .25; add(m); world.beams.push(m);
   }
@@ -547,6 +590,12 @@ export function buildWorld() {
   fg.setAttribute('position', new THREE.BufferAttribute(fa, 3));
   const ff = new THREE.Points(fg, new THREE.PointsMaterial({ map: TEX.glow, size: .22, transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false, color: '#fff2a0' }));
   add(ff); world.motes.push(ff);
+  // a little magic in the air: soft sparkles in gold, pink and mint that drift up slowly
+  const sg = new THREE.BufferGeometry(), SN = 260, sa = new Float32Array(SN * 3), sc = new Float32Array(SN * 3), pal = [[1, .88, .55], [1, .7, .82], [.65, 1, .85], [.75, .85, 1]];
+  for (let i = 0; i < SN; i++) { const f = world.floorRects[Math.floor(rnd() * world.floorRects.length)].r; sa[i * 3] = X(f[0] + rnd() * (f[2] - f[0])); sa[i * 3 + 1] = rnd() * 2.2; sa[i * 3 + 2] = Z(f[1] + rnd() * (f[3] - f[1])); sc.set(pal[i % 4], i * 3); }
+  sg.setAttribute('position', new THREE.BufferAttribute(sa, 3)); sg.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+  const sp = new THREE.Points(sg, new THREE.PointsMaterial({ map: TEX.glow, size: .045, vertexColors: true, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }));
+  sp.frustumCulled = false; add(sp); world.motes.push(sp);
   if (!/[?&]noauto/.test(location.search)) autoSolids();
   if (HIFI) add(world.contact = contactShadows({ solids: world.solids, walls: WALLS, X, Z, L }));
   return world;

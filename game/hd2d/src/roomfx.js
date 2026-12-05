@@ -15,8 +15,7 @@ export function makeRoomFx({ scene, ROOMS, DOORS, X, Z, FLAT, LINK = {} }) {
   const U = {
     uRoomR: { value: rects.map(({ r }) => new THREE.Vector4(X(r[0]), Z(r[1]), X(r[2]), Z(r[3]))) },
     uRoomA: { value: new Array(K).fill(0) },
-    uFlatA: { value: new THREE.Vector4(X(FLAT[0][0]), Z(FLAT[0][1]), X(FLAT[0][2]), Z(FLAT[0][3])) },
-    uFlatB: { value: new THREE.Vector4(X(FLAT[1][0]), Z(FLAT[1][1]), X(FLAT[1][2]), Z(FLAT[1][3])) },
+    uFlat: { value: FLAT.map(r => new THREE.Vector4(X(r[0]), Z(r[1]), X(r[2]), Z(r[3]))) },
     uRoomOn: { value: 1 },
   };
   const VERT_HEAD = 'varying vec3 vRoomW;\n';
@@ -27,13 +26,14 @@ export function makeRoomFx({ scene, ROOMS, DOORS, X, Z, FLAT, LINK = {} }) {
   #endif
     vRoomW = (modelMatrix * rw).xyz; }`;
   const FRAG_HEAD = `varying vec3 vRoomW;
-uniform vec4 uRoomR[${K}]; uniform float uRoomA[${K}]; uniform vec4 uFlatA; uniform vec4 uFlatB; uniform float uRoomOn;
+uniform vec4 uRoomR[${K}]; uniform float uRoomA[${K}]; uniform vec4 uFlat[${FLAT.length}]; uniform float uRoomOn;
 float roomOut(vec4 r, vec2 p) { return length(max(max(r.xy - p, p - r.zw), 0.0)); }
 `;
   const FRAG_BODY = `
   { vec2 rp = vRoomW.xz; float rv = 0.0;
     for (int i = 0; i < ${K}; i++) { if (uRoomA[i] < 0.005) continue; rv = max(rv, uRoomA[i] * (1.0 - smoothstep(0.08, 0.2, roomOut(uRoomR[i], rp)))); }
-    rv = max(rv, smoothstep(0.05, 0.5, min(roomOut(uFlatA, rp), roomOut(uFlatB, rp))));   // the world outside the windows
+    float fo = 1e5; for (int i = 0; i < ${FLAT.length}; i++) fo = min(fo, roomOut(uFlat[i], rp));
+    rv = max(rv, smoothstep(0.05, 0.5, fo));   // the world outside the windows
     rv = mix(1.0, rv, uRoomOn);
     gl_FragColor.rgb *= mix(vec3(0.035, 0.04, 0.055), vec3(1.0), rv); }
 `;

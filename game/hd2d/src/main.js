@@ -35,7 +35,7 @@ const scene = new THREE.Scene();
 buildWorld();
 scene.add(world.group);
 scene.background = TEX.sky;
-scene.fog = new THREE.Fog('#cfd9d0', 14, 40);
+scene.fog = new THREE.Fog('#d8e6ea', 14, 40);
 const hemi = new THREE.HemisphereLight('#cfe0ff', '#9a7458', HIFI ? .52 : .8);
 if (HIFI) environment(renderer, scene);
 const sun = new THREE.DirectionalLight('#ffd6a0', 3.1);
@@ -142,7 +142,7 @@ const PRESETS = {
 };
 // two heights for the paper view: 'side' (low, close, the default) and 'high' (the older view from above)
 const VIEWS = { side: { ...PRESETS.paper }, high: { fov: 30, back: 3.3, up: 2.9, look: .2, ahead: -.15 } };
-let viewH = (() => { try { return localStorage.getItem('view') === 'high' ? 'high' : 'side'; } catch (e) { return 'side'; } })();
+let viewH = (() => { try { return localStorage.getItem('view2') === 'high' ? 'high' : 'side'; } catch (e) { return 'side'; } })();
 Object.assign(PRESETS.paper, VIEWS[viewH]);
 const cam = { mode: 'paper', yaw: 0, yawT: 0, inYaw: null, auto: true, autoT: 0, manualT: 0, blockedT: 0, pitch: .5, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 30, snap: true, fy: 0 };
 // how far (m) from the cat, going towards the camera, until the line leaves the room the cat is in
@@ -210,10 +210,19 @@ function updateCamera(dt) {
   camera.position.copy(cam.pos); camera.lookAt(cam.look); camera.fov = cam.fov;
   // cutaway: in the low view, nothing between the camera and the edge of the cat's room is drawn,
   // so the next room's furniture never blocks the view (like the open side of a doll's house)
+  // and in this room too, whatever stands between the camera and a little in front of the cat is cut away
+  // (not just faded), as long as the floor at the bottom of the screen is still drawn
   let near = .05;
   if (cam.mode === 'paper' && viewH === 'side' && !p.at) {
     const ex = roomExit(fx, fz, cam.back), dw = cam.back - ex;
-    if (dw > .05) near = Math.max(.05, dw * Math.cos(cam.pitch) - .12);
+    if (dw > .05) near = Math.max(near, dw * Math.cos(cam.pitch) - .12);
+    const vd = new THREE.Vector3().subVectors(cam.look, cam.pos).normalize();
+    const catDepth = new THREE.Vector3(X(cat.px), cat.y + .15, Z(cat.py)).sub(cam.pos).dot(vd);
+    const half = THREE.MathUtils.degToRad(cam.fov) / 2, h = cam.pos.y - Math.min(cam.fy, cat.y);
+    const floorDepth = h / Math.sin(Math.min(1.5, cam.pitch + half)) * Math.cos(half);   // the floor at the bottom edge of the screen
+    let cut = Math.min(catDepth - .85, floorDepth - .15);
+    for (const k of [pal, ...FRIENDS.filter(f => f.found)]) cut = Math.min(cut, new THREE.Vector3(X(k.px), k.y + .15, Z(k.py)).sub(cam.pos).dot(vd) - .3);   // never slice a friend
+    near = Math.max(near, cut);
   }
   cam.near = cam.near === undefined ? near : cam.near + (near - cam.near) * Math.min(1, dt * 8);
   camera.near = cam.near; camera.updateProjectionMatrix();
@@ -259,12 +268,27 @@ function updateWalls(dt) {
 // ---------------------------------------------------------------- post-processing
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: HIFI ? 4 : 0 }));
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(960, 540), HIFI ? .2 : .32, .45, HIFI ? .93 : .9));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(960, 540), HIFI ? .32 : .32, .55, HIFI ? .86 : .9));
 const hts = new ShaderPass(HorizontalTiltShiftShader), vts = new ShaderPass(VerticalTiltShiftShader);
 composer.addPass(hts); composer.addPass(vts); composer.addPass(new OutputPass());
-// a little extra contrast and colour, like a graded film
+// the painted look: richer colour, cool blue-violet shadows and warm golden light (like a hand-painted
+// animated film), blacks lifted to a soft navy, and a faint watercolour-paper grain
 if (HIFI) composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); vec3 x = c.rgb; float l = dot(x, vec3(.299, .587, .114)); x = mix(vec3(l), x, 1.12); x = (x - .5) * 1.1 + .5; x += (vec3(1.0, .98, .94) - 1.0) * .3; gl_FragColor = vec4(clamp(x, 0.0, 1.0), c.a); }' }));
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+  void main() {
+    vec4 c = texture2D(tDiffuse, vUv); vec3 x = c.rgb;
+    float l = dot(x, vec3(.299, .587, .114));
+    x = mix(vec3(l), x, 1.2);
+    x *= mix(vec3(.84, .9, 1.1), vec3(1.07, 1.01, .9), smoothstep(.04, .8, l));
+    x = (x - .5) * 1.05 + .5;
+    x = x * .95 + vec3(.03, .035, .06);
+    vec2 p = gl_FragCoord.xy;
+    float n = noise(p * .45) * .45 + noise(p * .11) * .35 + noise(p * .025) * .2;
+    x *= .968 + n * .064;
+    gl_FragColor = vec4(clamp(x, 0.0, 1.0), c.a);
+  }` }));
 const vig = new ShaderPass(VignetteShader); vig.uniforms.offset.value = .95; vig.uniforms.darkness.value = 1.05; composer.addPass(vig);
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight, pr = renderer.getPixelRatio();
@@ -442,7 +466,7 @@ $('musicB').textContent = music.label; $('musicB').onclick = () => { AC(); $('mu
 $('gfxB').textContent = `Graphics: ${HIFI ? 'High' : 'Fast'}`;
 const viewLabel = () => `Camera: ${viewH === 'side' ? 'Low (side)' : 'High (above)'}`;
 $('heightB').textContent = viewLabel();
-$('heightB').onclick = () => { viewH = viewH === 'side' ? 'high' : 'side'; Object.assign(PRESETS.paper, VIEWS[viewH]); try { localStorage.setItem('view', viewH); } catch (e) { } $('heightB').textContent = viewLabel(); setMode('paper'); cam.near = undefined; closeMenu(); };
+$('heightB').onclick = () => { viewH = viewH === 'side' ? 'high' : 'side'; Object.assign(PRESETS.paper, VIEWS[viewH]); try { localStorage.setItem('view2', viewH); } catch (e) { } $('heightB').textContent = viewLabel(); setMode('paper'); cam.near = undefined; closeMenu(); };
 $('gfxB').onclick = () => { try { localStorage.setItem('gfx', HIFI ? 'fast' : 'high'); } catch (e) { } location.reload(); };
 $('autoB').onclick = () => { cam.auto = !cam.auto; $('autoB').classList.toggle('on', cam.auto); $('autoB').textContent = `Auto camera: ${cam.auto ? 'on' : 'off'}`; };
 $(TOUCH ? 'howKeys' : 'howTouch').hidden = true;
@@ -801,8 +825,10 @@ function frame(now) {
   move(dt); chores.update(dt); updateRoom(dt); updateCamera(dt); updateHud(dt); updateWalls(dt); updateParty(dt); updateConfetti(dt);
   drawCat(cat, dt); drawCat(pal, dt); updateFriends(dt); paperItems.update(cam.yaw, cam.pitch);
   world.motes[0].position.y = Math.sin(T * .4) * .05;
+  for (const c of world.clouds) { c.a += c.v * dt; c.s.position.x = X(410) + Math.cos(c.a) * c.d; c.s.position.z = Z(400) + Math.sin(c.a) * c.d; }
   world.motes[1].material.opacity = .6 + Math.sin(T * 2.3) * .3;
-  for (const b of world.beams) b.material.opacity = state.party ? .03 : .13 + Math.sin(T * .7) * .03;
+  for (const b of world.beams) b.material.opacity = state.party ? .03 : .2 + Math.sin(T * .7) * .05;
+  { const sp = world.motes[2], a = sp.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let y = a.getY(i) + dt * (.05 + (i % 7) * .012); if (y > 2.3) y = 0; a.setY(i, y); a.setX(i, a.getX(i) + Math.sin(T * .6 + i) * dt * .02); } a.needsUpdate = true; sp.material.opacity = .65 + Math.sin(T * 1.7) * .2; }
   const v = new THREE.Vector3(X(cat.px), cat.y + .2, Z(cat.py)).project(camera);
   hts.uniforms.r.value = vts.uniforms.r.value = THREE.MathUtils.clamp((v.y + 1) / 2, .1, .9);
   composer.render(dt);
