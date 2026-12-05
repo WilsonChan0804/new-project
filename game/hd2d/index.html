@@ -12,72 +12,72 @@
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   [hidden] { display: none !important; }
   :root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
-    --ink: #4a2f17; --cream: #fff4de; --wood: #8a5a2e; --wood2: #b9844c; --gold: #f2b544; --red: #d2452c; }
-  html, body { margin: 0; height: 100%; background: #14100c; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; color: var(--ink);
+    --ink: #4b4636; --cream: #fcf7ef; --wood: #9c7b55; --wood2: #d4a872; --gold: #d4a872; --red: #c0704f; }
+  html, body { margin: 0; height: 100%; background: #1c1a14; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; color: var(--ink);
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
   #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   button { font-family: Fredoka, sans-serif; color: var(--ink); touch-action: manipulation; cursor: pointer; padding: 0; }
   svg { display: block; }
-  /* the warm wooden card look of the whole interface */
-  .card { position: fixed; background: linear-gradient(#fffaf0, #fbecd0); border: 3px solid var(--wood2); border-radius: 16px;
-    box-shadow: 0 0 0 2px #6b4321 inset, 0 3px 0 #5a3618, 0 6px 10px #0005; }
-  .round { position: fixed; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #f2d39a; display: grid; place-items: center;
-    background: radial-gradient(circle at 40% 30%, #a46a35, #6b3f1c); box-shadow: 0 0 0 2px #5a3618, 0 3px 0 #3d240f, 0 5px 8px #0006; }
-  .round.light { background: radial-gradient(circle at 40% 30%, #fffaf0, #f3dcb2); border-color: #fff6e0; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e, 0 5px 8px #0005; }
-  .round.on { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2b544); }
+  /* the interface: warm cream cards, tan and sage buttons */
+  .card { position: fixed; background: linear-gradient(#fcf7ef, #f1e4d3); border: 3px solid var(--wood2); border-radius: 16px;
+    box-shadow: 0 0 0 2px #c9ae88 inset, 0 3px 0 #8a6c48, 0 6px 10px #0005; }
+  .round { position: fixed; width: 40px; height: 40px; border-radius: 50%; border: 3px solid #fcf7ef; display: grid; place-items: center;
+    background: radial-gradient(circle at 40% 30%, #b5c2a6, #8e9c7e); box-shadow: 0 0 0 2px #8a6c48, 0 3px 0 #6b5a40, 0 5px 8px #0006; }
+  .round.light { background: radial-gradient(circle at 40% 30%, #fcf7ef, #f1e4d3); border-color: #fcf7ef; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #9c7b55, 0 5px 8px #0005; }
+  .round.on { background: radial-gradient(circle at 40% 30%, #ecd2ad, #d4a872); }
   .press { transform: translateY(2px) scale(.96); filter: brightness(1.08); }
   .spr { display: inline-block; background-repeat: no-repeat; }
 
   /* ---- logo */
   #logo { position: fixed; left: calc(8px + var(--sl)); top: calc(6px + var(--st)); width: 170px; height: 76px; pointer-events: none; transform-origin: left top; }
-  #logo .house { position: absolute; left: 0; top: 6px; width: 56px; height: 56px; filter: drop-shadow(0 3px 0 #5a3618); }
-  #logo .name { position: absolute; left: 46px; top: 4px; font: 700 21px/1 Fredoka, sans-serif; color: #fff3c4;
-    -webkit-text-stroke: 5px #5e3816; paint-order: stroke fill; text-shadow: 0 3px 0 #3d240f; transform: rotate(-4deg); white-space: nowrap; }
+  #logo .house { position: absolute; left: 0; top: 6px; width: 56px; height: 56px; filter: drop-shadow(0 3px 0 #8a6c48); }
+  #logo .name { position: absolute; left: 46px; top: 4px; font: 700 21px/1 Fredoka, sans-serif; color: #fcf2e2;
+    -webkit-text-stroke: 5px #5a5240; paint-order: stroke fill; text-shadow: 0 3px 0 #6b5a40; transform: rotate(-4deg); white-space: nowrap; }
   #logo .name span { display: block; margin-left: 6px; }
-  #logo .rib { position: absolute; left: 30px; top: 52px; padding: 2px 12px 3px; font: 700 12px Fredoka, sans-serif; color: #5e3816; background: linear-gradient(#fff6dc, #f4d79a);
-    border: 2px solid #8a5a2e; border-radius: 4px 12px 4px 12px; transform: rotate(-4deg); box-shadow: 0 2px 0 #5a3618; white-space: nowrap; }
-  #logo .leaf { position: absolute; width: 16px; height: 9px; background: #6fae3a; border-radius: 0 100% 0 100%; border: 1.5px solid #3d6b1f; }
+  #logo .rib { position: absolute; left: 30px; top: 52px; padding: 2px 12px 3px; font: 700 12px Fredoka, sans-serif; color: #5a5240; background: linear-gradient(#fffaf2, #e6cda6);
+    border: 2px solid #9c7b55; border-radius: 4px 12px 4px 12px; transform: rotate(-4deg); box-shadow: 0 2px 0 #8a6c48; white-space: nowrap; }
+  #logo .leaf { position: absolute; width: 16px; height: 9px; background: #8e9c7e; border-radius: 0 100% 0 100%; border: 1.5px solid #6f7d60; }
 
   /* ---- quest card */
   #quest { left: calc(10px + var(--sl)); top: calc(88px + var(--st)); padding: 4px 8px; min-width: 156px; font-weight: 600; font-size: 13px; }
   #quest .q { display: flex; align-items: center; gap: 6px; height: 23px; white-space: nowrap; }
-  #quest .q + .q { border-top: 1px dashed #d9b98a; }
+  #quest .q + .q { border-top: 1px dashed #dcc9ad; }
   #quest .n { color: var(--red); margin-left: auto; padding-left: 10px; font-weight: 700; }
   #quest .ic { width: 18px; height: 18px; flex: none; }
   #qMore { width: 18px; height: 20px; border: 0; background: none; font: 700 18px/1 Fredoka, sans-serif; color: var(--wood); transition: transform .2s; }
   #quest.open #qMore { transform: rotate(90deg); }
   #qText { white-space: pre-line; }
   #qFind.warm .ic { animation: sniff .9s ease-in-out infinite; } @keyframes sniff { 50% { transform: scale(1.25) rotate(-12deg); } }
-  #qFind.warm .n { color: #e06a1a; }
-  #quest.newclue #qMore { animation: sniff .9s ease-in-out infinite; color: #e06a1a; }
-  #qDetail { font-size: 11px; font-weight: 500; color: #6a4a25; max-width: 220px; padding: 3px 0 1px; line-height: 1.35; border-top: 1px dashed #d9b98a; }
+  #qFind.warm .n { color: #c0704f; }
+  #quest.newclue #qMore { animation: sniff .9s ease-in-out infinite; color: #c0704f; }
+  #qDetail { font-size: 11px; font-weight: 500; color: #615a46; max-width: 220px; padding: 3px 0 1px; line-height: 1.35; border-top: 1px dashed #dcc9ad; }
 
   /* ---- top right: room, help, settings, friends */
   #roomB { position: fixed; right: calc(102px + var(--sr)); top: calc(8px + var(--st)); height: 34px; padding: 0 10px 0 8px; display: flex; align-items: center; gap: 5px;
-    border-radius: 18px; border: 3px solid #fff6e0; background: linear-gradient(#fffaf0, #f3dcb2); box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e, 0 5px 8px #0005; font-weight: 700; font-size: 15px; }
+    border-radius: 18px; border: 3px solid #fcf7ef; background: linear-gradient(#fcf7ef, #f1e4d3); box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #9c7b55, 0 5px 8px #0005; font-weight: 700; font-size: 15px; }
   #room { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #roomB .chev { font-size: 11px; color: var(--wood); margin-left: 2px; }
   #roomB.pop { animation: pop .5s ease; }
   @keyframes pop { 0% { transform: scale(.8) } 60% { transform: scale(1.1) } 100% { transform: scale(1) } }
-  #helpB { right: calc(56px + var(--sr)); top: calc(7px + var(--st)); color: #fff3c4; font: 700 22px Fredoka, sans-serif; }
+  #helpB { right: calc(56px + var(--sr)); top: calc(7px + var(--st)); color: #fcf2e2; font: 700 22px Fredoka, sans-serif; }
   #menuB { right: calc(9px + var(--sr)); top: calc(7px + var(--st)); }
   #energy { right: calc(10px + var(--sr)); top: calc(66px + var(--st)); padding: 13px 7px 5px; width: 156px; }
   #energy .title { position: absolute; left: 50%; top: -12px; transform: translateX(-50%); display: flex; align-items: center; gap: 3px; padding: 1px 10px 1px 4px; white-space: nowrap;
-    background: linear-gradient(#fff6dc, #f4d79a); border: 2px solid var(--wood2); border-radius: 10px; font-weight: 700; font-size: 12px; box-shadow: 0 2px 0 #8a5a2e; }
+    background: linear-gradient(#fffaf2, #e6cda6); border: 2px solid var(--wood2); border-radius: 10px; font-weight: 700; font-size: 12px; box-shadow: 0 2px 0 #9c7b55; }
   #energy .row { display: flex; align-items: center; gap: 5px; height: 27px; border-radius: 8px; padding: 0 3px; }
-  #energy .row.on { background: #fff1c9; }
+  #energy .row.on { background: #f3ead9; }
   #energy .face { width: 32px; height: 26px; flex: none; }
   #energy .nm { display: none; }
-  #energy .bar { flex: 1; height: 9px; background: #e8d6b6; border: 1.5px solid #b98a55; border-radius: 6px; overflow: hidden; }
-  #energy .bar i { display: block; height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(#9be37a, #4fae3d); }
-  #energy .bar i.mid { background: linear-gradient(#ffe08a, #e9a63a); } #energy .bar i.low { background: linear-gradient(#ff9c7a, #d9502e); }
-  #energy .st { font-size: 10.5px; font-weight: 600; white-space: nowrap; min-width: 38px; text-align: center; color: #6a4a25; }
-  #energy .row.on .st { background: #f6cf55; border-radius: 6px; padding: 0 5px; color: #4a2f17; }
+  #energy .bar { flex: 1; height: 9px; background: #e9dfcf; border: 1.5px solid #c4a77f; border-radius: 6px; overflow: hidden; }
+  #energy .bar i { display: block; height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(#c2cfb2, #9aab88); }
+  #energy .bar i.mid { background: linear-gradient(#e6c79a, #c99a62); } #energy .bar i.low { background: linear-gradient(#e8a588, #b8664a); }
+  #energy .st { font-size: 10.5px; font-weight: 600; white-space: nowrap; min-width: 38px; text-align: center; color: #615a46; }
+  #energy .row.on .st { background: #dfbb88; border-radius: 6px; padding: 0 5px; color: #4b4636; }
   #turnR { right: calc(192px + var(--sr)); top: calc(70px + var(--st)); width: 42px; height: 42px; }
   #viewB { right: calc(192px + var(--sr)); top: calc(120px + var(--st)); width: 42px; height: 42px; }
 
   #toast { position: fixed; left: 50%; top: calc(48px + var(--st)); transform: translateX(-50%); padding: 5px 14px; font-size: 13px; font-weight: 600; width: max-content; max-width: min(400px, 40vw); text-align: center; pointer-events: none; }
-  #tag { position: fixed; transform: translate(-50%, -100%); background: #fff7e2; border: 2px solid var(--wood2); border-radius: 10px; padding: 1px 9px; font-weight: 700; font-size: 13px; pointer-events: none; box-shadow: 0 2px 0 #8a5a2e; }
+  #tag { position: fixed; transform: translate(-50%, -100%); background: #fcf7ef; border: 2px solid var(--wood2); border-radius: 10px; padding: 1px 9px; font-weight: 700; font-size: 13px; pointer-events: none; box-shadow: 0 2px 0 #9c7b55; }
 
   /* ---- bottom: joystick, two pills, the big button */
   #joyZone { position: fixed; left: 0; bottom: 0; width: 42%; height: 64%; touch-action: none; }
@@ -89,55 +89,55 @@
   #joy .l { top: 50%; left: 6px; margin-top: -7px; border-right: 10px solid #fffd; border-left: 0; }
   #joy .r { top: 50%; right: 6px; margin-top: -7px; border-left: 10px solid #fffd; border-right: 0; }
   #knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; display: grid; place-items: center;
-    background: radial-gradient(circle at 40% 30%, #fffaf0, #f3d9aa); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--wood2), 0 4px 0 #8a5a2e, 0 6px 10px #0005; }
-  #joy.run #knob { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2a544); }
+    background: radial-gradient(circle at 40% 30%, #fcf7ef, #ecdcc4); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--wood2), 0 4px 0 #9c7b55, 0 6px 10px #0005; }
+  #joy.run #knob { background: radial-gradient(circle at 40% 30%, #ecd2ad, #c99a62); }
   .pill { position: fixed; bottom: calc(10px + var(--sb)); height: 50px; min-width: 98px; padding: 2px 12px 0; border-radius: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-weight: 700; font-size: 13px; line-height: 1.05; border: 3px solid #fff; white-space: nowrap; }
-  #swapB { left: calc(50% - 150px); background: linear-gradient(#f4e2ff, #cfa6f2); color: #4a2a6e; box-shadow: 0 0 0 2px #9a6cc8, 0 4px 0 #7a4ea6, 0 6px 10px #0005; }
-  #stayB { left: calc(50% - 36px); background: linear-gradient(#e6f5ff, #a9d3f5); color: #1f4a72; box-shadow: 0 0 0 2px #5f9acb, 0 4px 0 #3f78a8, 0 6px 10px #0005; }
-  #stayB.on { background: linear-gradient(#fff3c9, #f6cf55); color: #5e3816; box-shadow: 0 0 0 2px #c0902e, 0 4px 0 #9a6c1a, 0 6px 10px #0005; }
+  #swapB { left: calc(50% - 150px); background: linear-gradient(#f6e6cf, #d4a872); color: #5a4630; box-shadow: 0 0 0 2px #b48a56, 0 4px 0 #93714a, 0 6px 10px #0005; }
+  #stayB { left: calc(50% - 36px); background: linear-gradient(#e3eadb, #abb89c); color: #46523a; box-shadow: 0 0 0 2px #8e9c7e, 0 4px 0 #6f7d60, 0 6px 10px #0005; }
+  #stayB.on { background: linear-gradient(#fbf1df, #dfbb88); color: #5a5240; box-shadow: 0 0 0 2px #b48a56, 0 4px 0 #93714a, 0 6px 10px #0005; }
   .pill .ic { height: 22px; display: flex; gap: 1px; align-items: center; margin-bottom: 1px; }
-  #jumpB { position: fixed; right: calc(18px + var(--sr)); bottom: calc(14px + var(--sb)); width: 104px; height: 104px; border-radius: 50%; border: 4px solid #ffe7a8;
-    background: radial-gradient(circle at 40% 30%, #c98a3e, #8a5426 70%); color: #fff6dc; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    box-shadow: 0 0 0 3px #5a3618, 0 0 22px 6px #ffc24a88, 0 5px 0 #3d240f, 0 8px 14px #0007; font: 700 14px/1.05 Fredoka, sans-serif; text-shadow: 0 2px 0 #4a2a0e; }
-  #jumpB .jc { width: 52px; height: 42px; filter: brightness(0) invert(1) drop-shadow(0 2px 0 #4a2a0e); margin-bottom: 1px; }
+  #jumpB { position: fixed; right: calc(18px + var(--sr)); bottom: calc(14px + var(--sb)); width: 104px; height: 104px; border-radius: 50%; border: 4px solid #fcf7ef;
+    background: radial-gradient(circle at 40% 30%, #e0bb88, #c0915a 70%); color: #fffaf2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 3px #8a6c48, 0 0 22px 6px #d4a87288, 0 5px 0 #6b5a40, 0 8px 14px #0007; font: 700 14px/1.05 Fredoka, sans-serif; text-shadow: 0 2px 0 #7d6040; }
+  #jumpB .jc { width: 52px; height: 42px; filter: brightness(0) invert(1) drop-shadow(0 2px 0 #7d6040); margin-bottom: 1px; }
   #actB { position: fixed; right: calc(132px + var(--sr)); bottom: calc(10px + var(--sb)); width: 84px; height: 84px; border-radius: 50%; border: 4px solid #fff;
-    background: radial-gradient(circle at 40% 30%, #fffaf0, #f0d7a6 75%); color: #5e3816; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    box-shadow: 0 0 0 3px var(--wood2), 0 5px 0 #8a5a2e, 0 8px 14px #0006; font: 700 14px/1.05 Fredoka, sans-serif; }
+    background: radial-gradient(circle at 40% 30%, #fcf7ef, #f1e4d3 75%); color: #5a5240; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 3px var(--wood2), 0 5px 0 #9c7b55, 0 8px 14px #0006; font: 700 14px/1.05 Fredoka, sans-serif; }
   #actB svg { margin-bottom: 2px; }
-  #actB.ctx { background: radial-gradient(circle at 40% 30%, #c4f0a4, #5fae3d 75%); color: #fff; text-shadow: 0 2px 0 #24521a; border-color: #eaffd8; box-shadow: 0 0 0 3px #2f6a22, 0 0 18px 5px #a6f07a99, 0 5px 0 #1d4214, 0 8px 14px #0007; }
+  #actB.ctx { background: radial-gradient(circle at 40% 30%, #cbd6bd, #94a684 75%); color: #fff; text-shadow: 0 2px 0 #5c6b4e; border-color: #f3f6ee; box-shadow: 0 0 0 3px #7f8f6e, 0 0 18px 5px #abb89c99, 0 5px 0 #5c6b4e, 0 8px 14px #0007; }
   #actB.ctx svg { fill: #fff; }
-  #runB { right: calc(104px + var(--sr)); bottom: calc(104px + var(--sb)); width: 52px; height: 52px; font: 700 13px Fredoka, sans-serif; color: #5e3816; }
-  #runB.on { background: radial-gradient(circle at 40% 30%, #ffe3a0, #f2a544); }
+  #runB { right: calc(104px + var(--sr)); bottom: calc(104px + var(--sb)); width: 52px; height: 52px; font: 700 13px Fredoka, sans-serif; color: #5a5240; }
+  #runB.on { background: radial-gradient(circle at 40% 30%, #ecd2ad, #c99a62); }
   body.talking .ctl { opacity: 0 !important; pointer-events: none !important; }
   body:not(.touch) #joy, body:not(.touch) #joyZone { display: none; }
 
   /* ---- dialogue, menu, end card, turn hint */
   #dlg { left: 50%; bottom: calc(12px + var(--sb)); transform: translateX(-50%); width: min(660px, 88vw); padding: 10px 14px; display: flex; gap: 12px; align-items: center; box-sizing: border-box; }
-  #dlg div { flex: 1; } #dName { font-weight: 700; color: #a0521f; font-size: 14px; } #dText { font-size: 16px; line-height: 1.32; font-weight: 500; }
-  .btn { font: 700 15px Fredoka, sans-serif; background: linear-gradient(#ffe3a0, #f2b544); border: 3px solid #fff3c9; border-radius: 14px; padding: 7px 14px; box-shadow: 0 0 0 2px #a8742a, 0 3px 0 #7a4f1a; }
-  .btn.soft { background: linear-gradient(#fffaf0, #f3dcb2); border-color: #fff; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e; }
-  .btn.soft.on { background: linear-gradient(#ffe3a0, #f2b544); }
+  #dlg div { flex: 1; } #dName { font-weight: 700; color: #9c7b55; font-size: 14px; } #dText { font-size: 16px; line-height: 1.32; font-weight: 500; }
+  .btn { font: 700 15px Fredoka, sans-serif; background: linear-gradient(#ecd2ad, #d4a872); border: 3px solid #fbf1df; border-radius: 14px; padding: 7px 14px; box-shadow: 0 0 0 2px #b08a5c, 0 3px 0 #8a6c48; }
+  .btn.soft { background: linear-gradient(#fcf7ef, #f1e4d3); border-color: #fff; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #9c7b55; }
+  .btn.soft.on { background: linear-gradient(#ecd2ad, #d4a872); }
   #menu, #turn, #end { position: fixed; inset: 0; display: grid; place-items: center; background: #0007; }
   #end:not(.on) { display: none; }
   #menu .card, #turn .card, #end .card { position: relative; padding: 14px 18px; max-width: min(520px, 88vw); max-height: 84vh; overflow: auto; }
   #menu h3 { margin: 0 0 8px; font-size: 19px; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-  #menu p { margin: 4px 0; font-size: 13px; line-height: 1.4; color: #5a4025; font-weight: 500; }
+  #menu p { margin: 4px 0; font-size: 13px; line-height: 1.4; color: #5a5240; font-weight: 500; }
   #end .card { text-align: center; padding: 22px 28px; } #end h2 { margin: 0 0 6px; font-size: 30px; color: var(--red); } #end p { margin: 0 0 14px; font-size: 18px; }
   /* ---- friend page */
   #fcard { position: fixed; inset: 0; display: grid; place-items: center; background: #0007; }
   #fcard[hidden] { display: none; }
   #fcard .card { position: relative; display: flex; gap: 16px; align-items: center; padding: 14px 20px; width: min(540px, 90vw); max-height: 88vh; overflow: auto; box-sizing: border-box; animation: pop .35s ease-out; }
   @keyframes pop { from { transform: scale(.7); opacity: 0; } }
-  #fPic { width: 150px; height: 150px; flex: none; border-radius: 50%; background: radial-gradient(circle at 50% 45%, #fffdf5 0, #ffe7b0 72%); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #8a5a2e; }
+  #fPic { width: 150px; height: 150px; flex: none; border-radius: 50%; background: radial-gradient(circle at 50% 45%, #fdf9f1 0, #efdcbf 72%); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--wood2), 0 3px 0 #9c7b55; }
   #fcard .fi { flex: 1; min-width: 0; } #fcard h2 { margin: 2px 0 4px; font-size: 24px; color: var(--red); } #fcard p { margin: 0 0 8px; font-size: 14px; line-height: 1.35; font-weight: 500; }
-  #fcard .badge { display: inline-block; background: var(--gold); color: #5a3410; border-radius: 10px; padding: 1px 9px; font-size: 12px; font-weight: 700; }
+  #fcard .badge { display: inline-block; background: var(--gold); color: #6b5a40; border-radius: 10px; padding: 1px 9px; font-size: 12px; font-weight: 700; }
   #fcard dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0 0 10px; font-size: 13px; } #fcard dt { font-weight: 700; color: var(--wood); } #fcard dd { margin: 0; font-weight: 500; }
   #album { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 4px; }
-  #album button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; background: #e8d6b4; box-shadow: 0 0 0 1.5px var(--wood2); position: relative; overflow: hidden; }
+  #album button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; background: #e9dfcf; box-shadow: 0 0 0 1.5px var(--wood2); position: relative; overflow: hidden; }
   #album button canvas { width: 100%; height: 100%; display: block; } #album button:not(.found) canvas { display: none; }
   #album button:not(.found)::after { content: '?'; position: absolute; inset: 0; display: grid; place-items: center; font: 700 16px Fredoka, sans-serif; color: #9a7a50; }
-  #album button.found { background: radial-gradient(circle at 50% 45%, #fffdf5 0, #ffe7b0 72%); }
+  #album button.found { background: radial-gradient(circle at 50% 45%, #fdf9f1 0, #efdcbf 72%); }
   #turn { background: #000b; text-align: center; } #turn .phone { font-size: 46px; display: inline-block; animation: tilt 1.8s ease-in-out infinite; }
   @keyframes tilt { 0%, 30% { transform: rotate(0) } 60%, 100% { transform: rotate(-90deg) } } #turn p { margin: 8px 0 14px; font-size: 17px; }
 
@@ -175,16 +175,16 @@
 <canvas id="c"></canvas>
 <div id="joyZone" class="ctl"></div>
 <div id="joy" class="ctl"><i class="arr u"></i><i class="arr d"></i><i class="arr l"></i><i class="arr r"></i>
-  <div id="knob"><svg width="26" height="26" viewBox="0 0 24 24" fill="#e8803a"><ellipse cx="12" cy="15.5" rx="5.2" ry="4.4"/><ellipse cx="5.2" cy="10" rx="2.1" ry="2.6"/><ellipse cx="9.3" cy="6" rx="2.1" ry="2.7"/><ellipse cx="14.7" cy="6" rx="2.1" ry="2.7"/><ellipse cx="18.8" cy="10" rx="2.1" ry="2.6"/></svg></div></div>
+  <div id="knob"><svg width="26" height="26" viewBox="0 0 24 24" fill="#c99a62"><ellipse cx="12" cy="15.5" rx="5.2" ry="4.4"/><ellipse cx="5.2" cy="10" rx="2.1" ry="2.6"/><ellipse cx="9.3" cy="6" rx="2.1" ry="2.7"/><ellipse cx="14.7" cy="6" rx="2.1" ry="2.7"/><ellipse cx="18.8" cy="10" rx="2.1" ry="2.6"/></svg></div></div>
 
 <div id="logo">
   <svg class="house" viewBox="0 0 64 64">
-    <rect x="40" y="6" width="8" height="14" rx="1.5" fill="#c9773c" stroke="#5e3816" stroke-width="2.5"/>
-    <path d="M5 32 L32 8 L59 32 Z" fill="#e0833f" stroke="#5e3816" stroke-width="3" stroke-linejoin="round"/>
-    <rect x="12" y="29" width="40" height="28" rx="3" fill="#ffe2a6" stroke="#5e3816" stroke-width="3"/>
-    <path d="M27 57 V44 a5 5 0 0 1 10 0 V57" fill="#9a5a2a" stroke="#5e3816" stroke-width="2.5"/>
-    <rect x="16" y="35" width="8" height="7" rx="1.5" fill="#fff7d6" stroke="#5e3816" stroke-width="2"/>
-    <rect x="41" y="35" width="7" height="7" rx="1.5" fill="#fff7d6" stroke="#5e3816" stroke-width="2"/>
+    <rect x="40" y="6" width="8" height="14" rx="1.5" fill="#c99a62" stroke="#5a5240" stroke-width="2.5"/>
+    <path d="M5 32 L32 8 L59 32 Z" fill="#c99a62" stroke="#5a5240" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="12" y="29" width="40" height="28" rx="3" fill="#efdcbf" stroke="#5a5240" stroke-width="3"/>
+    <path d="M27 57 V44 a5 5 0 0 1 10 0 V57" fill="#9c7b55" stroke="#5a5240" stroke-width="2.5"/>
+    <rect x="16" y="35" width="8" height="7" rx="1.5" fill="#fcf4e6" stroke="#5a5240" stroke-width="2"/>
+    <rect x="41" y="35" width="7" height="7" rx="1.5" fill="#fcf4e6" stroke="#5a5240" stroke-width="2"/>
   </svg>
   <i class="leaf" style="left:-3px;top:54px;transform:rotate(-30deg)"></i><i class="leaf" style="left:152px;top:46px;transform:rotate(20deg)"></i><i class="leaf" style="left:157px;top:58px;transform:rotate(60deg)"></i>
   <div class="name">My Home<span>Adventure</span></div>
@@ -192,33 +192,33 @@
 </div>
 
 <div id="quest" class="card">
-  <div class="q" id="qFind"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#f2b544" stroke="#a8742a" stroke-width="1.5"/><g fill="#8a4a1e"><ellipse cx="12" cy="14.5" rx="3.6" ry="3"/><circle cx="7.6" cy="10.6" r="1.5"/><circle cx="10.3" cy="7.8" r="1.5"/><circle cx="13.7" cy="7.8" r="1.5"/><circle cx="16.4" cy="10.6" r="1.5"/></g></svg>
+  <div class="q" id="qFind"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#d4a872" stroke="#b08a5c" stroke-width="1.5"/><g fill="#8a6c48"><ellipse cx="12" cy="14.5" rx="3.6" ry="3"/><circle cx="7.6" cy="10.6" r="1.5"/><circle cx="10.3" cy="7.8" r="1.5"/><circle cx="13.7" cy="7.8" r="1.5"/><circle cx="16.4" cy="10.6" r="1.5"/></g></svg>
     Find Friends <span class="n" id="count">0 / 2</span><button id="qMore" aria-label="Show details">›</button></div>
-  <div class="q"><svg class="ic" viewBox="0 0 24 24"><path d="M20 2.5 L11.5 12.5" stroke="#8a5a2e" stroke-width="2.6" stroke-linecap="round"/><path d="M8.5 10.5 L13.5 15.5 L9.5 22 Q5 21 2.5 17.5 Z" fill="#f2c14e" stroke="#a8742a" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 17 L4 19 M8 18.5 L6.5 21" stroke="#a8742a" stroke-width="1.2"/></svg>
+  <div class="q"><svg class="ic" viewBox="0 0 24 24"><path d="M20 2.5 L11.5 12.5" stroke="#9c7b55" stroke-width="2.6" stroke-linecap="round"/><path d="M8.5 10.5 L13.5 15.5 L9.5 22 Q5 21 2.5 17.5 Z" fill="#d4a872" stroke="#b08a5c" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 17 L4 19 M8 18.5 L6.5 21" stroke="#b08a5c" stroke-width="1.2"/></svg>
     Clean the Home <span class="n" id="cleanN">0 / 0</span><span style="width:18px"></span></div>
   <div id="qDetail" hidden><div id="album"></div><div id="qChores"></div><div id="qText"></div></div>
 </div>
 
-<button id="roomB" aria-label="Where am I"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M8 19 C3 13 1 10 1 7 a7 7 0 0 1 14 0 c0 3 -2 6 -7 12z" fill="#e2483a" stroke="#8a2a1e" stroke-width="1.5"/><circle cx="8" cy="7" r="2.6" fill="#fff"/></svg><span id="room">Hall</span><span class="chev">▼</span></button>
+<button id="roomB" aria-label="Where am I"><svg width="16" height="20" viewBox="0 0 16 20"><path d="M8 19 C3 13 1 10 1 7 a7 7 0 0 1 14 0 c0 3 -2 6 -7 12z" fill="#c0704f" stroke="#9a5a44" stroke-width="1.5"/><circle cx="8" cy="7" r="2.6" fill="#fff"/></svg><span id="room">Hall</span><span class="chev">▼</span></button>
 <button id="helpB" class="round" aria-label="How to play">?</button>
-<button id="menuB" class="round" aria-label="Settings"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6" fill="none" stroke="#fff3c4" stroke-width="4" stroke-dasharray="3.4 2.57"/><circle cx="12" cy="12" r="6.2" fill="#fff3c4"/><circle cx="12" cy="12" r="2.6" fill="#7a4720"/></svg></button>
+<button id="menuB" class="round" aria-label="Settings"><svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.6" fill="none" stroke="#fcf2e2" stroke-width="4" stroke-dasharray="3.4 2.57"/><circle cx="12" cy="12" r="6.2" fill="#fcf2e2"/><circle cx="12" cy="12" r="2.6" fill="#6f6650"/></svg></button>
 
 <div id="energy" class="card">
   <div class="title"><span class="spr" data-spr="cat2.png" data-frame="50" style="width:24px;height:20px"></span>Our Friends</div>
   <div class="row" id="e0"><span class="spr face" data-spr="cat1.png" data-frame="0"></span><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div>
   <div class="row" id="e1"><span class="spr face" data-spr="cat2.png" data-frame="0"></span><span class="nm"></span><span class="bar"><i></i></span><span class="st"></span></div>
 </div>
-<button id="turnR" class="round light ctl" aria-label="Turn the camera"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#7a4720" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12 a8 8 0 1 1 -3 -6.2"/><path d="M18 2.5 V7 H13.5"/></svg></button>
-<button id="viewB" class="round light ctl" aria-label="Cat's eye view"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M2 12 C5 6.5 19 6.5 22 12 C19 17.5 5 17.5 2 12 Z" fill="#fff" stroke="#7a4720" stroke-width="2.2"/><circle cx="12" cy="12" r="3.6" fill="#7a4720"/><circle cx="13.2" cy="10.8" r="1.1" fill="#fff"/></svg></button>
+<button id="turnR" class="round light ctl" aria-label="Turn the camera"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#6f6650" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12 a8 8 0 1 1 -3 -6.2"/><path d="M18 2.5 V7 H13.5"/></svg></button>
+<button id="viewB" class="round light ctl" aria-label="Cat's eye view"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M2 12 C5 6.5 19 6.5 22 12 C19 17.5 5 17.5 2 12 Z" fill="#fff" stroke="#6f6650" stroke-width="2.2"/><circle cx="12" cy="12" r="3.6" fill="#6f6650"/><circle cx="13.2" cy="10.8" r="1.1" fill="#fff"/></svg></button>
 <button id="turnL" hidden></button>
 
 <div id="toast" class="card" hidden></div>
 <div id="tag" hidden>Talk</div>
 
-<button id="swapB" class="pill ctl"><span class="ic"><span class="spr" data-spr="cat1.png" data-frame="0" style="width:26px;height:21px"></span><svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="#7a4ea6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5 H10 L7.5 2.5 M10 11 H2 L4.5 13.5"/></svg><span class="spr" data-spr="cat2.png" data-frame="0" style="width:26px;height:21px"></span></span>Switch Cat</button>
-<button id="stayB" class="pill ctl"><span class="ic"><svg width="24" height="22" viewBox="0 0 24 22"><circle cx="12" cy="6.5" r="4.6" fill="#5f9acb" stroke="#fff" stroke-width="1.5"/><path d="M3 21 C3 14 7.5 12 12 12 S21 14 21 21 Z" fill="#5f9acb" stroke="#fff" stroke-width="1.5"/></svg></span><span id="stayL">Stay / Follow</span></button>
+<button id="swapB" class="pill ctl"><span class="ic"><span class="spr" data-spr="cat1.png" data-frame="0" style="width:26px;height:21px"></span><svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="#93714a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5 H10 L7.5 2.5 M10 11 H2 L4.5 13.5"/></svg><span class="spr" data-spr="cat2.png" data-frame="0" style="width:26px;height:21px"></span></span>Switch Cat</button>
+<button id="stayB" class="pill ctl"><span class="ic"><svg width="24" height="22" viewBox="0 0 24 22"><circle cx="12" cy="6.5" r="4.6" fill="#8e9c7e" stroke="#fff" stroke-width="1.5"/><path d="M3 21 C3 14 7.5 12 12 12 S21 14 21 21 Z" fill="#8e9c7e" stroke="#fff" stroke-width="1.5"/></svg></span><span id="stayL">Stay / Follow</span></button>
 <button id="jumpB" class="ctl"><span class="spr jc" data-spr="cat1.png" data-frame="19"></span>Jump</button>
-<button id="actB" class="ctl"><svg width="24" height="24" viewBox="0 0 24 24" fill="#e8803a"><ellipse cx="12" cy="15.5" rx="5.2" ry="4.4"/><ellipse cx="5.2" cy="10" rx="2.1" ry="2.6"/><ellipse cx="9.3" cy="6" rx="2.1" ry="2.7"/><ellipse cx="14.7" cy="6" rx="2.1" ry="2.7"/><ellipse cx="18.8" cy="10" rx="2.1" ry="2.6"/></svg><span id="actL">Meow</span></button>
+<button id="actB" class="ctl"><svg width="24" height="24" viewBox="0 0 24 24" fill="#c99a62"><ellipse cx="12" cy="15.5" rx="5.2" ry="4.4"/><ellipse cx="5.2" cy="10" rx="2.1" ry="2.6"/><ellipse cx="9.3" cy="6" rx="2.1" ry="2.7"/><ellipse cx="14.7" cy="6" rx="2.1" ry="2.7"/><ellipse cx="18.8" cy="10" rx="2.1" ry="2.6"/></svg><span id="actL">Meow</span></button>
 <button id="runB" class="round light ctl">Run</button>
 
 <div id="dlg" class="card" hidden><div><div id="dName"></div><div id="dText"></div></div><button id="dNext" class="btn">Next</button></div>

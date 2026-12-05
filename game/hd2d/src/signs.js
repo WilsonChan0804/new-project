@@ -17,10 +17,10 @@ export function makeDoorSigns({ scene, ROOMS, DOORS, X, Z, S }) {
   function label(text) {
     const c = document.createElement('canvas'), g = c.getContext('2d'), F = 'bold 44px Fredoka, "Trebuchet MS", sans-serif';
     g.font = F; const w = Math.ceil(g.measureText(text).width) + 104; c.width = w; c.height = 84;
-    g.font = F; g.fillStyle = 'rgba(70,44,24,.35)'; g.beginPath(); g.roundRect(4, 8, w - 8, 72, 36); g.fill();
-    g.fillStyle = '#fff8e6'; g.strokeStyle = '#8a5a2e'; g.lineWidth = 6; g.beginPath(); g.roundRect(4, 4, w - 8, 70, 35); g.fill(); g.stroke();
-    g.fillStyle = '#e8a33a'; g.beginPath(); g.moveTo(w - 50, 22); g.lineTo(w - 26, 39); g.lineTo(w - 50, 56); g.closePath(); g.fill();
-    g.fillStyle = '#5a3a20'; g.textBaseline = 'middle'; g.fillText(text, 26, 41);
+    g.font = F; g.fillStyle = 'rgba(90,82,64,.3)'; g.beginPath(); g.roundRect(4, 8, w - 8, 72, 36); g.fill();
+    g.fillStyle = '#fcf7ef'; g.strokeStyle = '#b48a56'; g.lineWidth = 6; g.beginPath(); g.roundRect(4, 4, w - 8, 70, 35); g.fill(); g.stroke();
+    g.fillStyle = '#abb89c'; g.beginPath(); g.moveTo(w - 50, 22); g.lineTo(w - 26, 39); g.lineTo(w - 50, 56); g.closePath(); g.fill();
+    g.fillStyle = '#4b4636'; g.textBaseline = 'middle'; g.fillText(text, 26, 41);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, opacity: 0 }));
     sp.renderOrder = 29; sp.userData.aspect = w / 84; sp.center.set(.5, 0); return sp;
