@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { buildLiving } from './living.js';
 import { buildDetails } from './details.js';
+import { buildStudy } from './study.js';
 import { upscale, hiTextures, contactShadows } from './hifi.js';
 let lofi = /[?&]lofi/.test(location.search); try { lofi = lofi || localStorage.getItem('gfx') === 'fast'; } catch (e) { }
 export const HIFI = !lofi;
@@ -18,7 +19,7 @@ export const ROOMS = {
   living:   { name: 'Living Room & Kitchen', floor: [[87, 345, 357, 735]], mat: 'wood' },
   balcony:  { name: 'Balcony', floor: [[87, 222, 335, 325]], mat: 'stone' },
   hall:     { name: 'Hall', floor: [[362, 477, 625, 545], [362, 545, 457, 740], [552, 300, 625, 477]], mat: 'wood' },
-  bedroom2: { name: 'Bedroom 2', floor: [[362, 232, 545, 470]], mat: 'carpet' },
+  bedroom2: { name: 'Study', floor: [[362, 232, 545, 470]], mat: 'carpet' },
   master:   { name: 'Master Bedroom', floor: [[362, 45, 600, 226], [552, 160, 757, 297]], mat: 'carpet' },
   ensuite:  { name: 'Ensuite', floor: [[606, 45, 757, 157]], mat: 'tile' },
   bathroom: { name: 'Bathroom', floor: [[628, 303, 757, 447]], mat: 'tile' },
@@ -43,7 +44,7 @@ export const WALLS = [
   { r: [457, 545, 475, 752] }, { r: [457, 545, 778, 562] }, { r: [757, 20, 778, 562] },
   { r: [720, 447, 778, 562] }, { r: [335, 20, 778, 45] },
   { r: [335, 20, 362, 110] }, { r: [335, 110, 362, 195], kind: 'window' }, { r: [335, 195, 362, 240] },
-  { r: [335, 240, 362, 310], kind: 'window' }, { r: [335, 310, 362, 345] },
+  { r: [335, 240, 362, 310], kind: 'tall' }, { r: [335, 310, 362, 345] },
   { r: [87, 325, 120, 345] }, { r: [120, 325, 300, 345], kind: 'glass' }, { r: [300, 325, 335, 345] },
   // inside walls
   { r: [355, 345, 362, 557] }, { r: [355, 612, 362, 735] },
@@ -265,7 +266,7 @@ function buildWall({ r, kind = 'solid' }, mat) {
   const along = w > d ? 'x' : 'z', len = Math.max(w, d), thin = Math.min(w, d);
   if (kind === 'solid') g.add(wallBox(w, WALL_H, d, 0, mat, M.wallTop));
   else {
-    const sill = kind === 'glass' ? 0 : .85, head = kind === 'glass' ? 2.15 : 2.05;
+    const sill = kind === 'glass' || kind === 'tall' ? 0 : .85, head = kind === 'glass' || kind === 'tall' ? 2.15 : 2.05;
     if (sill > 0) g.add(wallBox(w, sill, d, 0, mat, M.frame));
     g.add(wallBox(w, WALL_H - head, d, head, mat, M.wallTop));
     const glass = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? len : .02, head - sill, along === 'x' ? .02 : len), M.glass);
@@ -279,6 +280,7 @@ function buildWall({ r, kind = 'solid' }, mat) {
     }
     const bar = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? len : thin * .6, .05, along === 'x' ? thin * .6 : len), M.frame);
     bar.position.y = sill + .02; g.add(bar);
+    if (kind === 'tall') { const tb = bar.clone(); tb.position.y = 1.58; g.add(tb); }   // the transom of the study's balcony window
   }
   add(g); world.walls.push({ g, r, h: 1 });
   if (kind !== 'glass') block(r); else block([r[0], r[1], r[2], r[1] + 2]); // the glass doors stand open
@@ -475,14 +477,8 @@ export function buildWorld() {
   { const l = new THREE.PointLight('#ffcf90', 1.21, 3.5, 1.6); l.position.set(X(590), 2.2, Z(420)); add(l); world.lights.push(l); }
   plant(612, 525, .8, { pot: M.potCream });
 
-  // ---------------- bedroom 2
-  fades([407, 279, 540, 380], .62, () => bed([407, 279, 540, 380], 'e', TEX.daisy));
-  cabinet([518, 247, 543, 274], .5); cabinet([518, 384, 543, 410], .5);
-  lamp(530, 260, .53, { r: .09, h: .13, stand: .15 }); plant(530, 398, .45, { y0: .53, pot: M.potCream });
-  rug([395, 400, 475, 462], TEX.roundRug, .012, true);
-  cabinet([365, 392, 384, 465], 1.6, M.woodMid, { top: M.woodMid });
-  { const n = world.group.children.length; for (const y of [.3, .7, 1.1]) books(395, 462, 383, y, .14, true); world.occluders.at(-1).meshes.push(...world.group.children.slice(n)); }
-  plant(374, 248, 1.0);
+  // ---------------- the study (bedroom 2), from the photos (study.js)
+  buildStudy({ X, Z, L, S, add, box, boxAt, cyl, solid, fade, fades, occluder, std, canvasTex, shadowy, world, plant, books, M });
 
   // ---------------- master bedroom
   rug([392, 62, 528, 214], TEX.rugLiving);
@@ -520,7 +516,7 @@ export function buildWorld() {
 
   // paintings: [x, y, facing, art, width m, height m]  facing: n e s w = the way the picture looks
   const pics = [[363, 660, 'e', 1, .45, .34], [363, 595, 'e', 3, .32, .26],
-                [470, 233, 's', 4, .6, .42], [430, 46, 's', 2, .5, .36], [500, 46, 's', 0, .35, .28], [601, 100, 'w', 1, .3, .24]];
+                [430, 46, 's', 2, .5, .36], [500, 46, 's', 0, .35, .28], [601, 100, 'w', 1, .3, .24]];
   for (const [px, py, f, k, w, h] of pics) {
     const g = new THREE.Group(); g.position.set(X(px), 1.45, Z(py)); g.rotation.y = { s: 0, w: -Math.PI / 2, n: Math.PI, e: Math.PI / 2 }[f]; add(g);
     const fr = new THREE.Mesh(new THREE.BoxGeometry(w + .06, h + .06, .03), M.woodDark); g.add(fr);

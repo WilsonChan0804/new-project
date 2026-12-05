@@ -95,7 +95,7 @@ export function makeMusic(getAC) {
       if (hold > 0) hold -= dt;
       const file = on && song === 'file' && hasFile, live = on && !file && hold <= 0;
       playFile(file && hold <= 0);
-      mood = party ? 'party' : /bedroom|master/.test(room || '') ? 'sleepy' : /bath|ensuite/.test(room || '') ? 'bubbles' : 'cozy';
+      mood = party ? 'party' : /^master$/.test(room || '') ? 'sleepy' : /bath|ensuite/.test(room || '') ? 'bubbles' : 'cozy';
       const t = ac.currentTime;
       out.gain.setTargetAtTime(live ? (nap ? .35 : .7) : 0, t, .4);
       lp.frequency.setTargetAtTime(nap ? 900 : 12000, t, .6);

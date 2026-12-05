@@ -32,7 +32,7 @@ float roomOut(vec4 r, vec2 p) { return length(max(max(r.xy - p, p - r.zw), 0.0))
 `;
   const FRAG_BODY = `
   { vec2 rp = vRoomW.xz; float rv = 0.0;
-    for (int i = 0; i < ${K}; i++) { if (uRoomA[i] < 0.005) continue; rv = max(rv, uRoomA[i] * (1.0 - smoothstep(0.1, 0.38, roomOut(uRoomR[i], rp)))); }
+    for (int i = 0; i < ${K}; i++) { if (uRoomA[i] < 0.005) continue; rv = max(rv, uRoomA[i] * (1.0 - smoothstep(0.08, 0.2, roomOut(uRoomR[i], rp)))); }
     rv = max(rv, smoothstep(0.05, 0.5, min(roomOut(uFlatA, rp), roomOut(uFlatB, rp))));   // the world outside the windows
     rv = mix(1.0, rv, uRoomOn);
     gl_FragColor.rgb *= mix(vec3(0.035, 0.04, 0.055), vec3(1.0), rv); }

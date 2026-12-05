@@ -171,6 +171,8 @@ function autoCamera(dt) {
   if (best !== cam.yawT) { cam.yawT = best; cam.autoT = 1.6; cam.blockedT = 0; }
 }
 function updateCamera(dt) {
+  const cc = window.game?.customCam;   // a fixed camera for screenshots: [px, py, yaw, distance, height]
+  if (cc) { const [px, py, yw, d, hh] = cc; camera.fov = 40; camera.updateProjectionMatrix(); camera.position.set(X(px) + Math.sin(yw) * d, hh, Z(py) + Math.cos(yw) * d); camera.lookAt(X(px), 0, Z(py)); return; }
   autoCamera(dt);
   cam.yaw += (cam.yawT - cam.yaw) * (cam.snap ? 1 : Math.min(1, dt * 6));
   const p = PRESETS[cam.mode], fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
@@ -220,7 +222,7 @@ function updateWalls(dt) {
   }
   for (const o of world.occluders) {
     const r = o.r, mn = { x: X(r[0]), y: 0, z: Z(r[1]) }, mx = { x: X(r[2]), y: o.top, z: Z(r[3]) };
-    const goal = !over && (cats.some(q => segHitsBox(c, q, mn, mx)) || (o.top > 1.2 && samples.some(q => segHitsBox(c, q, mn, mx)))) ? .12 : 1;
+    const goal = !over && !window.game?.customCam && (cats.some(q => segHitsBox(c, q, mn, mx)) || (o.top > 1.2 && samples.some(q => segHitsBox(c, q, mn, mx)))) ? .12 : 1;
     if (Math.abs(goal - o.o) < .002) continue;
     o.o += (goal - o.o) * Math.min(1, dt * 7);
     for (const m of o.meshes) m.traverse(k => { if (k.isMesh) { k.material.opacity = o.o; k.material.depthWrite = o.o > .9; if (k.userData.glow !== undefined) k.material.emissiveIntensity = k.userData.glow * o.o; } });

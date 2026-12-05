@@ -99,19 +99,6 @@ export function buildDetails(h) {
     const g = G(552.4, py, 1.5, FACE.e); mk(Bx(.32, .4, .025), fig('#2a2a2e'), 0, 0, .012, g); mk(Bx(.26, .34, .004), std({ map: h.TEX.art[k], roughness: .9 }), 0, 0, .026, g, false); onWall(g, 552.4, py);
   }
 
-  // ---------------------------------------------------------------- bedroom 2: a desk, curtains, a window perch for the cats
-  { const d = [396, 442, 478, 468];
-    box(d, .72, .75, std({ color: '#efe6d6', roughness: .6 }));
-    for (const [x, y] of [[d[0] + 2, d[1] + 2], [d[2] - 2, d[1] + 2], [d[0] + 2, d[3] - 2], [d[2] - 2, d[3] - 2]]) boxAt(x, y, .03, .03, 0, .72, fig('#2a2a2e'));
-    solid(d, .72, .75);
-    const m = G(437, 462, .75, Math.PI); mk(Bx(.5, .3, .02), fig('#1d1c21'), 0, .26, 0, m); mk(Bx(.47, .27, .004), std({ color: '#2a4a6a', emissive: '#5a8ac0', emissiveIntensity: .45 }), 0, .26, .012, m, false);
-    mk(Cy(.01, .01, .1, 6), fig('#2a2a2e'), 0, .06, -.01, m); mk(Rb(.16, .01, .1, .004), fig('#2a2a2e'), 0, .005, -.01, m); shadowy(m);
-    boxAt(437, 452, .36, .11, .75, .77, fig('#e9e9ea'), .004); boxAt(458, 452, .06, .09, .75, .765, fig('#e9e9ea'), .01);
-    const lp = G(470, 462, .75); mk(Cy(.05, .06, .015, 12), fig('#2a2a2e'), 0, .008, 0, lp); const arm = mk(Cy(.008, .008, .32, 6), fig('#2a2a2e'), 0, .16, 0, lp); arm.rotation.z = .25;
-    const sh = mk(Cy(.03, .07, .07, 12), std({ color: '#fff2cf', emissive: '#ffcf7a', emissiveIntensity: 1.2 }), -.06, .32, 0, lp); sh.rotation.z = -.6; shadowy(lp);
-    cyl(408, 452, .045, .04, .75, .85, fig('#e07a5f'), 10);   // a mug of pens
-    for (let i = 0; i < 3; i++) { const p = cyl(408 + (i - 1) * 1.5, 452, .004, .004, .82, .9, fig(['#2a6fdb', '#d84a3a', '#2a2a2e'][i]), 4); p.rotation.z = (i - 1) * .2; }
-    chair(437, 425, 0, fig('#f4efe6')); }
   function curtains(x, y0, y1, c) {   // two panels either side of a west window
     const tex = canvasTex(8, 4, (g, w, hh) => { g.fillStyle = c; g.fillRect(0, 0, w, hh); g.fillStyle = '#0000001a'; for (let x2 = 0; x2 < w; x2 += 2) g.fillRect(x2, 0, 1, hh); }, false);
     tex.repeat.set(4, 1); const m = std({ map: tex, roughness: 1 });
@@ -119,20 +106,6 @@ export function buildDetails(h) {
     const rod = cyl(x + 2, (y0 + y1) / 2, .012, .012, 2.24, 2.26, fig('#c9a35a'), 6); rod.rotation.x = Math.PI / 2; rod.scale.y = L(y1 - y0 + 26) / .02;
     return [...panels, rod];
   }
-  occluder([362, 228, 368, 322], ...curtains(363, 240, 310, '#dfe8e2'));
-  { // a padded window perch: a soft place to nap in the sun
-    const g = G(370, 275, .85); mk(Rb(.18, .05, .5, .02), cloth('#c9d8c5'), 0, .025, 0, g); mk(Rb(.04, .1, .5, .02), cloth('#b6c8b2'), .09, .06, 0, g); shadowy(g);
-    solid([363, 258, 377, 292], 0, .9); (world.softSpots = world.softSpots || []).push([362, 258, 378, 292]);
-    for (const dy of [-12, 12]) { const s = cyl(372, 275 + dy, .008, .008, .45, .85, chrome, 5); s.rotation.z = .5; }
-  }
-  { // a laundry basket and a clock
-    const b = G(520, 440); mk(Cy(.17, .14, .32, 14), fig('#d8c9a8'), 0, .16, 0, b); for (let i = 0; i < 4; i++) mk(new THREE.TorusGeometry(.16 - i * .007, .006, 4, 18), fig('#b8a07a'), 0, .06 + i * .07, 0, b).rotation.x = Math.PI / 2;
-    mk(Sp(.11, 8), cloth('#9fc0e0'), .03, .3, .02, b).scale.y = .5; mk(Sp(.09, 8), cloth('#f2b6a0'), -.05, .31, -.03, b).scale.y = .45; shadowy(b);
-    const c = G(544.4, 430, 1.8, FACE.w); mk(Cy(.13, .13, .03, 24), fig('#f7f5f0'), 0, 0, .015, c).rotation.x = Math.PI / 2;
-    mk(new THREE.TorusGeometry(.13, .012, 6, 24), fig('#2a2a2e'), 0, 0, .02, c); mk(Bx(.008, .09, .004), fig('#2a2a2e'), 0, .035, .034, c, false); const hh2 = mk(Bx(.008, .06, .004), fig('#2a2a2e'), .02, -.01, .034, c, false); hh2.rotation.z = 1.9; onWall(c, 544.4, 430);
-  }
-  for (const [px, py, a] of [[398, 392, -.2], [408, 394, -.1]]) { const g = G(px, py, 0, a); mk(Rb(.09, .05, .24, .03), cloth('#f2b6c8'), 0, .028, 0, g); shadowy(g); }
-
   // ---------------------------------------------------------------- master bedroom
   occluder([362, 95, 368, 210], ...curtains(363, 110, 195, '#e8dcc6'));
   { // a padded bench at the foot of the bed
